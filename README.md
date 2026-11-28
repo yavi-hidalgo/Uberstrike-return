@@ -92,16 +92,32 @@ Los botiquines rojos (+25 a +50 de vida) aparecen sobre el techo del observatori
 
 ## Compartirlo para que otros lo prueben
 
-Con `npm run dev` todo el juego (página y servidor) sale por un solo puerto, el 5173: el servidor de
-juego se reenvía bajo `/colyseus`.
+### Por internet, gratis y sin cuentas: `npm run publicar`
 
-- **Misma red Wi-Fi:** comparte la dirección "Network" que muestra la consola (por ejemplo
-  `http://192.168.1.20:5173`). Si Windows pregunta por el firewall, permite el acceso en redes privadas.
-- **Por internet (temporal):** con `npm run dev` funcionando, abre otra terminal y ejecuta
-  `cloudflared tunnel --url http://localhost:5173` (instálalo antes con
-  `winget install --id Cloudflare.cloudflared`). Comparte la dirección `https://….trycloudflare.com`
-  que aparece. Funciona mientras tu PC esté encendido y la terminal abierta; ciérrala con `Ctrl+C`
-  al terminar. Comparte ese enlace solo con quien vaya a probar.
+Publica el juego desde tu PC con un túnel rápido de Cloudflare. Nadie tiene que crear una cuenta: ni tú ni
+quien juega.
+
+1. Solo la primera vez, instala cloudflared (el programa gratuito que abre el túnel) y abre una terminal nueva:
+   `winget install --id Cloudflare.cloudflared`
+2. Cierra `npm run dev` si lo tienes abierto (usa los mismos puertos) y ejecuta:
+   `npm run publicar`
+3. Cuando aparezca el recuadro, comparte el enlace `https://….trycloudflare.com`. Tus amigos solo lo abren en
+   Chrome, Edge o Firefox en un PC (se juega con teclado y ratón).
+
+Qué hace: compila la versión optimizada del juego (carga más rápido que la de desarrollo), arranca el servidor
+de juego y la página, y abre el túnel. Ten en cuenta:
+
+- Funciona mientras tu PC esté encendido y esa ventana abierta. `Ctrl+C` lo cierra todo.
+- Cada vez que lo abres el enlace es otro.
+- La primera carga descarga unos 65 MB en la Fábrica y unos 36 MB en la Estación, y sale de tu conexión: si
+  entran varios a la vez, tarda más.
+- Cualquiera con el enlace puede entrar: compártelo solo con quien vaya a probar.
+- Para saltar la compilación (si no cambiaste nada desde la última vez): `npm run publicar -- --sin-compilar`.
+
+### En la misma red Wi-Fi
+
+Con `npm run dev` (o `npm run publicar`) comparte la dirección "Network" que muestra la consola, por ejemplo
+`http://192.168.1.20:5173`. Si Windows pregunta por el firewall, permite el acceso en redes privadas.
 
 ## Estructura del proyecto
 

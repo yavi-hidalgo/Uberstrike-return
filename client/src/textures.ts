@@ -269,11 +269,20 @@ const texCache = new Map<string, Promise<THREE.CompressedTexture>>();
 const pendingPhotos: Promise<unknown>[] = [];
 type PhotoSlot = "map" | "normalMap" | "aoMap" | "roughnessMap" | "metalnessMap";
 
+/** Archivo descargado una sola vez aunque se use a varias escalas (cada escala es una copia que comparte la imagen). */
+const fileCache = new Map<string, Promise<THREE.CompressedTexture>>();
+
 function photo(file: string, kind: "diff" | "nor" | "arm", metersPerTile: number, mat: THREE.MeshStandardMaterial, slots: PhotoSlot[]) {
   const key = `${file}_${kind}_${metersPerTile}`;
   let p = texCache.get(key);
   if (!p) {
-    p = ktx2Loader.loadAsync(`${import.meta.env.BASE_URL}assets/textures/${file}_${kind}.ktx2`).then((t) => {
+    const url = `${import.meta.env.BASE_URL}assets/textures/${file}_${kind}.ktx2`;
+    let base = fileCache.get(url);
+    if (!base) { base = ktx2Loader.loadAsync(url); fileCache.set(url, base); }
+    p = base.then((src) => {
+      // la primera escala usa la textura cargada; las demás, una copia con la misma imagen (no se vuelve a bajar ni a subir a la GPU)
+      const t = src.userData.used ? src.clone() : src;
+      src.userData.used = true;
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.repeat.setScalar(1 / metersPerTile);
       t.anisotropy = 8;

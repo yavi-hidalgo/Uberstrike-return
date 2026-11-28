@@ -29,7 +29,8 @@ class Track {
     this.mix.connect(out);
     for (let i = 0; i < 2; i++) {
       const el = new Audio(BASE + this.file);
-      el.preload = "auto";
+      // se descarga al empezar a sonar (la música de la partida, al entrar; la segunda copia, para el bucle)
+      el.preload = "none";
       el.crossOrigin = "anonymous";
       const g = a.createGain();
       g.gain.value = i === 0 ? 1 : 0;
@@ -75,6 +76,9 @@ class Track {
       return;
     }
     if (!el.duration || el.paused) return;
+    // unos segundos antes del final, la otra copia empieza a cargar (sale de la caché del navegador)
+    const other = this.els[1 - this.cur];
+    if (other.preload === "none" && el.currentTime >= el.duration - this.xfade - 8) other.preload = "auto";
     if (el.currentTime >= el.duration - this.xfade) {
       const next = 1 - this.cur, t = a.currentTime;
       const nx = this.els[next];

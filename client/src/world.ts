@@ -12,7 +12,7 @@ import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { Environment, MOON_DIR } from "./environment";
 import { buildMap, buildPickups, type MapVisuals } from "./mapbuilder";
 import { ShotEffects, ViewWeapon } from "./weapon";
-import { Avatar, loadAvatarModel } from "./avatars";
+import { Avatar } from "./avatars";
 import { buildProps, hasModel, loadPropModels } from "./props";
 import { weaponAnchors, weaponObject } from "./weaponmodels";
 import { ArmsViewModel } from "./fparms";
@@ -274,8 +274,8 @@ export class World {
   private async loadContent() {
     const base = import.meta.env.BASE_URL;
     await Promise.all([
-      loadAvatarModel(`${base}assets/models/robot.glb`).catch((e) => console.warn("Sin modelo de jugador; se usan cápsulas.", e)),
-      loadPropModels(),
+      // los objetos sueltos (barriles, rocas, pinos…) solo los usa el mapa hecho por código
+      this.mapDef.model ? Promise.resolve() : loadPropModels(),
       this.mapDef.model && !this.mapDef.indoor
         ? this.loadSunsetSky(`${base}assets/hdri/industrial_sunset_02_puresky_2k.hdr`)
         : this.loadSkyLight(`${base}assets/hdri/rogland_clear_night_1k.hdr`),

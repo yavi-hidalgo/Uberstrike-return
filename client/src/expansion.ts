@@ -221,6 +221,33 @@ function boxMesh(w: number, h: number, d: number, mat: THREE.Material, x: number
 
 // Tonos de los contenedores: rojo, azul, verde, naranja, gris, crema y dos grises oscuros (hangar)
 const CONTAINER_TINTS = [0xb04a3a, 0x3a6a9c, 0x4f7a52, 0xc8783a, 0xa8a8a8, 0xd8d0bc, 0x8a929c, 0xa8b0b8];
+/** Se crea al primer uso: así un mapa no descarga texturas de materiales que no usa. */
+const once = <T,>(make: () => T) => { let v: T | undefined; return () => (v ??= make()); };
+
+/** Modelos del kit que necesitan las piezas de un mapa. */
+function neededTemplates(e: Expansion, indoor: boolean): Set<string> {
+  const need = new Set<string>();
+  for (const p of e.pieces) {
+    switch (p.kind) {
+      case "container": case "containerOpen": need.add("container"); break;
+      case "stepbox": case "milcrate": need.add("wooden_military_crate"); break;
+      case "car": need.add(CAR_MODELS[p.v % CAR_MODELS.length]); break;
+      case "barrier": need.add("concrete_road_barrier"); break;
+      case "barrier2": need.add("concrete_road_barrier_02"); break;
+      case "crate": need.add("wooden_crate_02"); break;
+      case "pallet": need.add("industrial_pastic_container"); break;
+      case "tyres": need.add("old_tyre"); break;
+      case "trash": need.add("metal_trash_can"); break;
+      case "shed": need.add("rollershutter_door"); need.add("security_light"); need.add("exterior_aircon_unit"); break;
+      case "lightmast": need.add("security_light"); break;
+      case "dropship": need.add("dropship"); break;
+      case "scicrate": case "scicrate2": need.add(p.kind); break;
+    }
+  }
+  if (indoor) need.add("mounted_fluorescent_lights");
+  return need;
+}
+
 /** Modelos de auto por variante (mismo orden que CAR_SIZES en el diseño del mapa). */
 const CAR_MODELS = ["car_sedan1", "car_sedan2", "car_crashed_car", "car_rusty_truck", "car_crashed_truck", "car_simple_car"];
 
@@ -243,22 +270,22 @@ export async function buildExpansion(e: Expansion, quality: Quality, opts: { ind
   const lod = new ContainerLOD();
 
   // ---------- Suelos ----------
-  const asphalt = photoMaterial("asphalt_02", 3.5); // la foto mide 3 m
-  const yard = photoMaterial("concrete_floor_worn_001", 3, { tint: 0x8c8780 });
-  const hangarFloor = photoMaterial("concrete_floor_painted", 2.4, { tint: 0x9aa0a8 });
+  const asphalt = once(() => photoMaterial("asphalt_02", 3.5)); // la foto mide 3 m
+  const yard = once(() => photoMaterial("concrete_floor_worn_001", 3, { tint: 0x8c8780 }));
+  const hangarFloor = once(() => photoMaterial("concrete_floor_painted", 2.4, { tint: 0x9aa0a8 }));
   for (const [x0, z0, x1, z1, kind] of e.grounds) {
     const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0);
     g.rotateX(-Math.PI / 2);
     g.translate((x0 + x1) / 2, -0.01, (z0 + z1) / 2);
     applyWorldUV(g);
-    const m = new THREE.Mesh(g, kind === "asphalt" ? asphalt : kind === "yard" ? yard : hangarFloor);
+    const m = new THREE.Mesh(g, kind === "asphalt" ? asphalt() : kind === "yard" ? yard() : hangarFloor());
     m.receiveShadow = shadows;
     group.add(m);
   }
   // Rejillas de desagüe sobre las uniones entre suelos distintos
-  const grate = photoMaterial("metal_plate_02", 0.6, { tint: 0x3c4046, metalness: 0.7 });
+  const grate = once(() => photoMaterial("metal_plate_02", 0.6, { tint: 0x3c4046, metalness: 0.7 }));
   for (const [x0, z0, x1, z1] of e.seams) {
-    const m = boxMesh(x1 - x0, 0.03, z1 - z0, grate, (x0 + x1) / 2, -0.005, (z0 + z1) / 2, false);
+    const m = boxMesh(x1 - x0, 0.03, z1 - z0, grate(), (x0 + x1) / 2, -0.005, (z0 + z1) / 2, false);
     m.receiveShadow = shadows;
     group.add(m);
   }
@@ -281,25 +308,21 @@ export async function buildExpansion(e: Expansion, quality: Quality, opts: { ind
   }
 
   // ---------- Materiales por código ----------
-  const concreteWall = photoMaterial("concrete_wall_007", 2.2);
-  const curbMat = photoMaterial("concrete_floor_worn_001", 2.2, { tint: 0xb0aca4 });
+  const concreteWall = once(() => photoMaterial("concrete_wall_007", 2.2));
+  const curbMat = once(() => photoMaterial("concrete_floor_worn_001", 2.2, { tint: 0xb0aca4 }));
   // chapa ondulada a su tamaño real (la foto mide 1,12 m): ondas de ~11 cm, no de 25
-  const corrugated = [photoMaterial("corrugated_iron", 1.12, { tint: 0xb8c0c4, metalness: 0.6 }), photoMaterial("corrugated_iron", 1.12, { tint: 0x7f9fae, metalness: 0.6 })];
-  const yellowPaint = photoMaterial("rusty_metal_02", 1.2, { tint: 0xe2ad2a, metalness: 0.35 });
-  const galvanized = photoMaterial("metal_plate_02", 1.5, { tint: 0x9aa2a8, metalness: 0.7 });
+  const corrugated = [once(() => photoMaterial("corrugated_iron", 1.12, { tint: 0xb8c0c4, metalness: 0.6 })), once(() => photoMaterial("corrugated_iron", 1.12, { tint: 0x7f9fae, metalness: 0.6 }))];
+  const yellowPaint = once(() => photoMaterial("rusty_metal_02", 1.2, { tint: 0xe2ad2a, metalness: 0.35 }));
+  const galvanized = once(() => photoMaterial("metal_plate_02", 1.5, { tint: 0x9aa2a8, metalness: 0.7 }));
   const hazard = new THREE.MeshStandardMaterial({ map: hazardTexture(), roughness: 0.7 });
   const lampGlass = new THREE.MeshStandardMaterial({ color: 0xfff2d8, emissive: 0xffd9a0, emissiveIntensity: opts.indoor ? 3 : 1.4, roughness: 0.3 });
   glows.push(lampGlass);
 
   // ---------- Plantillas ----------
-  const names = [
-    "container", ...CAR_MODELS, "concrete_road_barrier", "concrete_road_barrier_02", "wooden_crate_02", "wooden_military_crate",
-    "old_tyre", "metal_trash_can", "rollershutter_door", "security_light", "industrial_pastic_container", "exterior_aircon_unit",
-    "dropship", "scicrate", "scicrate2", "mounted_fluorescent_lights", "steel_frame_shelves_02", "propane_tank",
-  ];
+  // Solo se descargan los modelos que usa este mapa (la estación no necesita autos ni la fábrica la nave)
   const tpl = new Map<string, THREE.Object3D | null>();
-  await Promise.all(names.map(async (n) => tpl.set(n, await kit(n))));
-  const barrel = await kit("Barrel_01", "models");
+  await Promise.all([...neededTemplates(e, !!opts.indoor)].map(async (n) => tpl.set(n, await kit(n))));
+  const barrel = e.pieces.some((p) => p.kind === "drums") ? await kit("Barrel_01", "models") : null;
   const bbox = (o: THREE.Object3D) => new THREE.Box3().setFromObject(o);
   // Partes de un archivo con varias variantes (p. ej. basurero normal y oxidado)
   const subset = (o: THREE.Object3D | null | undefined, test: (name: string) => boolean): THREE.Object3D | null => {
@@ -333,7 +356,7 @@ export async function buildExpansion(e: Expansion, quality: Quality, opts: { ind
     switch (p.kind) {
       case "container": case "containerOpen": {
         const t = tpl.get("container");
-        if (!t) { group.add(boxMesh(p.rot % 2 ? p.d : p.w, p.h, p.rot % 2 ? p.w : p.d, corrugated[0], p.x, p.y, p.z, shadows)); break; }
+        if (!t) { group.add(boxMesh(p.rot % 2 ? p.d : p.w, p.h, p.rot % 2 ? p.w : p.d, corrugated[0](), p.x, p.y, p.z, shadows)); break; }
         // el modelo trae una hoja abierta en el extremo +X (queda en -Z de la pieza): se encaja solo el cuerpo
         const b = containerBody ??= bodyBox(t);
         lod.add(p, fitMatrix(b, p, { rotY: Math.PI / 2 }));
@@ -342,7 +365,7 @@ export async function buildExpansion(e: Expansion, quality: Quality, opts: { ind
       case "stepbox": {
         // pila de cajas militares: una por cada 0.52 m de alto
         const t = tpl.get("wooden_military_crate");
-        if (!t) { group.add(boxMesh(p.w, p.h, p.d, corrugated[0], p.x, p.y, p.z, shadows)); break; }
+        if (!t) { group.add(boxMesh(p.w, p.h, p.d, corrugated[0](), p.x, p.y, p.z, shadows)); break; }
         const n = Math.max(1, Math.round(p.h / 0.52));
         for (let i = 0; i < n; i++) {
           const layer: Piece = { ...p, y: p.y + i * (p.h / n), h: p.h / n, rot: (p.v + i) % 2 };
@@ -431,10 +454,10 @@ export async function buildExpansion(e: Expansion, quality: Quality, opts: { ind
       case "shed": {
         // galpón de chapa: muros, techo con alero y portones enrollables en el frente (lado -z)
         const g = new THREE.Group();
-        const mat = corrugated[p.v % 2];
+        const mat = corrugated[p.v % 2]();
         g.add(boxMesh(p.w, p.h, p.d, mat, 0, 0, 0, shadows));
-        g.add(boxMesh(p.w + 0.8, 0.25, p.d + 0.8, galvanized, 0, p.h, 0, shadows));
-        g.add(boxMesh(p.w + 0.02, 0.5, p.d + 0.02, concreteWall, 0, 0, 0, shadows));
+        g.add(boxMesh(p.w + 0.8, 0.25, p.d + 0.8, galvanized(), 0, p.h, 0, shadows));
+        g.add(boxMesh(p.w + 0.02, 0.5, p.d + 0.02, concreteWall(), 0, 0, 0, shadows));
         g.applyMatrix4(placed(p));
         group.add(g);
         const door = tpl.get("rollershutter_door");
@@ -474,7 +497,7 @@ export async function buildExpansion(e: Expansion, quality: Quality, opts: { ind
       }
       case "dock": {
         const g = new THREE.Group();
-        g.add(boxMesh(p.w, p.h, p.d, concreteWall, 0, 0, 0, shadows));
+        g.add(boxMesh(p.w, p.h, p.d, concreteWall(), 0, 0, 0, shadows));
         const edgeTex = hazardTexture();
         edgeTex.repeat.set(p.w / 1.2, 1);
         const edge = boxMesh(p.w, 0.12, 0.08, new THREE.MeshStandardMaterial({ map: edgeTex, roughness: 0.7 }), 0, p.h - 0.12, -p.d / 2 - 0.04, false, false);
@@ -487,41 +510,41 @@ export async function buildExpansion(e: Expansion, quality: Quality, opts: { ind
         break;
       }
       case "curb": {
-        const m = boxMesh(p.w, p.h, p.d, curbMat, p.x, p.y, p.z, false);
+        const m = boxMesh(p.w, p.h, p.d, curbMat(), p.x, p.y, p.z, false);
         m.receiveShadow = shadows;
         group.add(m);
         break;
       }
       case "step": {
-        const m = boxMesh(p.w, p.h, p.d, concreteWall, 0, 0, 0, shadows);
+        const m = boxMesh(p.w, p.h, p.d, concreteWall(), 0, 0, 0, shadows);
         m.applyMatrix4(placed(p));
         group.add(m);
         break;
       }
       case "gantryLeg": {
-        group.add(boxMesh(p.w, p.h, p.d, yellowPaint, p.x, p.y, p.z, shadows));
+        group.add(boxMesh(p.w, p.h, p.d, yellowPaint(), p.x, p.y, p.z, shadows));
         // franja de peligro en la base
         const band = boxMesh(p.w + 0.04, 1.2, p.d + 0.04, hazard, p.x, 0.3, p.z, false, true);
         group.add(band);
         break;
       }
       case "gantryBeam": {
-        group.add(boxMesh(p.w, p.h, p.d, yellowPaint, p.x, p.y, p.z, shadows));
+        group.add(boxMesh(p.w, p.h, p.d, yellowPaint(), p.x, p.y, p.z, shadows));
         // carro de la grúa con cables y gancho (solo en la primera viga)
         if (p.z < 37) {
-          group.add(boxMesh(3.2, 1.6, 5.6, yellowPaint, p.x + 4, p.y + p.h, p.z + 2.1, shadows));
+          group.add(boxMesh(3.2, 1.6, 5.6, yellowPaint(), p.x + 4, p.y + p.h, p.z + 2.1, shadows));
           const cable = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.6, metalness: 0.8 });
           for (const dx of [-0.5, 0.5]) group.add(boxMesh(0.04, 9, 0.04, cable, p.x + 4 + dx, p.y - 9, p.z + 2.1, shadows, false));
-          group.add(boxMesh(2.6, 0.6, 2.6, galvanized, p.x + 4, p.y - 9.6, p.z + 2.1, shadows));
+          group.add(boxMesh(2.6, 0.6, 2.6, galvanized(), p.x + 4, p.y - 9.6, p.z + 2.1, shadows));
         }
         break;
       }
       case "lightmast": {
-        group.add(boxMesh(p.w * 0.6, p.h, p.w * 0.6, galvanized, p.x, 0, p.z, shadows));
-        group.add(boxMesh(p.w * 1.6, 0.4, p.w * 1.6, concreteWall, p.x, 0, p.z, shadows));
+        group.add(boxMesh(p.w * 0.6, p.h, p.w * 0.6, galvanized(), p.x, 0, p.z, shadows));
+        group.add(boxMesh(p.w * 1.6, 0.4, p.w * 1.6, concreteWall(), p.x, 0, p.z, shadows));
         const light = tpl.get("security_light");
         const heads = p.v ? [0] : [0, 1, 2, 3];
-        if (!p.v) group.add(boxMesh(2.4, 0.12, 0.12, galvanized, p.x, p.h - 0.4, p.z, shadows, false));
+        if (!p.v) group.add(boxMesh(2.4, 0.12, 0.12, galvanized(), p.x, p.h - 0.4, p.z, shadows, false));
         for (const i of heads) {
           if (!light) break;
           const ang = p.v ? 0 : (i % 2) * Math.PI;
@@ -552,7 +575,7 @@ export async function buildExpansion(e: Expansion, quality: Quality, opts: { ind
   }
 
   // Fachadas
-  for (const run of e.facades) await buildFacadeRun(run, inst, group, shadows, concreteWall);
+  for (const run of e.facades) await buildFacadeRun(run, inst, group, shadows, concreteWall());
 
   // Tubos fluorescentes del hangar
   const tube = tpl.get("mounted_fluorescent_lights");
