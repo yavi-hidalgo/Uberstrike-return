@@ -75,6 +75,8 @@ export function loadSkin(id: string): Promise<SkinTemplate | null> {
     p = loader.loadAsync(`${import.meta.env.BASE_URL}assets/${dir}/${id}.glb`).then((gltf) => {
       // Tamaño en la pose de descanso, con los huesos aplicados
       gltf.scene.updateMatrixWorld(true);
+      unifySkeletons(gltf.scene);
+      gltf.scene.updateMatrixWorld(true); // bind() deja la inversa de enlace desactualizada hasta aquí
       const box = new THREE.Box3();
       gltf.scene.traverse((o) => {
         const sm = o as THREE.SkinnedMesh;
@@ -151,7 +153,38 @@ const find = (root: THREE.Object3D, re: RegExp, not?: RegExp): THREE.Bone | null
  *  - stock: final de la culata, que se apoya en el hombro;
  *  - grip2: segunda mano en armas blancas largas.
  */
+// ---- Caché de los análisis de cada arma (todas las copias de un modelo comparten su geometría) ----
+const analysisCache = new WeakMap<object, Map<string, unknown>>();
+function firstGeometry(o: THREE.Object3D): object | null {
+  let g: object | null = null;
+  o.traverse((c) => { const m = c as THREE.Mesh; if (!g && m.isMesh) g = m.geometry; });
+  return g;
+}
+/** Copia profunda de un resultado (sus vectores se pueden modificar sin tocar el guardado). */
+function cloneResult<T>(r: T): T {
+  if (r instanceof THREE.Vector3) return r.clone() as T;
+  if (r && typeof r === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(r)) out[k] = cloneResult(v);
+    return out as T;
+  }
+  return r;
+}
+function cached<T>(o: THREE.Object3D, tag: string, compute: () => T): T {
+  const g = firstGeometry(o);
+  if (!g) return compute();
+  let m = analysisCache.get(g);
+  if (!m) analysisCache.set(g, (m = new Map()));
+  if (!m.has(tag)) m.set(tag, compute());
+  return cloneResult(m.get(tag) as T);
+}
+
+/** Puntos de agarre (se calculan una vez por modelo de arma: cada cambio de arma de un bot era un tirón). */
 export function gripPoints(o: THREE.Object3D, kind: WeaponHold) {
+  return cached(o, `grip:${kind}`, () => gripPointsRaw(o, kind));
+}
+
+function gripPointsRaw(o: THREE.Object3D, kind: WeaponHold) {
   if (kind === "melee") return gripFromPoints(surfacePoints(o).all, kind);
   o.updateMatrixWorld(true);
   const pts: THREE.Vector3[] = [];
@@ -210,6 +243,10 @@ function surfacePoints(o: THREE.Object3D, budget = 8000) {
  * arma roma), devuelve el lado ancho de la hoja.
  */
 export function meleeGeometry(o: THREE.Object3D) {
+  return cached(o, "melee", () => meleeGeometryRaw(o));
+}
+
+function meleeGeometryRaw(o: THREE.Object3D) {
   const { verts: pts, all } = surfacePoints(o);
   const box = new THREE.Box3().setFromPoints(pts), L = box.max.z - box.min.z;
   const grip = gripFromPoints(all, "melee").grip;
@@ -330,11 +367,93 @@ export function gripFromPoints(pts: THREE.Vector3[], kind: WeaponHold) {
   return { grip, grip2: null, fore, stock };
 }
 
+/** Pasa posiciones, normales y tangentes a Float32 (vienen cuantizadas: no se pueden transformar así). */
+function floatAttributes(g: THREE.BufferGeometry) {
+  for (const name of ["position", "normal", "tangent"]) {
+    const a = g.getAttribute(name) as THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined;
+    if (!a) continue;
+    if (!(a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute && a.array instanceof Float32Array && !a.normalized) continue;
+    const get = [a.getX, a.getY, a.getZ, a.getW];
+    const arr = new Float32Array(a.count * a.itemSize);
+    for (let i = 0; i < a.count; i++) for (let k = 0; k < a.itemSize; k++) arr[i * a.itemSize + k] = get[k].call(a, i);
+    g.setAttribute(name, new THREE.BufferAttribute(arr, a.itemSize));
+  }
+}
+
+/**
+ * Las piezas de un modelo usan los mismos huesos pero cada una con su propia pose de enlace (sus vértices
+ * están en otro espacio). Si la diferencia es la misma transformación para todos los huesos que usa la
+ * pieza, se llevan sus vértices al espacio de la primera y se enlazan a su esqueleto: así todas las
+ * copias del personaje pueden compartir un solo esqueleto. Se hace una vez, sobre la plantilla.
+ */
+function unifySkeletons(root: THREE.Object3D): number {
+  const meshes: THREE.SkinnedMesh[] = [];
+  root.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) meshes.push(o as THREE.SkinnedMesh); });
+  if (meshes.length < 2) return 0;
+  const base = meshes[0].skeleton;
+  const done = new Set<THREE.BufferGeometry>([meshes[0].geometry]);
+  let n = 0;
+  for (const m of meshes.slice(1)) {
+    const sk = m.skeleton;
+    if (sk === base || done.has(m.geometry)) continue;
+    if (sk.bones.length !== base.bones.length || sk.bones.some((b, i) => b !== base.bones[i])) continue;
+    const si = m.geometry.getAttribute("skinIndex"), sw = m.geometry.getAttribute("skinWeight");
+    if (!si || !sw) continue;
+    const used = new Set<number>();
+    for (let i = 0; i < si.count; i++) for (let k = 0; k < 4; k++) if (sw.getComponent(i, k) > 0) used.add(si.getComponent(i, k));
+    let C: THREE.Matrix4 | null = null, ok = true;
+    for (const j of used) {
+      const Cj = base.boneInverses[j].clone().invert().multiply(sk.boneInverses[j]);
+      if (!C) { C = Cj; continue; }
+      const tol = 1e-4 * (1 + Math.max(...C.elements.map(Math.abs)));
+      if (C.elements.some((v, k) => Math.abs(v - Cj.elements[k]) > tol)) { ok = false; break; }
+    }
+    if (!ok || !C) continue;
+    // v' = B⁻¹ · C · B · v  (B: matriz de enlace de la pieza; bindMatrixInverse no sirve: three.js la
+    // recalcula en cada cuadro con la posición actual de la pieza)
+    floatAttributes(m.geometry);
+    const B = m.bindMatrix;
+    m.geometry.applyMatrix4(B.clone().invert().multiply(C).multiply(B));
+    m.bind(base, m.bindMatrix);
+    done.add(m.geometry);
+    n++;
+  }
+  return n;
+}
+
+/**
+ * Muchos modelos traen un esqueleto por cada pieza (el soldado: 27 piezas, 27 esqueletos con los mismos
+ * 66 huesos). Cada esqueleto se recalcula y se sube a la tarjeta gráfica en cada cuadro; si usan los
+ * mismos huesos con la misma pose de enlace, se deja uno solo compartido.
+ */
+export function shareSkeletons(root: THREE.Object3D): number {
+  const groups: THREE.Skeleton[] = [];
+  let shared = 0;
+  const same = (a: THREE.Skeleton, b: THREE.Skeleton) => {
+    if (a.bones.length !== b.bones.length) return false;
+    for (let i = 0; i < a.bones.length; i++) {
+      if (a.bones[i] !== b.bones[i]) return false;
+      const x = a.boneInverses[i].elements, y = b.boneInverses[i].elements;
+      for (let k = 0; k < 16; k++) if (Math.abs(x[k] - y[k]) > 1e-5) return false;
+    }
+    return true;
+  };
+  root.traverse((o) => {
+    const m = o as THREE.SkinnedMesh;
+    if (!m.isSkinnedMesh) return;
+    const g = groups.find((sk) => sk === m.skeleton || same(sk, m.skeleton));
+    if (!g) { groups.push(m.skeleton); return; }
+    if (g !== m.skeleton) { m.bind(g, m.bindMatrix); shared++; }
+  });
+  return shared;
+}
+
 /** Construye un personaje con la skin dada (debe estar cargada con `loadSkin`). */
 export function buildCharacter(skinId: string): Character | null {
   const t = ready.get(skinId);
   if (!t) return null;
   const model = SkeletonUtils.clone(t.gltf.scene) as THREE.Object3D;
+  shareSkeletons(model);
   model.scale.multiplyScalar(t.scale);
   model.position.copy(t.offset);
   // `inner` es el espacio del modelo: +Z al frente, +Y arriba, en metros
@@ -845,3 +964,4 @@ export function buildCharacter(skinId: string): Character | null {
 
 /** Lugar del rifle original de un soldado animado, en el espacio de su nodo: empuñadura y orientación. */
 interface GunAlign { grip: THREE.Vector3; q: THREE.Quaternion; scale: number }
+

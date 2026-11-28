@@ -69,4 +69,4 @@ export const MAX_QUEUED_INPUTS = 8; // inputs en cola por jugador; el resto se d
 export const MAX_MESSAGES_PER_SECOND = 90; // ~3x lo normal; por encima se cuenta como abuso
 export const MAX_ABUSE_STRIKES = 5; // segundos abusivos antes de expulsar
 export const IDLE_INPUT_MS = 250; // sin inputs durante este tiempo => el servidor simula "quieto"
-export const VISIBILITY_GRACE_MS = 300; // un enemigo que deja de verse se sigue enviando este tiempo
+export const VISIBILITY_GRACE_MS = 700; // un enemigo que deja de verse se sigue enviando este tiempo (sin parpadeos al borde de una cobertura)

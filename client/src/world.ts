@@ -18,9 +18,9 @@ import { weaponAnchors, weaponObject } from "./weaponmodels";
 import { ArmsViewModel } from "./fparms";
 import { photoTexturesReady, softSprite } from "./textures";
 import { Tracers } from "./tracers";
-import type { WeaponFx } from "./fx";
+import { weaponFx, type WeaponFx } from "./fx";
 import type { Look } from "../../shared/src/gear";
-import { weaponModel } from "../../shared/src/weapons";
+import { WEAPON_MODELS, weaponModel } from "../../shared/src/weapons";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { N8AOPostPass } from "n8ao";
@@ -181,7 +181,94 @@ export class World {
     await photoTexturesReady();
     // Compila todos los shaders ahora, durante la pantalla de carga, para que la primera vez
     // que se ve algo (una explosión, el hangar) no haya un tirón.
-    try { await this.renderer.compileAsync(this.scene, this.camera); } catch (e) { console.warn("No se pudieron precompilar los shaders", e); }
+    this.warmEffects();
+    await this.prewarm();
+    // los proyectiles de muestra no avanzan solos: se quitan ya compilados
+    for (const p of this.projectiles.filter((q) => q.id <= -1000)) this.removeProjectile(p.id, false);
+  }
+
+  // ---------- Sin tirones: shaders y texturas listos antes de hacer falta ----------
+
+  private keptPrograms = new WeakSet<object>();
+  private keptCount = 0;
+  /**
+   * Los efectos (trazadoras, chispas, sangre, números de daño, proyectiles) crean y destruyen sus
+   * materiales a cada rato; three.js borraba el shader al destruirse el último que lo usaba y volvía a
+   * compilarlo en la siguiente ráfaga (un tirón al empezar a disparar). Aquí cada shader compilado se
+   * marca como usado una vez más, así no se borra nunca.
+   */
+  private keepPrograms() {
+    const list = this.renderer.info.programs as unknown as { usedTimes?: number }[] | null;
+    if (!list || list.length === this.keptCount) return;
+    for (const p of list) {
+      if (this.keptPrograms.has(p) || typeof p.usedTimes !== "number") continue;
+      this.keptPrograms.add(p);
+      p.usedTimes++;
+    }
+    this.keptCount = list.length;
+  }
+
+  /**
+   * Compila los shaders de todo lo que hay en la escena del mapa y en la del arma (también lo oculto) y
+   * sube sus texturas a la tarjeta gráfica. Compilar o subir la primera vez que algo se ve traba el juego.
+   */
+  async prewarm() {
+    const r = this.renderer;
+    // compile() (no compileAsync: con algunos materiales su espera interna falla fuera de la promesa
+    // y la carga se queda colgada); el navegador termina de compilar en segundo plano si puede
+    for (const [sc, cam] of [[this.scene, this.camera], [this.weaponScene, this.weaponCamera]] as const) {
+      try { r.compile(sc, cam); } catch (e) { console.warn("No se pudieron precompilar los shaders", e); }
+      await new Promise((res) => setTimeout(res, 0));
+    }
+    const seen = new Set<THREE.Texture>();
+    for (const sc of [this.scene, this.weaponScene]) {
+      sc.traverse((o) => {
+        const mat = (o as THREE.Mesh).material;
+        if (!mat) return;
+        for (const m of Array.isArray(mat) ? mat : [mat]) {
+          for (const v of Object.values(m)) if (v instanceof THREE.Texture && !seen.has(v)) { seen.add(v); r.initTexture(v); }
+        }
+      });
+    }
+    this.keepPrograms();
+  }
+
+  private warmGroup = new THREE.Group();
+  private warmedWeapons = new Set<string>();
+  /** Modelos de armas que pueden aparecer en manos de otros: se cargan ocultos para compilarlos ya. */
+  /** Devuelve una promesa si había armas nuevas que preparar (null si ya estaban todas). */
+  warmWeapons(ids: string[]): Promise<void> | null {
+    if (!this.warmGroup.parent) { this.warmGroup.visible = false; this.scene.add(this.warmGroup); }
+    const todo = [...new Set(ids)].filter((id) => id && !this.warmedWeapons.has(id));
+    if (!todo.length) return null;
+    todo.forEach((id) => this.warmedWeapons.add(id));
+    return Promise.all(todo.map((id) => weaponObject(id).catch(() => null))).then((objs) => {
+      for (const o of objs) if (o) this.warmGroup.add(o);
+    });
+  }
+
+  /** Lanza una vez cada efecto lejos de la vista para que sus shaders se compilen en la carga. */
+  private warmEffects() {
+    const far = new THREE.Vector3(0, -400, 0), far2 = new THREE.Vector3(0, -400, -5), up = new THREE.Vector3(0, 1, 0);
+    const pick = (test: (m: (typeof WEAPON_MODELS)[number]) => boolean) => WEAPON_MODELS.find(test)?.id;
+    const ids = [
+      pick((m) => m.category === "rifle" && !m.futuristic), pick((m) => m.category === "rifle" && m.futuristic),
+      pick((m) => m.cannon === "rocket"), pick((m) => m.cannon === "plasma"), pick((m) => m.cannon === "rail"),
+    ].filter(Boolean) as string[];
+    for (const id of ids) {
+      const fx = weaponFx(id);
+      this.tracerFx.add(far, far2, fx);
+      for (const kind of ["metal", "concrete", "wood", "ground", "rock", null]) this.effects.impact(far, up, kind, fx);
+      this.effects.trail(far, { energy: fx.energy, color: fx.color });
+      if (fx.cannon === "rocket" || fx.cannon === "plasma") this.spawnProjectile(-1000 - ids.indexOf(id), far, up, 0, 0, 0.01, fx, false);
+    }
+    this.effects.muzzleSmoke(far, up, 2);
+    this.effects.ejectShell(far, new THREE.Vector3(1, 0, 0), up, -401);
+    this.effects.explosion(far, 2, { energy: false, color: 0xffb060 });
+    this.effects.explosion(far, 2, { energy: true, color: 0x66ccff });
+    this.effects.bodyHit(far, false);
+    this.effects.bodyHit(far, true);
+    this.spawnNumber(far, 25, false, false);
   }
 
   private async loadContent() {
@@ -588,6 +675,10 @@ export class World {
     if (!av) return;
     const pos = av.group.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.4, headshot ? 1.75 : 1.25, (Math.random() - 0.5) * 0.4));
     this.effects.bodyHit(pos, headshot);
+    this.spawnNumber(pos, damage, headshot, kill);
+  }
+
+  private spawnNumber(pos: THREE.Vector3, damage: number, headshot: boolean, kill: boolean) {
     const c = document.createElement("canvas");
     c.width = 128; c.height = 64;
     const g = c.getContext("2d")!;
@@ -610,10 +701,11 @@ export class World {
 
   // ---------- Jugadores ----------
 
-  upsertAvatar(id: number, name: string, look?: Look): Avatar {
+  upsertAvatar(id: number, name: string, look?: Look, hidden = false): Avatar {
     let a = this.avatars.get(id);
     if (!a) {
       a = new Avatar(id, name, look);
+      if (hidden) a.group.visible = false;
       this.avatars.set(id, a);
       this.scene.add(a.group);
     } else {
@@ -646,7 +738,13 @@ export class World {
       const on = set.has(id);
       v.item.visible = on;
       v.glow.visible = on;
-      if (v.light) v.light.visible = on;
+      // la luz no se oculta: se apaga (si cambia la cantidad de luces visibles, three.js recompila todos
+      // los materiales iluminados a la vista: un tirón cada vez que alguien recoge un botiquín)
+      if (v.light) {
+        v.light.userData.on ??= v.light.intensity;
+        v.light.visible = true;
+        v.light.intensity = on ? v.light.userData.on : 0;
+      }
     }
   }
 
@@ -687,6 +785,7 @@ export class World {
 
     if (this.composer) this.composer.render(dt);
     else this.renderer.render(this.scene, this.camera);
+    this.keepPrograms();
 
     // Sin postprocesado (calidad baja): el arma se dibuja aquí en una segunda pasada
     if (!this.composer && this.weapon.root.visible) {

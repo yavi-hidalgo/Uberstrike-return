@@ -5,7 +5,7 @@ import { Server, matchMaker } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { Client, type Room } from "colyseus.js";
 import { ArenaRoom } from "../src/ArenaRoom";
-import { DT, KEY, MOVE_SPEED, SWITCH_TICKS } from "../../shared/src/constants";
+import { DT, KEY, MOVE_SPEED, SWITCH_TICKS, VISIBILITY_GRACE_MS } from "../../shared/src/constants";
 import { DEFAULT_PRIMARY, DEFAULT_SECONDARY, weaponStats } from "../../shared/src/weapons";
 const WEAPON = weaponStats(DEFAULT_PRIMARY);
 const PISTOL = weaponStats(DEFAULT_SECONDARY);
@@ -148,8 +148,9 @@ test("anti wallhack: no recibes la posición de enemigos detrás de una pared", 
   const pa = serverPlayer(a), pb = serverPlayer(b);
   // La cabaña de (-18, -20) mide 5 x 4 m y 3 m de alto: tapa por completo.
   Object.assign(pa.move, { x: -25, y: 0, z: -20, vy: 0, onGround: true });
-  Object.assign(pb.move, { x: -11, y: 0, z: -20, vy: 0, onGround: true });
-  await sleep(600);
+  Object.assign(pb.move, { x: -11, y: 0, z: -20, vy: 0, onGround: true, vx: 0, vz: 0 });
+  Object.assign(pa.move, { vx: 0, vz: 0 });
+  await sleep(VISIBILITY_GRACE_MS + 400);
   assert.equal(a.last!.others.length, 0, "detrás de la cabaña no debe llegar nada");
 
   // Sale de detrás de la cabaña: ahora sí debe aparecer.

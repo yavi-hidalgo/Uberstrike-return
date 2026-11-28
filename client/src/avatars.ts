@@ -8,7 +8,7 @@ import { MAX_HP, PLAYER_HEIGHT } from "../../shared/src/constants";
 import { softSprite } from "./textures";
 import { validLook, type Look } from "../../shared/src/gear";
 import { weaponModel } from "../../shared/src/weapons";
-import { buildCharacter, loadSkin, type Character, type WeaponHold } from "./skins";
+import { buildCharacter, loadSkin, shareSkeletons, type Character, type WeaponHold } from "./skins";
 
 const PLAYER_COLORS = [0xd94b3b, 0x3b7dd9, 0x3fae5a, 0xe0a83a, 0x9a5ad9, 0x2fb8b0, 0xd95aa8, 0xe8e8e8];
 
@@ -112,6 +112,11 @@ export class Avatar {
   /** Skin nueva con esqueleto posado por código (y su equipo). */
   private char: Character | null = null;
 
+  /** Se cumple cuando el personaje (la skin) ya está armado. */
+  ready: Promise<void> = Promise.resolve();
+  /** Última vez (ms) que llegó en un snapshot: si deja de llegar un instante, se sigue viendo. */
+  lastSeenAt = 0;
+
   constructor(readonly id: number, name: string, lookIn?: Look) {
     this.name = name;
     const look = lookIn ?? validLook();
@@ -126,17 +131,18 @@ export class Avatar {
       this.skinned = true;
       this.group.add(body);
       this.weaponHolder.visible = true;
-      void loadSkin(look.skin).then(() => {
+      this.ready = loadSkin(look.skin).then(async () => {
         const ch = buildCharacter(look.skin);
         if (!ch) return;
         this.char = ch;
         body.add(ch.body);
-        void ch.setGear(look);
+        await ch.setGear(look); // el equipo también, para compilarlo y subir sus texturas de antemano
         if (this.pendingWeapon) { ch.holdWeapon(this.pendingWeapon, this.holdKind()); this.pendingWeapon = null; }
       });
     } else if (soldier) {
       const t = soldier;
       const model = SkeletonUtils.clone(t.gltf.scene) as THREE.Object3D;
+      shareSkeletons(model);
       model.scale.multiplyScalar(t.scale);
       model.position.copy(t.offset);
       const body = new THREE.Group();
@@ -166,6 +172,7 @@ export class Avatar {
       this.weaponHolder.visible = !t.hasGun; // si el soldado ya trae su rifle, no ponemos otro
     } else if (template) {
       const model = SkeletonUtils.clone(template.scene) as THREE.Object3D;
+      shareSkeletons(model);
       model.scale.setScalar(templateScale);
       model.rotation.y = Math.PI; // el modelo mira hacia +Z; el juego usa -Z
       model.traverse((o) => {

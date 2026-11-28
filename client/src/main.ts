@@ -149,8 +149,12 @@ const menu = createMenu($("menu"), {
     await worldReady;
     menu.setBusy("Preparando armas…");
     await world.equip(loadout);
+    await world.prewarm(); // armas en primera persona: listas antes del primer cambio de arma
     menu.setBusy("Conectando…");
     await connect(st.name.trim() || "Jugador");
+    // los rivales y sus armas se preparan (y se compilan) aún con el menú a la vista, no ya jugando
+    menu.setBusy("Preparando rivales…");
+    await Promise.race([rosterSeen.then(() => warming), new Promise((r) => setTimeout(r, 5000))]);
     menu.hide();
     music.setMode("game");
     $("hud").classList.remove("hidden");
@@ -228,6 +232,7 @@ async function connect(name: string) {
     pending = [];
     remoteBuffer.length = 0;
     clockOffset = null;
+    rosterSeen = new Promise<void>((r) => (rosterSeenResolve = r));
     for (const id of world.avatarIds()) world.removeAvatar(id);
     document.exitPointerLock?.();
     showPause(false);
@@ -300,6 +305,32 @@ function onRoster(r: RosterMsg) {
   for (const p of r.players) roster.set(p.id, p);
   for (const id of world.avatarIds()) if (!roster.has(id)) world.removeAvatar(id);
   renderScoreboard();
+  prepareRivals();
+  rosterSeenResolve();
+}
+
+/**
+ * Arma de antemano (ocultos) a los demás jugadores y las armas que pueden sacar, y compila sus shaders:
+ * así no hay un tirón la primera vez que aparece un bot o cambia de arma.
+ */
+let warming: Promise<void> | null = null;
+let rosterSeenResolve: () => void = () => {};
+/** Se cumple con la primera lista de jugadores de la partida. */
+let rosterSeen = new Promise<void>((r) => (rosterSeenResolve = r));
+function prepareRivals() {
+  const fresh: Promise<void>[] = [];
+  for (const p of roster.values()) {
+    if (p.id === myId || world.getAvatar(p.id)) continue;
+    const av = world.upsertAvatar(p.id, p.name, p.look, true);
+    fresh.push(av.ready);
+    if (p.loadout) void world.setAvatarWeapon(p.id, p.loadout[0]);
+  }
+  const weapons = [...roster.values()].flatMap((p) => p.loadout ?? []);
+  // solo si hay algo nuevo (la lista también llega con cada baja, y recompilar todo cuesta)
+  const newWeapons = world.warmWeapons(weapons);
+  if (!fresh.length && !newWeapons) return;
+  const job = Promise.all([...fresh, newWeapons ?? Promise.resolve()]).then(() => world.prewarm());
+  warming = (warming ?? Promise.resolve()).then(() => job).catch(() => {});
 }
 
 /** Material y peso de un arma blanca (para su sonido). */
@@ -680,6 +711,7 @@ function updateRemotes(now: number) {
     const av = world.upsertAvatar(id, name, roster.get(id)?.look);
     if (av.dyingUntil) av.revive();
     av.group.visible = true;
+    av.lastSeenAt = now;
     const ground = sb[8] === undefined ? undefined : sa[8] !== 0 && sb[8] !== 0;
     av.setPose(lerp(sa[1], sb[1], alpha), lerp(sa[2], sb[2], alpha), lerp(sa[3], sb[3], alpha), lerpAngle(sa[4], sb[4], alpha), dt, ground);
     av.setHp(sb[6]);
@@ -693,6 +725,8 @@ function updateRemotes(now: number) {
     if (seen.has(id)) continue;
     const av = world.getAvatar(id)!;
     if (av.dyingUntil && now < av.dyingUntil) continue;
+    // si deja de llegar solo un momento (borde de una cobertura, un paquete tarde) no parpadea
+    if (av.group.visible && !av.dyingUntil && now - av.lastSeenAt < 450) continue;
     av.group.visible = false;
   }
 }
@@ -859,6 +893,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === "1") {
       get others() { return remoteBuffer.length ? [...remoteBuffer[remoteBuffer.length - 1].others.values()] : []; },
       fire(on: boolean) { mouseDown = on; },
       get corr() { return corrStats; },
+      get renderer() { return world.renderer; },
       music,
       get vis() { return vis; },
       key(code: string, on: boolean) { if (on) keysDown.add(code); else keysDown.delete(code); },

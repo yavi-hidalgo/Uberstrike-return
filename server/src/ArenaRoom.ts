@@ -633,20 +633,41 @@ export class ArenaRoom extends Room {
    * Cada jugador recibe SOLO la posición de los enemigos que puede ver.
    * Así un "wallhack" no tiene nada que mostrar: el dato nunca llega al navegador.
    */
+  /**
+   * ¿Se ve algo del cuerpo de `q` desde alguno de los ojos? Cabeza, pecho, pies y los dos hombros
+   * (lo que asoma primero por el borde de una cobertura).
+   */
+  private canSee(eyes: [number, number, number][], q: Player): boolean {
+    const boxes = this.map.boxes;
+    for (const [ex, ey, ez] of eyes) {
+      const dx = q.move.x - ex, dz = q.move.z - ez, d = Math.hypot(dx, dz) || 1;
+      const sx = (-dz / d) * 0.38, sz = (dx / d) * 0.38; // hacia los costados, vistos desde el ojo
+      const pts: [number, number, number][] = [
+        [q.move.x, q.move.y + PLAYER_HEIGHT - 0.1, q.move.z],
+        [q.move.x, q.move.y + 0.9, q.move.z],
+        [q.move.x + sx, q.move.y + 1.35, q.move.z + sz],
+        [q.move.x - sx, q.move.y + 1.35, q.move.z - sz],
+        [q.move.x, q.move.y + 0.2, q.move.z],
+      ];
+      for (const [x, y, z] of pts) if (lineOfSight(ex, ey, ez, x, y, z, boxes)) return true;
+    }
+    return false;
+  }
+
   private sendSnapshots(now: number) {
     const all = [...this.players.values()];
     for (const r of all) {
       if (r.bot) continue; // los bots no tienen pantalla: no necesitan snapshot
       const ex = r.move.x, ey = r.move.y + EYE_HEIGHT, ez = r.move.z;
+      // También desde donde estará en un instante: el cliente se ve un poco adelantado (predicción y ping),
+      // así un rival no "aparece de golpe" al asomarse por una esquina.
+      const lead = 0.15;
+      const eyes: [number, number, number][] = [[ex, ey, ez], [ex + (r.move.vx ?? 0) * lead, ey + Math.max(0, r.move.vy) * lead, ez + (r.move.vz ?? 0) * lead]];
       const others: OtherSnapshot[] = [];
       for (const q of all) {
         if (q === r || !q.alive) continue;
         const close = Math.hypot(q.move.x - ex, q.move.z - ez) < 3;
-        const visible =
-          close ||
-          lineOfSight(ex, ey, ez, q.move.x, q.move.y + PLAYER_HEIGHT - 0.1, q.move.z, this.map.boxes) ||
-          lineOfSight(ex, ey, ez, q.move.x, q.move.y + 0.9, q.move.z, this.map.boxes) ||
-          lineOfSight(ex, ey, ez, q.move.x, q.move.y + 0.2, q.move.z, this.map.boxes);
+        const visible = close || this.canSee(eyes, q);
         if (visible) r.lastSeen.set(q.id, now);
         if (now - (r.lastSeen.get(q.id) ?? 0) <= VISIBILITY_GRACE_MS) {
           others.push([
