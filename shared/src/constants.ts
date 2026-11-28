@@ -64,9 +64,9 @@ export const MAX_PITCH = 1.5; // ~86 grados
 export const NAME_MAX_LEN = 16;
 
 // Anti-trampas
-export const MAX_INPUT_CREDITS = 4; // ticks que un cliente puede "adelantar" por jitter de red
-export const MAX_QUEUED_INPUTS = 8; // inputs en cola por jugador; el resto se descarta
+export const MAX_INPUT_CREDITS = 8; // ticks que un cliente puede "adelantar" tras un tirón de red (~270 ms)
+export const MAX_QUEUED_INPUTS = 16; // inputs en cola por jugador; el resto se descarta
 export const MAX_MESSAGES_PER_SECOND = 90; // ~3x lo normal; por encima se cuenta como abuso
 export const MAX_ABUSE_STRIKES = 5; // segundos abusivos antes de expulsar
-export const IDLE_INPUT_MS = 250; // sin inputs durante este tiempo => el servidor simula "quieto"
+export const IDLE_INPUT_MS = 400; // sin inputs durante este tiempo => el servidor simula "quieto"
 export const VISIBILITY_GRACE_MS = 700; // un enemigo que deja de verse se sigue enviando este tiempo (sin parpadeos al borde de una cobertura)

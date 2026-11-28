@@ -367,7 +367,9 @@ test("arma blanca: ranura 3, golpea de cerca, no gasta munición y da más veloc
   await sleep(400);
   let seq = 0;
   a.room.send("input", { seq: ++seq, keys: KEY.WEAPON3, yaw: Math.PI, pitch: 0 });
-  await sleep(600); // tiempo de cambio de arma
+  // mientras cambia de arma sigue mandando inputs, como un cliente de verdad (30 por segundo)
+  for (let i = 0; i < 18; i++) { await sleep(DT * 1000); a.room.send("input", { seq: ++seq, keys: 0, yaw: Math.PI, pitch: 0 }); }
+  await sleep(100);
   assert.equal(a.last!.you.weapon, 2);
   assert.equal(a.last!.you.ammo, -1, "el arma blanca no tiene munición");
   a.room.send("input", { seq: ++seq, keys: KEY.FIRE, yaw: Math.PI, pitch: 0 });

@@ -126,7 +126,7 @@ export class ArenaRoom extends Room {
     this.map = mapById(options?.map);
     this.pickupRespawn = new Map(this.map.pickups.map((p) => [p.id, 0]));
     this.setMetadata({ map: this.map.id });
-    this.setSimulationInterval(() => this.update(), 1000 / TICK_RATE);
+    this.startLoop();
 
     this.onMessage("input", (client, msg: unknown) => {
       const p = this.players.get(client.sessionId);
@@ -247,6 +247,37 @@ export class ArenaRoom extends Room {
   }
 
   // ---------- Simulación ----------
+
+  private loopTimer: ReturnType<typeof setTimeout> | null = null;
+  private disposed = false;
+
+  /**
+   * Ciclo de simulación a 30 ticks por segundo exactos. No se usa setInterval: en Windows los temporizadores
+   * avanzan de 15,6 en 15,6 ms y un intervalo de 33 ms dura 47 (21 ticks/s). El servidor simulaba más lento
+   * que los jugadores: correcciones constantes, controles acumulados en cola y algunos descartados. Aquí
+   * cada vuelta hace los ticks que tocan según el reloj real y, si se atrasó, se pone al día.
+   */
+  private startLoop() {
+    const step = 1000 / TICK_RATE;
+    let next = performance.now() + step;
+    const run = () => {
+      this.loopTimer = null;
+      if (this.disposed) return;
+      const now = performance.now();
+      if (now - next > 250) next = now; // el PC estuvo parado: no se simula todo ese tiempo de golpe
+      for (let n = 0; now >= next && n < 5; n++) {
+        try { this.update(); } catch (e) { console.error("[sala] error en el tick", e); }
+        next += step;
+      }
+      this.loopTimer = setTimeout(run, Math.max(0, next - performance.now()));
+    };
+    this.loopTimer = setTimeout(run, step);
+  }
+
+  onDispose() {
+    this.disposed = true;
+    if (this.loopTimer) clearTimeout(this.loopTimer);
+  }
 
   private update() {
     this.tick++;

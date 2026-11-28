@@ -70,6 +70,7 @@ let camY = 0, camYReady = false;
 /** Diferencia entre el reloj local y el del servidor (ms) para colocar a los rivales en su línea de tiempo. */
 let clockOffset: number | null = null;
 let frameDt = 1 / 60;
+let fpsAvg = 60, lowFpsFor = 0, lowFpsHinted = false;
 let pending: (InputCmd & { k: number })[] = [];
 let accumulator = 0;
 let horizSpeed = 0;
@@ -761,7 +762,17 @@ function updateHud() {
   $("slot-2").classList.toggle("active", me.weapon === 1);
   $("slot-3").classList.toggle("active", me.weapon === 2);
   $("reload").classList.toggle("hidden", !me.reloading);
-  $("ping").textContent = `${me.ping} ms`;
+  // FPS y ping a la vista: así se distingue si el "lag" es la red (ping alto) o el PC (pocos FPS)
+  fpsAvg += (1 / Math.max(1e-3, frameDt) - fpsAvg) * Math.min(1, frameDt * 2);
+  const ping = $("ping");
+  ping.textContent = `${Math.round(fpsAvg)} FPS · ${me.ping} ms`;
+  ping.classList.toggle("bad", fpsAvg < 30 || me.ping > 150);
+  // un PC que no llega a 30 FPS durante un rato: se sugiere (una vez) bajar la calidad
+  lowFpsFor = fpsAvg < 30 ? lowFpsFor + frameDt : 0;
+  if (lowFpsFor > 8 && !lowFpsHinted && quality !== "low") {
+    lowFpsHinted = true;
+    toast("Va lento en este PC: baja la calidad gráfica en Ajustes (Esc)");
+  }
 
   const mine = roster.get(myId);
   const others = [...roster.values()].filter((p) => p.id !== myId).sort((x, y) => y.kills - x.kills);
