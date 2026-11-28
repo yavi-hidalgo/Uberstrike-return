@@ -318,15 +318,15 @@ export function material(name: MaterialName): THREE.MeshStandardMaterial {
   if (hit) return hit;
   let m: THREE.MeshStandardMaterial;
   switch (name) {
-    case "concrete": m = photoMaterial("cracked_concrete_wall", 2.2); break;
+    case "concrete": m = photoMaterial("cracked_concrete_wall", 1.3); break; // la foto mide 1 m
     case "rock": m = photoMaterial("rock_face_03", 2.7, { normal: 1.3 }); break;
     case "wood": m = photoMaterial("wood_planks_dirt", 2); break;
     case "woodDark": m = photoMaterial("wood_planks_dirt", 2, { tint: 0x7a6a5c }); break;
-    case "metalWhite": m = photoMaterial("metal_plate", 1.2, { tint: 0xffffff, metalness: 0.12 }); m.color.setScalar(1.6); break;
-    case "metalOrange": m = photoMaterial("metal_plate", 1.2, { tint: 0xd97a3a, metalness: 0.5 }); break;
-    case "metalBlue": m = photoMaterial("metal_plate", 1.2, { tint: 0x4f7fae, metalness: 0.5 }); break;
-    case "metalDark": m = photoMaterial("metal_plate", 1.2, { tint: 0x5c6168, metalness: 0.8 }); break;
-    case "snow": m = photoMaterial("snow_01", 3, { tint: 0xf4f7ff, normal: 0.8 }); break;
+    case "metalWhite": m = photoMaterial("metal_plate", 0.7, { tint: 0xffffff, metalness: 0.12 }); m.color.setScalar(1.6); break;
+    case "metalOrange": m = photoMaterial("metal_plate", 0.7, { tint: 0xd97a3a, metalness: 0.5 }); break;
+    case "metalBlue": m = photoMaterial("metal_plate", 0.7, { tint: 0x4f7fae, metalness: 0.5 }); break;
+    case "metalDark": m = photoMaterial("metal_plate", 0.7, { tint: 0x5c6168, metalness: 0.8 }); break;
+    case "snow": m = photoMaterial("snow_01", 2, { tint: 0xf4f7ff, normal: 0.8 }); break;
     case "flagstone": m = photoMaterial("stone_tiles_02", 2); break;
     case "crate": {
       const set = crate();

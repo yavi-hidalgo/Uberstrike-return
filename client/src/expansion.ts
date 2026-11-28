@@ -221,7 +221,8 @@ function boxMesh(w: number, h: number, d: number, mat: THREE.Material, x: number
 
 // Tonos de los contenedores: rojo, azul, verde, naranja, gris, crema y dos grises oscuros (hangar)
 const CONTAINER_TINTS = [0xb04a3a, 0x3a6a9c, 0x4f7a52, 0xc8783a, 0xa8a8a8, 0xd8d0bc, 0x8a929c, 0xa8b0b8];
-const CAR_TINTS = [0xffffff, 0x8f9aa8, 0xb8a888, 0x6f7a6a];
+/** Modelos de auto por variante (mismo orden que CAR_SIZES en el diseño del mapa). */
+const CAR_MODELS = ["car_sedan1", "car_sedan2", "car_crashed_car", "car_rusty_truck", "car_crashed_truck", "car_simple_car"];
 
 export interface ExpansionVisuals {
   group: THREE.Group;
@@ -242,9 +243,9 @@ export async function buildExpansion(e: Expansion, quality: Quality, opts: { ind
   const lod = new ContainerLOD();
 
   // ---------- Suelos ----------
-  const asphalt = photoMaterial("asphalt_02", 5);
-  const yard = photoMaterial("concrete_floor_worn_001", 4.5, { tint: 0x8c8780 });
-  const hangarFloor = photoMaterial("concrete_floor_painted", 4, { tint: 0x9aa0a8 });
+  const asphalt = photoMaterial("asphalt_02", 3.5); // la foto mide 3 m
+  const yard = photoMaterial("concrete_floor_worn_001", 3, { tint: 0x8c8780 });
+  const hangarFloor = photoMaterial("concrete_floor_painted", 2.4, { tint: 0x9aa0a8 });
   for (const [x0, z0, x1, z1, kind] of e.grounds) {
     const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0);
     g.rotateX(-Math.PI / 2);
@@ -280,10 +281,11 @@ export async function buildExpansion(e: Expansion, quality: Quality, opts: { ind
   }
 
   // ---------- Materiales por código ----------
-  const concreteWall = photoMaterial("concrete_wall_007", 3);
+  const concreteWall = photoMaterial("concrete_wall_007", 2.2);
   const curbMat = photoMaterial("concrete_floor_worn_001", 2.2, { tint: 0xb0aca4 });
-  const corrugated = [photoMaterial("corrugated_iron", 2.5, { tint: 0xb8c0c4, metalness: 0.6 }), photoMaterial("corrugated_iron", 2.5, { tint: 0x7f9fae, metalness: 0.6 })];
-  const yellowPaint = photoMaterial("rusty_metal_02", 2, { tint: 0xe2ad2a, metalness: 0.35 });
+  // chapa ondulada a su tamaño real (la foto mide 1,12 m): ondas de ~11 cm, no de 25
+  const corrugated = [photoMaterial("corrugated_iron", 1.12, { tint: 0xb8c0c4, metalness: 0.6 }), photoMaterial("corrugated_iron", 1.12, { tint: 0x7f9fae, metalness: 0.6 })];
+  const yellowPaint = photoMaterial("rusty_metal_02", 1.2, { tint: 0xe2ad2a, metalness: 0.35 });
   const galvanized = photoMaterial("metal_plate_02", 1.5, { tint: 0x9aa2a8, metalness: 0.7 });
   const hazard = new THREE.MeshStandardMaterial({ map: hazardTexture(), roughness: 0.7 });
   const lampGlass = new THREE.MeshStandardMaterial({ color: 0xfff2d8, emissive: 0xffd9a0, emissiveIntensity: opts.indoor ? 3 : 1.4, roughness: 0.3 });
@@ -291,7 +293,7 @@ export async function buildExpansion(e: Expansion, quality: Quality, opts: { ind
 
   // ---------- Plantillas ----------
   const names = [
-    "container", "covered_car", "concrete_road_barrier", "concrete_road_barrier_02", "wooden_crate_02", "wooden_military_crate",
+    "container", ...CAR_MODELS, "concrete_road_barrier", "concrete_road_barrier_02", "wooden_crate_02", "wooden_military_crate",
     "old_tyre", "metal_trash_can", "rollershutter_door", "security_light", "industrial_pastic_container", "exterior_aircon_unit",
     "dropship", "scicrate", "scicrate2", "mounted_fluorescent_lights", "steel_frame_shelves_02", "propane_tank",
   ];
@@ -349,8 +351,12 @@ export async function buildExpansion(e: Expansion, quality: Quality, opts: { ind
         break;
       }
       case "car": {
-        const t = tpl.get("covered_car");
-        if (t) inst.add(t, fitMatrix(bbox(t), p, { uniform: true }), `car${p.v}`, tinted(CAR_TINTS[p.v % CAR_TINTS.length]));
+        // modelos ya en metros, con el frente hacia +Z y las ruedas en el suelo: van a su tamaño real,
+        // con un giro leve de cada uno para que la fila no se vea alineada a regla
+        const t = tpl.get(CAR_MODELS[p.v % CAR_MODELS.length]);
+        if (!t) break;
+        const skew = (Math.sin(p.x * 12.9898 + p.z * 78.233) * 43758.5453 % 1) * 0.07;
+        inst.add(t, placed(p).multiply(new THREE.Matrix4().makeRotationY(skew)), `car${p.v}`);
         break;
       }
       case "barrier": case "barrier2": {
@@ -672,7 +678,7 @@ function hangarMaterials() {
     wall: photoMaterial("blue_metal_plate", 2.4, { tint: 0xc4ccd6, metalness: 0.15 }),
     dark: photoMaterial("metal_plate_02", 2, { tint: 0x7a838e, metalness: 0.2 }),
     trim: photoMaterial("metal_plate_02", 1.2, { tint: 0xa8382f, metalness: 0.2 }),
-    floor: photoMaterial("metal_plate", 2, { tint: 0xa6adb6, metalness: 0.1 }),
+    floor: photoMaterial("metal_plate", 0.7, { tint: 0xa6adb6, metalness: 0.1 }),
     grate: photoMaterial("metal_plate_02", 1, { tint: 0x8a929c, metalness: 0.3 }),
     hazard: new THREE.MeshStandardMaterial({ map: hazardTexture(), roughness: 0.7 }),
   };
@@ -788,24 +794,100 @@ function buildHangarPiece(p: Piece, group: THREE.Group, shadows: boolean, glows:
 
 // ---------- Alrededores: suelo más allá del límite y edificios lejanos ----------
 
-/** Textura de fachada lejana: grilla de ventanas, algunas encendidas. */
-function skylineTexture(seed: number): { map: THREE.CanvasTexture; emissive: THREE.CanvasTexture } {
+/**
+ * Textura de fachada lejana (28 × 28 m: 8 pisos de 3,5 m y 8 vanos): muro de ladrillo, hormigón o
+ * vidrio con manchas de suciedad, losas marcadas, ventanas con marco, alféizar y vidrio que refleja el
+ * cielo (más brillante arriba), algunas con persianas y pocas encendidas con luz tenue.
+ */
+function skylineTexture(seed: number, style: "brick" | "concrete" | "office"): { map: THREE.CanvasTexture; emissive: THREE.CanvasTexture; rough: THREE.CanvasTexture } {
   let s = seed;
   const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-  const mk = () => { const c = document.createElement("canvas"); c.width = 256; c.height = 256; return c; };
-  const a = mk(), b = mk();
-  const g = a.getContext("2d")!, ge = b.getContext("2d")!;
-  const tone = 70 + Math.floor(rnd() * 50);
-  g.fillStyle = `rgb(${tone + 12},${tone + 4},${tone})`; g.fillRect(0, 0, 256, 256);
-  ge.fillStyle = "#000"; ge.fillRect(0, 0, 256, 256);
-  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
-    const lit = rnd() < 0.22;
-    g.fillStyle = lit ? "#caa66a" : `rgb(${28 + rnd() * 20},${34 + rnd() * 20},${44 + rnd() * 24})`;
-    g.fillRect(x * 32 + 7, y * 32 + 6, 18, 20);
-    if (lit) { ge.fillStyle = `rgb(${200 + rnd() * 55},${150 + rnd() * 50},${80 + rnd() * 40})`; ge.fillRect(x * 32 + 7, y * 32 + 6, 18, 20); }
+  const N = 512, cell = N / 8;
+  const mk = () => { const c = document.createElement("canvas"); c.width = N; c.height = N; return c; };
+  const a = mk(), b = mk(), c = mk();
+  const g = a.getContext("2d")!, ge = b.getContext("2d")!, gr = c.getContext("2d")!;
+  const wall = style === "brick" ? [[122, 74, 58], [104, 66, 54], [138, 92, 70]][Math.floor(rnd() * 3)]
+    : style === "concrete" ? [[132, 128, 120], [112, 110, 106], [150, 142, 128]][Math.floor(rnd() * 3)]
+    : [[58, 66, 74], [70, 76, 82]][Math.floor(rnd() * 2)];
+  const rgb = (k: number[], d = 0) => `rgb(${Math.max(0, k[0] + d)},${Math.max(0, k[1] + d)},${Math.max(0, k[2] + d)})`;
+  g.fillStyle = rgb(wall); g.fillRect(0, 0, N, N);
+  ge.fillStyle = "#000"; ge.fillRect(0, 0, N, N);
+  gr.fillStyle = "rgb(0,235,0)"; gr.fillRect(0, 0, N, N); // rugosidad en el canal verde: muro mate
+  // variación del muro: manchas suaves y ladrillos/paneles apenas marcados
+  for (let i = 0; i < 900; i++) {
+    g.fillStyle = rgb(wall, Math.round((rnd() - 0.5) * 22));
+    g.globalAlpha = 0.35;
+    g.fillRect(rnd() * N, rnd() * N, 2 + rnd() * 10, 1 + rnd() * 3);
   }
-  const tex = (c: HTMLCanvasElement) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
-  return { map: tex(a), emissive: tex(b) };
+  g.globalAlpha = 1;
+  const ribbon = style === "office";
+  for (let fl = 0; fl < 8; fl++) {
+    const y0 = fl * cell;
+    // losa / cornisa entre pisos
+    g.fillStyle = rgb(wall, style === "brick" ? 18 : -14);
+    g.fillRect(0, y0 + cell - 5, N, 5);
+    if (ribbon) {
+      // franja continua de vidrio con montantes
+      const gy = y0 + cell * 0.22, gh = cell * 0.58;
+      const grad = g.createLinearGradient(0, gy, 0, gy + gh);
+      grad.addColorStop(0, "rgb(150,168,184)"); grad.addColorStop(1, "rgb(52,62,74)");
+      g.fillStyle = grad; g.fillRect(0, gy, N, gh);
+      gr.fillStyle = "rgb(0,60,0)"; gr.fillRect(0, gy, N, gh);
+      g.fillStyle = "rgb(40,44,48)";
+      for (let x = 0; x < N; x += cell / 2) g.fillRect(x, gy, 3, gh);
+      for (let k = 0; k < 8; k++) if (rnd() < 0.08) {
+        ge.fillStyle = `rgb(${150 + rnd() * 60},${120 + rnd() * 50},${70 + rnd() * 40})`;
+        ge.fillRect(k * cell + 4, gy + 4, cell - 8, gh - 8);
+      }
+      continue;
+    }
+    for (let k = 0; k < 8; k++) {
+      const x0 = k * cell;
+      const ww = cell * (style === "brick" ? 0.46 : 0.56), wh = cell * (style === "brick" ? 0.6 : 0.52);
+      const wx = x0 + (cell - ww) / 2, wy = y0 + cell * 0.18;
+      // marco y alféizar
+      g.fillStyle = style === "brick" ? "rgb(196,188,170)" : "rgb(70,72,76)";
+      g.fillRect(wx - 3, wy - 3, ww + 6, wh + 6);
+      g.fillStyle = rgb(wall, 30); g.fillRect(wx - 5, wy + wh + 2, ww + 10, 4);
+      // vidrio: refleja el cielo, más claro arriba
+      const grad = g.createLinearGradient(0, wy, 0, wy + wh);
+      const sky = 0.7 + rnd() * 0.3;
+      grad.addColorStop(0, `rgb(${Math.round(150 * sky)},${Math.round(164 * sky)},${Math.round(180 * sky)})`);
+      grad.addColorStop(1, `rgb(${Math.round(44 * sky)},${Math.round(52 * sky)},${Math.round(62 * sky)})`);
+      g.fillStyle = grad; g.fillRect(wx, wy, ww, wh);
+      gr.fillStyle = "rgb(0,50,0)"; gr.fillRect(wx, wy, ww, wh);
+      // travesaño y montante
+      g.fillStyle = style === "brick" ? "rgb(196,188,170)" : "rgb(70,72,76)";
+      g.fillRect(wx + ww / 2 - 1, wy, 2, wh);
+      if (style === "brick") g.fillRect(wx, wy + wh * 0.35, ww, 2);
+      // persiana a medio bajar
+      if (rnd() < 0.25) {
+        const bh = wh * (0.2 + rnd() * 0.6);
+        g.fillStyle = `rgb(${190 + rnd() * 30},${178 + rnd() * 30},${150 + rnd() * 30})`;
+        g.fillRect(wx, wy, ww, bh);
+        gr.fillStyle = "rgb(0,220,0)"; gr.fillRect(wx, wy, ww, bh);
+      }
+      // pocas ventanas encendidas, con luz cálida o fría y tenue
+      if (rnd() < 0.09) {
+        const warm = rnd() < 0.75;
+        ge.fillStyle = warm ? `rgb(${170 + rnd() * 60},${120 + rnd() * 50},${60 + rnd() * 30})` : `rgb(${120 + rnd() * 40},${150 + rnd() * 40},${170 + rnd() * 40})`;
+        ge.fillRect(wx + 2, wy + 2, ww - 4, wh - 4);
+      }
+    }
+  }
+  // chorreados de suciedad bajo las ventanas y en la base
+  for (let i = 0; i < 60; i++) {
+    const x = rnd() * N, y = rnd() * N, h = 20 + rnd() * 90;
+    const grad = g.createLinearGradient(0, y, 0, y + h);
+    grad.addColorStop(0, "rgba(20,18,16,0.22)"); grad.addColorStop(1, "rgba(20,18,16,0)");
+    g.fillStyle = grad; g.fillRect(x, y, 2 + rnd() * 5, h);
+  }
+  const tex = (cv: HTMLCanvasElement, srgb: boolean) => {
+    const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 8; return t;
+  };
+  return { map: tex(a, true), emissive: tex(b, true), rough: tex(c, false) };
 }
 
 function buildSurroundings(e: Expansion, group: THREE.Group, shadows: boolean) {
@@ -823,9 +905,11 @@ function buildSurroundings(e: Expansion, group: THREE.Group, shadows: boolean) {
   // Anillo de edificios lejanos, cada vez más altos hacia afuera. Una malla por variante de fachada.
   let seed = 90210;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  const variants = [0, 1, 2].map((i) => {
-    const t = skylineTexture(1234 + i * 77);
-    return { mat: new THREE.MeshStandardMaterial({ map: t.map, emissiveMap: t.emissive, emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 0.9 }), geos: [] as THREE.BufferGeometry[] };
+  const styles = ["brick", "concrete", "brick", "office", "concrete", "brick"] as const;
+  const variants = styles.map((st, i) => {
+    const t = skylineTexture(1234 + i * 77, st);
+    // los vidrios brillan y reflejan el cielo (rugosidad baja); las ventanas encendidas, tenues
+    return { mat: new THREE.MeshStandardMaterial({ map: t.map, emissiveMap: t.emissive, emissive: 0xffffff, emissiveIntensity: 0.55, roughness: 1, roughnessMap: t.rough, metalness: 0.05 }), geos: [] as THREE.BufferGeometry[] };
   });
   const roof = new THREE.MeshStandardMaterial({ color: 0x3a3a3c, roughness: 1 });
   const roofs: THREE.BufferGeometry[] = [];
@@ -844,6 +928,19 @@ function buildSurroundings(e: Expansion, group: THREE.Group, shadows: boolean) {
     const r = new THREE.BoxGeometry(w + 0.6, 0.8, d + 0.6);
     r.translate(x, h - 0.2, z);
     roofs.push(r);
+    // en el techo: casetas de escalera, equipos de aire y algún tanque de agua (siluetas más creíbles)
+    const n = Math.floor(rnd() * 3);
+    for (let i = 0; i < n; i++) {
+      const bw = 2.5 + rnd() * 4, bd = 2.5 + rnd() * 4, bh = 1.5 + rnd() * 2.5;
+      const u = new THREE.BoxGeometry(bw, bh, bd);
+      u.translate(x + (rnd() - 0.5) * (w - bw - 2), h + 0.2 + bh / 2, z + (rnd() - 0.5) * (d - bd - 2));
+      roofs.push(u);
+    }
+    if (rnd() < 0.3) {
+      const tank = new THREE.CylinderGeometry(1.6, 1.6, 3.2, 12);
+      tank.translate(x + (rnd() - 0.5) * (w - 5), h + 2.4, z + (rnd() - 0.5) * (d - 5));
+      roofs.push(tank);
+    }
   };
   for (let ring = 0; ring < 3; ring++) {
     const off = 16 + ring * 34;

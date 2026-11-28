@@ -119,13 +119,20 @@ Se modificaron: texturas comprimidas a KTX2 (el FSB Operator usa la versión de 
 | Sci-fi Dropship | Pascal T. Monette | [sketchfab](https://sketchfab.com/3d-models/none-709a1916c0cc4cbebe197e7ef26964cb) |
 | Sci-Fi crate / ammunition box (1) | ul1tka | [sketchfab](https://sketchfab.com/3d-models/none-69fe3211493c4a4db26ad0c4e2e49a83) |
 | Sci-Fi crate / ammunition box (2) | ul1tka | [sketchfab](https://sketchfab.com/3d-models/none-342efe4d70f94d37a4edd66a15c39502) |
+| Abandoned Generic Sedan 1 - Game Ready | Rashad Ibrahimli | [sketchfab](https://sketchfab.com/3d-models/abandoned-generic-sedan-1-game-ready-6a2169dafc254f399387a679305bb1bf) |
+| Abandoned Generic Sedan 2 - Game Ready | Rashad Ibrahimli | [sketchfab](https://sketchfab.com/3d-models/abandoned-generic-sedan-2-game-ready-db2df46c49f9441286c84c66208ef7ac) |
+| Crashed Abandoned Car - Game Ready | Rashad Ibrahimli | [sketchfab](https://sketchfab.com/3d-models/crashed-abandoned-car-game-ready-66ef51a84c9843dda53bf0b4b9020011) |
+| Rusty Abandoned Truck with Interior - Game Ready | Rashad Ibrahimli | [sketchfab](https://sketchfab.com/3d-models/rusty-abandoned-truck-with-interior-game-ready-68f715c39c07464db59e099bb8dc2d4e) |
+| Crashed Abandoned Truck - Game Ready | Rashad Ibrahimli | [sketchfab](https://sketchfab.com/3d-models/crashed-abandoned-truck-game-ready-1e9afcb999814bcfa2ea27b22df14059) |
+| Lowpoly Abandoned Simple Car Prop - Game Ready | Rashad Ibrahimli | [sketchfab](https://sketchfab.com/3d-models/lowpoly-abandoned-simple-car-prop-game-ready-946f633dca3b4008926d7049e538008a) |
 
-Se modificaron: texturas comprimidas a WebP, escala y color (contenedores teñidos en varios tonos).
+Se modificaron: texturas comprimidas a WebP, escala y color (contenedores teñidos en varios tonos). Los autos se
+giraron, se llevaron a su tamaño real en metros (4 a 5,35 m de largo) y sus texturas se redujeron a 1024 px en KTX2.
 
 ### Poly Haven (CC0)
 
 Modelos: modular_factory_facade (fachadas de ladrillo armadas pieza por pieza), concrete_road_barrier, concrete_road_barrier_02,
-covered_car, rollershutter_door, security_light, metal_trash_can, old_tyre, wooden_crate_02, wooden_military_crate,
+rollershutter_door, security_light, metal_trash_can, old_tyre, wooden_crate_02, wooden_military_crate,
 mounted_fluorescent_lights, industrial_pastic_container, exterior_aircon_unit, old_military_crate, plastic_crate_03,
 propane_tank, steel_frame_shelves_02.
 

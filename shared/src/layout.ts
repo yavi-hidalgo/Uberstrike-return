@@ -120,6 +120,14 @@ function wall(x0: number, z0: number, x1: number, z1: number, h = 30): Box {
 const CONT = { w: 2.44, h: 2.59, d: 6.06 };
 
 // ---------------------------------------------------------------------------------------------
+/**
+ * Autos del estacionamiento: ancho, alto y largo de la carrocería en metros (sedán, sedán, auto chocado,
+ * camioneta oxidada, camioneta chocada y auto chico). El índice es la variante del modelo.
+ */
+export const CAR_SIZES: [number, number, number][] = [
+  [1.9, 1.42, 4.95], [1.9, 1.38, 4.95], [1.85, 1.6, 4.5], [2.05, 1.9, 5.35], [2.05, 1.6, 5.05], [1.64, 1.36, 4.0],
+];
+
 // Fábrica: patio de contenedores al este y estacionamiento con muelle de carga al sur.
 // La fábrica original ocupa x ∈ [-34, 27], z ∈ [-25, 37].
 // ---------------------------------------------------------------------------------------------
@@ -184,12 +192,14 @@ export function factoryExpansion(): Expansion {
   add("pallet", 30.2, 48, 1.2, 0.6, 1.2, 1, 1);
 
   // --- Estacionamiento y muelle de carga (x -34..27, z 37..86) ---
-  // Dos filas de autos tapados (algunos lugares vacíos)
+  // Dos filas de autos abandonados de tamaño real (algunos lugares vacíos). La caja es la carrocería.
   for (const [rowZ, start] of [[57.5, -29], [70, -27.6]] as const) {
     for (let i = 0; i < 10; i++) {
       if (r() < 0.25) continue;
       const x = start + i * 2.9 + (r() - 0.5) * 0.3;
-      add("car", x, rowZ + (r() - 0.5) * 0.4, 1.8, 1.41, 4.4, r() < 0.5 ? 0 : 2, Math.floor(r() * 4));
+      const z = rowZ + (r() - 0.5) * 0.4, rot = r() < 0.5 ? 0 : 2, v = Math.floor(r() * CAR_SIZES.length);
+      const [w, h, d] = CAR_SIZES[v];
+      add("car", x, z, w, h, d, rot, v);
     }
   }
   // Barreras de concreto en zigzag (cobertura para cruzar el patio)
