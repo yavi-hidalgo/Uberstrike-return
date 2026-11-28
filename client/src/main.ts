@@ -859,6 +859,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === "1") {
       get others() { return remoteBuffer.length ? [...remoteBuffer[remoteBuffer.length - 1].others.values()] : []; },
       fire(on: boolean) { mouseDown = on; },
       get corr() { return corrStats; },
+      music,
       get vis() { return vis; },
       key(code: string, on: boolean) { if (on) keysDown.add(code); else keysDown.delete(code); },
       aim(on: boolean) { aiming = on; },

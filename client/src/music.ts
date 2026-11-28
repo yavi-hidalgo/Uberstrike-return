@@ -1,114 +1,171 @@
-// Música generada por el juego (sin archivos): coros lentos en el menú y una base de tensión en la
-// partida que sube cuando hay combate cerca y vuelve a la calma sola.
+// Música del juego: pistas grabadas (ver CREDITS.md), igualadas a -16 LUFS. Cada una se repite sin
+// cortes con un fundido cruzado entre dos copias. En el menú suena el tema principal; en la partida, una
+// pista de tensión de fondo que da paso a la de combate cuando hay disparos o daño cerca, y vuelve sola a
+// la calma unos segundos después.
 import { audioContext } from "./audio";
 
 type Mode = "off" | "menu" | "game";
 
-// Progresión en re menor (frecuencias de la fundamental de cada acorde y sus notas)
-const CHORDS: number[][] = [
-  [146.83, 174.61, 220.0, 293.66],  // Dm
-  [116.54, 146.83, 174.61, 233.08], // Bb
-  [130.81, 164.81, 196.0, 261.63],  // C
-  [110.0, 138.59, 164.81, 220.0],   // A
-];
+const BASE = `${import.meta.env.BASE_URL}assets/music/`;
+/** Nivel de cada pista con la música al máximo (el combate un poco más alto que la tensión de fondo). */
+const LEVEL = { menu: 0.85, calm: 0.5, combat: 0.62 };
+
+/** Una pista en bucle: dos copias que se relevan con un fundido cruzado al llegar al final. */
+class Track {
+  private els: HTMLAudioElement[] = [];
+  private gains: GainNode[] = [];
+  private mix: GainNode | null = null;
+  private cur = 0;
+  private level = 0;
+  private silentSince = 0;
+  private wanted = false;
+
+  constructor(private file: string, private xfade: number) {}
+
+  private ensure(a: AudioContext, out: AudioNode) {
+    if (this.mix) return;
+    this.mix = a.createGain();
+    this.mix.gain.value = 0;
+    this.mix.connect(out);
+    for (let i = 0; i < 2; i++) {
+      const el = new Audio(BASE + this.file);
+      el.preload = "auto";
+      el.crossOrigin = "anonymous";
+      const g = a.createGain();
+      g.gain.value = i === 0 ? 1 : 0;
+      a.createMediaElementSource(el).connect(g).connect(this.mix);
+      this.els.push(el); this.gains.push(g);
+    }
+  }
+
+  /** Lleva el volumen de la pista a `level` en `seconds` (si sube desde cero, empieza a sonar). */
+  fade(a: AudioContext, out: AudioNode, level: number, seconds: number) {
+    this.ensure(a, out);
+    if (Math.abs(level - this.level) < 1e-3 && this.wanted === level > 0) return;
+    const g = this.mix!.gain, t = a.currentTime;
+    g.cancelScheduledValues(t);
+    g.setValueAtTime(g.value, t);
+    g.linearRampToValueAtTime(level, t + Math.max(0.05, seconds));
+    this.level = level;
+    this.wanted = level > 0;
+    if (this.wanted) this.play();
+    else this.silentSince = performance.now() + seconds * 1000;
+  }
+
+  /** Reanuda la copia activa (los navegadores no dejan sonar nada antes del primer clic). */
+  play() {
+    if (!this.wanted) return;
+    const el = this.els[this.cur];
+    if (el && el.paused) void el.play().catch(() => { /* se reintenta tras el primer clic */ });
+  }
+
+  /** Estado para depurar: qué copia suena, en qué segundo y con qué volumen. */
+  state() {
+    return { level: +(this.mix?.gain.value ?? 0).toFixed(2), copies: this.els.map((e, i) => ({ paused: e.paused, t: +e.currentTime.toFixed(1), dur: +(e.duration || 0).toFixed(1), g: +this.gains[i].gain.value.toFixed(2) })) };
+  }
+  /** Solo para probar el bucle: salta cerca del final. */
+  seekEnd(left: number) { const el = this.els[this.cur]; if (el?.duration) el.currentTime = el.duration - left; }
+
+  /** Revisión periódica: fundido cruzado al final y pausa cuando lleva un rato en silencio. */
+  tick(a: AudioContext) {
+    const el = this.els[this.cur];
+    if (!el) return;
+    if (!this.wanted) {
+      if (!el.paused && performance.now() > this.silentSince) this.els.forEach((e) => e.pause());
+      return;
+    }
+    if (!el.duration || el.paused) return;
+    if (el.currentTime >= el.duration - this.xfade) {
+      const next = 1 - this.cur, t = a.currentTime;
+      const nx = this.els[next];
+      nx.currentTime = 0;
+      void nx.play().catch(() => {});
+      const gi = this.gains[this.cur].gain, gn = this.gains[next].gain;
+      gi.cancelScheduledValues(t); gi.setValueAtTime(gi.value, t); gi.linearRampToValueAtTime(0, t + this.xfade);
+      gn.cancelScheduledValues(t); gn.setValueAtTime(0, t); gn.linearRampToValueAtTime(1, t + this.xfade);
+      const old = el;
+      window.setTimeout(() => { if (this.els[this.cur] !== old) old.pause(); }, this.xfade * 1000 + 200);
+      this.cur = next;
+    }
+  }
+}
+
+const tracks = {
+  menu: new Track("menu.mp3", 0.8),
+  calm: new Track("game_calm.mp3", 3),
+  combat: new Track("game_combat.mp3", 3),
+};
 
 let mode: Mode = "off";
 let volume = 0.5;
 let out: GainNode | null = null;
 let timer: number | null = null;
-let nextAt = 0;
-let step = 0;
+/** Tensión de la partida (0..1): sube con cada disparo o golpe cerca y baja sola. */
 let tension = 0;
-let voices: { stop: (t: number) => void }[] = [];
+let combat = false;
+let lastTick = performance.now();
 
 function output(a: AudioContext): GainNode {
   if (!out) {
     out = a.createGain();
-    out.gain.value = volume * 0.5;
-    const comp = a.createDynamicsCompressor();
-    out.connect(comp).connect(a.destination);
+    out.gain.value = volume;
+    out.connect(a.destination);
   }
   return out;
 }
 
-/** Nota de "coro": varias sierras desafinadas por un filtro que se abre y se cierra despacio. */
-function pad(a: AudioContext, freq: number, t: number, dur: number, gain: number, bright: number) {
-  const g = a.createGain(), f = a.createBiquadFilter();
-  f.type = "lowpass"; f.Q.value = 0.8;
-  f.frequency.setValueAtTime(200, t);
-  f.frequency.linearRampToValueAtTime(bright, t + dur * 0.5);
-  f.frequency.linearRampToValueAtTime(220, t + dur);
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.linearRampToValueAtTime(gain, t + dur * 0.35);
-  g.gain.linearRampToValueAtTime(0.0001, t + dur);
-  for (const det of [-9, 0, 8]) {
-    const o = a.createOscillator();
-    o.type = "sawtooth"; o.frequency.value = freq; o.detune.value = det;
-    o.connect(f); o.start(t); o.stop(t + dur + 0.05);
-  }
-  f.connect(g).connect(output(a));
-}
-
-function thump(a: AudioContext, t: number, gain: number) {
-  const o = a.createOscillator(), g = a.createGain();
-  o.type = "sine"; o.frequency.setValueAtTime(95, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.22);
-  g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
-  o.connect(g).connect(output(a)); o.start(t); o.stop(t + 0.32);
-}
-
-function pluck(a: AudioContext, freq: number, t: number, gain: number) {
-  const o = a.createOscillator(), g = a.createGain(), f = a.createBiquadFilter();
-  o.type = "square"; o.frequency.value = freq;
-  f.type = "lowpass"; f.frequency.setValueAtTime(900, t); f.frequency.exponentialRampToValueAtTime(180, t + 0.18);
-  g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
-  o.connect(f).connect(g).connect(output(a)); o.start(t); o.stop(t + 0.22);
-}
-
-function schedule() {
+/** Aplica el estado actual a las tres pistas. */
+function apply(seconds: number) {
   const a = audioContext();
-  if (!a || mode === "off" || volume <= 0) return;
-  if (nextAt < a.currentTime) nextAt = a.currentTime + 0.1;
-  // se programa con un segundo de margen
-  while (nextAt < a.currentTime + 1.2) {
-    if (mode === "menu") {
-      // un acorde cada 6 s: bajo, coro y una voz aguda que va y viene
-      const c = CHORDS[step % CHORDS.length];
-      pad(a, c[0] / 2, nextAt, 7, 0.16, 500);
-      for (const n of c.slice(1)) pad(a, n, nextAt + 0.3, 6.6, 0.07, 1300);
-      if (step % 2 === 1) pad(a, c[3] * 2, nextAt + 2.5, 4, 0.03, 2400);
-      nextAt += 6; step++;
-    } else {
-      // partida: nota grave sostenida + pulso que se acelera y se llena con la tensión
-      const beat = 0.5 - tension * 0.16;
-      const c = CHORDS[Math.floor(step / 16) % CHORDS.length];
-      if (step % 8 === 0) pad(a, c[0] / 2, nextAt, beat * 8.4, 0.1 + tension * 0.05, 300 + tension * 500);
-      if (tension > 0.12) {
-        if (step % 2 === 0) thump(a, nextAt, 0.25 * tension + 0.05);
-        if (tension > 0.35) pluck(a, c[0] * (step % 4 === 3 ? 1.5 : 1), nextAt, 0.07 * tension);
-        if (tension > 0.7 && step % 4 === 0) pad(a, c[2] * 2, nextAt, beat * 4, 0.035, 2200);
-      }
-      nextAt += beat; step++;
-      tension = Math.max(0, tension - 0.012);
-    }
+  if (!a) return;
+  const o = output(a);
+  tracks.menu.fade(a, o, mode === "menu" ? LEVEL.menu : 0, seconds);
+  // la tensión y el combate se relevan (no suenan juntos: son temas distintos)
+  tracks.calm.fade(a, o, mode === "game" && !combat ? LEVEL.calm : 0, combat ? 2.5 : 4);
+  tracks.combat.fade(a, o, mode === "game" && combat ? LEVEL.combat : 0, combat ? 2 : 5);
+}
+
+function tick() {
+  const a = audioContext();
+  if (!a) return;
+  const now = performance.now(), dt = Math.min(1, (now - lastTick) / 1000);
+  lastTick = now;
+  if (mode === "game") {
+    tension = Math.max(0, tension - dt * 0.05);
+    // con margen para no saltar de una pista a otra a cada disparo suelto ni en las pausas de un tiroteo
+    // (desde el umbral de entrada, el combate dura al menos ~6 s tras el último disparo)
+    const next = combat ? tension > 0.08 : tension > 0.4;
+    if (next !== combat) { combat = next; apply(2); }
   }
+  for (const t of Object.values(tracks)) t.tick(a);
 }
 
 export const music = {
   setMode(m: Mode) {
     if (m === mode) return;
-    mode = m; step = 0; nextAt = 0; tension = 0;
-    voices.forEach((v) => v.stop(0)); voices = [];
-    if (timer === null) timer = window.setInterval(schedule, 250);
+    mode = m;
+    tension = 0; combat = false;
+    if (timer === null) timer = window.setInterval(tick, 100);
+    apply(m === "off" ? 1 : 2);
   },
   setVolume(v: number) {
     volume = Math.max(0, Math.min(1, v));
-    if (out) out.gain.value = volume * 0.5;
+    if (out) out.gain.value = volume;
   },
   /** Algo pasó cerca (disparo, impacto, daño): la música se tensa. */
   bump(amount: number) { tension = Math.min(1, tension + amount); },
+  /** Para depurar desde la consola. */
+  debug() { return { mode, tension: +tension.toFixed(2), combat, tracks: Object.fromEntries(Object.entries(tracks).map(([k, t]) => [k, t.state()])) }; },
+  debugSeekEnd(name: keyof typeof tracks, left: number) { tracks[name].seekEnd(left); },
 };
 
-// Los navegadores no dejan sonar nada hasta el primer clic o tecla
-const wake = () => { audioContext(); window.removeEventListener("pointerdown", wake); window.removeEventListener("keydown", wake); };
+// Los navegadores no dejan sonar nada hasta el primer clic o tecla: ahí se arranca lo que toque
+const wake = () => {
+  audioContext();
+  apply(1.5);
+  for (const t of Object.values(tracks)) t.play();
+  window.removeEventListener("pointerdown", wake);
+  window.removeEventListener("keydown", wake);
+};
 window.addEventListener("pointerdown", wake);
 window.addEventListener("keydown", wake);

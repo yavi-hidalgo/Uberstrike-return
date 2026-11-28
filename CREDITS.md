@@ -213,6 +213,17 @@ según el mapa.
 
 Los archivos `e_*` derivan de obras CC BY-SA 3.0 y se distribuyen bajo esa misma licencia.
 
+## Música (OpenGameArt)
+
+| Archivo | Obra | Autor | Licencia |
+|---|---|---|---|
+| `music/menu.mp3` | [Cyberpunk Moonlight Sonata](https://opengameart.org/content/cyberpunk-moonlight-sonata) | Joth | CC0 |
+| `music/game_calm.mp3` | [Perpetual Tension](https://opengameart.org/content/perpetual-tension) | Zander Noriega | CC BY 3.0 |
+| `music/game_combat.mp3` | [Orbital Colossus (Space Boss Battle Theme)](https://opengameart.org/content/space-boss-battle-theme) | Matthew Pablo ([matthewpablo.com](http://www.matthewpablo.com)) | CC BY 3.0 |
+
+Se modificaron: se recortaron los silencios del principio y del final, se igualó el volumen (-16 LUFS) y se
+codificaron en MP3 a 160 kbps. El juego las repite con un fundido cruzado.
+
 ## Skills de Claude Code (licencia MIT)
 
 En `.claude/skills/` hay tres skills de [cloudai-x/threejs-skills](https://github.com/cloudai-x/threejs-skills)
