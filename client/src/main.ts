@@ -60,9 +60,16 @@ let pendingWeapon = -1; // tecla 1/2 pulsada: se envía en el siguiente tick aun
 
 /** Estado predicho: lo que creemos que dirá el servidor. */
 const pred: MoveState = { x: 0, y: 0, z: 0, vy: 0, onGround: true, vx: 0, vz: 0 };
-const prevTickPos = new THREE.Vector3();
-const currTickPos = new THREE.Vector3();
+/** Copia de `pred` adelantada hasta este mismo fotograma (la cámara no espera al siguiente tick). */
+const vis: MoveState = { x: 0, y: 0, z: 0, vy: 0, onGround: true, vx: 0, vz: 0 };
 const correction = new THREE.Vector3(); // suaviza los ajustes del servidor
+/** Arma en la mano según los inputs ya enviados (el servidor la confirma después): fija la velocidad. */
+let predWeapon = 0;
+/** Altura de la cámara: sigue al cuerpo con un poco de retraso al subir o bajar escalones. */
+let camY = 0, camYReady = false;
+/** Diferencia entre el reloj local y el del servidor (ms) para colocar a los rivales en su línea de tiempo. */
+let clockOffset: number | null = null;
+let frameDt = 1 / 60;
 let pending: (InputCmd & { k: number })[] = [];
 let accumulator = 0;
 let horizSpeed = 0;
@@ -94,6 +101,8 @@ let me = {
 let prevFireHeld = false;
 let localFireCooldown = 0;
 let snapshotsReceived = 0;
+/** Ajustes del servidor a la predicción (solo para depurar). */
+const corrStats = { n: 0, big: 0, sum: 0, max: 0 };
 
 const roster = new Map<number, RosterEntry>();
 let rosterInfo: RosterMsg | null = null;
@@ -218,6 +227,7 @@ async function connect(name: string) {
     snapshotsReceived = 0;
     pending = [];
     remoteBuffer.length = 0;
+    clockOffset = null;
     for (const id of world.avatarIds()) world.removeAvatar(id);
     document.exitPointerLock?.();
     showPause(false);
@@ -249,22 +259,30 @@ function onSnapshot(s: SnapshotMsg) {
   Object.assign(pred, { x: y.x, y: y.y, z: y.z, vy: y.vy, onGround: y.g, vx: y.vx ?? 0, vz: y.vz ?? 0 });
   pending = pending.filter((c) => c.seq > y.seq);
   if (y.alive) {
-    for (const c of pending) stepMove(pred, c.keys, c.yaw, DT, boxes, c.k);
+    // se repiten los inputs pendientes con el arma que el servidor tendrá en cada uno
+    let w = y.weapon;
+    for (const c of pending) { c.k = speedK(w); stepMove(pred, c.keys, c.yaw, DT, boxes, c.k); w = weaponAfter(c.keys, w); }
+    predWeapon = w;
   } else {
     pending = [];
+    predWeapon = y.weapon;
   }
   const after = new THREE.Vector3(pred.x, pred.y, pred.z);
   const err = before.sub(after);
+  corrStats.n++;
+  if (err.length() > 0.01) { corrStats.big++; corrStats.sum += err.length(); corrStats.max = Math.max(corrStats.max, err.length()); }
   if (!wasAlive || !y.alive || err.length() > 3) {
     correction.set(0, 0, 0);
-    prevTickPos.copy(after);
-    currTickPos.copy(after);
+    camYReady = false;
   } else {
     // El ajuste se reparte en varios frames (la corrección se desvanece) para que no se note.
     correction.add(err);
-    prevTickPos.sub(err);
-    currTickPos.copy(after);
   }
+  // Reloj del servidor: el retraso más bajo visto (y sube despacio si la red empeora de verdad)
+  const serverMs = s.tick * DT * 1000;
+  const off = performance.now() - serverMs;
+  if (clockOffset === null || snapshotsReceived === 1 || off < clockOffset) clockOffset = off;
+  else clockOffset += (off - clockOffset) * 0.01;
   if ((!wasAlive || snapshotsReceived === 1) && y.alive) {
     yaw = y.yaw;
     pitch = 0;
@@ -272,7 +290,7 @@ function onSnapshot(s: SnapshotMsg) {
     lastKiller = null;
   }
 
-  remoteBuffer.push({ t: performance.now(), others: new Map(s.others.map((o) => [o[0], o])) });
+  remoteBuffer.push({ t: serverMs, others: new Map(s.others.map((o) => [o[0], o])) });
   while (remoteBuffer.length > 30) remoteBuffer.shift();
 }
 
@@ -412,7 +430,12 @@ function toast(text: string) {
 
 // ---------- Entrada (teclado y ratón) ----------
 function requestLock() {
-  canvas.requestPointerLock?.()?.catch?.(() => {});
+  // Movimiento crudo del ratón (sin la aceleración del sistema), si el navegador lo permite
+  const plain = () => { try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch { /* sin bloqueo */ } };
+  try {
+    const p = (canvas.requestPointerLock as (o?: { unadjustedMovement?: boolean }) => Promise<void> | undefined)({ unadjustedMovement: true });
+    if (p && typeof p.catch === "function") p.catch(plain);
+  } catch { plain(); }
 }
 canvas.addEventListener("click", () => {
   if (room && document.pointerLockElement !== canvas) requestLock();
@@ -426,8 +449,10 @@ document.addEventListener("pointerlockchange", () => {
 });
 document.addEventListener("mousemove", (e) => {
   if (document.pointerLockElement !== canvas) return;
-  yaw -= e.movementX * mouseSens;
-  pitch -= e.movementY * mouseSens;
+  // con zoom la mira gira más despacio, en proporción al aumento: se siente igual en la pantalla
+  const zk = Math.min(1, Math.tan((world.camera.fov * Math.PI) / 360) / Math.tan((world.baseFov * Math.PI) / 360));
+  yaw -= e.movementX * mouseSens * zk;
+  pitch -= e.movementY * mouseSens * zk;
   pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, pitch));
   lookDX += e.movementX;
   lookDY += e.movementY;
@@ -491,16 +516,38 @@ function currentKeys(): number {
   return keys;
 }
 
+/** Arma tras procesar un input, como hace el servidor (las teclas 1/2/3 la cambian). */
+function weaponAfter(keys: number, w: number): number {
+  return (keys & KEY.WEAPON1) ? 0 : (keys & KEY.WEAPON2) ? 1 : (keys & KEY.WEAPON3) ? 2 : w;
+}
+const speedK = (w: number) => slotStats[w]?.speedK ?? 1;
+
+/** Teclas de movimiento de este momento (sin consumir el cambio de arma pendiente). */
+function moveKeys(): number {
+  const k = (c: string) => keysDown.has(c);
+  let keys = 0;
+  if (k("KeyW") || k("ArrowUp")) keys |= KEY.FORWARD;
+  if (k("KeyS") || k("ArrowDown")) keys |= KEY.BACK;
+  if (k("KeyA") || k("ArrowLeft")) keys |= KEY.LEFT;
+  if (k("KeyD") || k("ArrowRight")) keys |= KEY.RIGHT;
+  if (k("Space")) keys |= KEY.JUMP;
+  if (mouseDown) keys |= KEY.FIRE;
+  if (k("ShiftLeft") || k("ShiftRight")) keys |= KEY.SPRINT;
+  if (aiming && !me.reloading && !me.switching && slotStats[me.weapon].zoomFov > 0) keys |= KEY.AIM;
+  return keys;
+}
+
 // ---------- Tick fijo: predicción + envío de inputs ----------
 function fixedTick() {
   if (!room || snapshotsReceived === 0) return;
   const keys = currentKeys();
   // k = multiplicador de velocidad del arma en la mano en este tick (para repetir la predicción igual)
-  const cmd = { seq: ++seq, keys, yaw: aimYaw(), pitch: aimPitch(), k: slotStats[me.weapon]?.speedK ?? 1 };
+  // la velocidad es la del arma que el servidor tendrá en la mano al procesar este input
+  const cmd = { seq: ++seq, keys, yaw: aimYaw(), pitch: aimPitch(), k: speedK(predWeapon) };
   room.send("input", { seq: cmd.seq, keys, yaw: cmd.yaw, pitch: cmd.pitch } satisfies InputCmd);
 
-  prevTickPos.copy(currTickPos);
   if (me.alive) {
+    predWeapon = weaponAfter(keys, predWeapon);
     pending.push(cmd);
     const bx = pred.x, bz = pred.z;
     lastVy = pred.vy;
@@ -513,7 +560,6 @@ function fixedTick() {
   } else {
     horizSpeed = 0;
   }
-  currTickPos.set(pred.x, pred.y, pred.z);
 }
 
 function footsteps(keys: number) {
@@ -613,7 +659,8 @@ let lastRemoteFrame = performance.now();
 function updateRemotes(now: number) {
   const dt = (now - lastRemoteFrame) / 1000;
   lastRemoteFrame = now;
-  const renderT = now - INTERP_DELAY_MS;
+  if (clockOffset === null) return;
+  const renderT = now - clockOffset - INTERP_DELAY_MS;
   let a = remoteBuffer[0], b = remoteBuffer[remoteBuffer.length - 1];
   for (let i = remoteBuffer.length - 1; i > 0; i--) {
     if (remoteBuffer[i - 1].t <= renderT) {
@@ -633,7 +680,8 @@ function updateRemotes(now: number) {
     const av = world.upsertAvatar(id, name, roster.get(id)?.look);
     if (av.dyingUntil) av.revive();
     av.group.visible = true;
-    av.setPose(lerp(sa[1], sb[1], alpha), lerp(sa[2], sb[2], alpha), lerp(sa[3], sb[3], alpha), lerpAngle(sa[4], sb[4], alpha), dt);
+    const ground = sb[8] === undefined ? undefined : sa[8] !== 0 && sb[8] !== 0;
+    av.setPose(lerp(sa[1], sb[1], alpha), lerp(sa[2], sb[2], alpha), lerp(sa[3], sb[3], alpha), lerpAngle(sa[4], sb[4], alpha), dt, ground);
     av.setHp(sb[6]);
     const lo = roster.get(id)?.loadout;
     if (lo) void world.setAvatarWeapon(id, lo[sb[7] ?? 0] ?? lo[0]);
@@ -661,7 +709,7 @@ function updateHud() {
   $("weapon-name").textContent = (weaponModel(loadout[me.weapon])?.name ?? "").toUpperCase();
   const zoomed = aiming && me.alive && !me.reloading && !me.switching && w.zoomFov > 0;
   // Al correr el campo de visión se abre un poco: da sensación de velocidad
-  world.setZoom(zoomed ? w.zoomFov : 0, sprinting ? 5 : 0);
+  world.setZoom(zoomed ? w.zoomFov : 0, sprinting ? 5 : 0, frameDt);
   // Miras: la cruz se abre con la dispersión real del arma (movimiento, saltos y ráfagas); al apuntar
   // aparece la mira holográfica y, en los francotiradores, la telescópica con la distancia al objetivo
   const fovRad = (world.camera.fov * Math.PI) / 180;
@@ -730,6 +778,7 @@ let lastFrame = performance.now();
 function frame(now: number) {
   const dt = Math.min(0.1, (now - lastFrame) / 1000);
   lastFrame = now;
+  frameDt = dt;
 
   accumulator += dt;
   while (accumulator >= DT) {
@@ -743,9 +792,16 @@ function frame(now: number) {
   recoilPitch *= rec; recoilYaw *= rec;
   shake *= Math.pow(0.0005, dt);
   landDip *= Math.pow(0.0008, dt);
-  const alpha = accumulator / DT;
   if (room) {
-    const view = prevTickPos.clone().lerp(currTickPos, alpha).add(correction);
+    // La cámara va al estado predicho más el trozo de tick que ya pasó, con las teclas de ahora:
+    // el movimiento responde en el mismo fotograma en vez de esperar al siguiente tick.
+    Object.assign(vis, pred);
+    if (me.alive && snapshotsReceived > 0) stepMove(vis, moveKeys(), aimYaw(), accumulator, boxes, speedK(predWeapon));
+    const view = new THREE.Vector3(vis.x, vis.y, vis.z).add(correction);
+    // Escalones y bordillos: la altura de la cámara los sigue con suavidad en vez de dar un salto
+    if (!camYReady || Math.abs(view.y - camY) > 0.9) { camY = view.y; camYReady = true; }
+    else camY += (view.y - camY) * (1 - Math.exp(-dt * (vis.onGround ? 16 : 60)));
+    view.y = camY;
     // Balanceo de la cámara al caminar (muy leve; casi nada apuntando)
     const moving = me.alive && pred.onGround ? Math.min(1, horizSpeed / SPRINT_SPEED) : 0;
     bobPhase += dt * (7 + moving * 6) * (moving > 0.05 ? 1 : 0);
@@ -802,6 +858,9 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === "1") {
       look(y: number, p: number) { yaw = y; pitch = p; },
       get others() { return remoteBuffer.length ? [...remoteBuffer[remoteBuffer.length - 1].others.values()] : []; },
       fire(on: boolean) { mouseDown = on; },
+      get corr() { return corrStats; },
+      get vis() { return vis; },
+      key(code: string, on: boolean) { if (on) keysDown.add(code); else keysDown.delete(code); },
       aim(on: boolean) { aiming = on; },
     },
   });

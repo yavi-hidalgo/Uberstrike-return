@@ -652,7 +652,7 @@ export class ArenaRoom extends Room {
           others.push([
             q.id,
             round2(q.move.x), round2(q.move.y), round2(q.move.z),
-            round3(q.yaw), round3(q.pitch), q.hp, q.weapon,
+            round3(q.yaw), round3(q.pitch), q.hp, q.weapon, q.move.onGround ? 1 : 0,
           ]);
         }
       }

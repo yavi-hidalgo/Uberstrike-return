@@ -416,12 +416,12 @@ export class World {
     if (o && a.weaponId === weaponId) a.setWeaponModel(o);
   }
 
-  private baseFov = 72;
-  /** Zoom de la mira (0 = sin zoom). */
-  setZoom(fov: number, extra = 0) {
+  readonly baseFov = 72;
+  /** Zoom de la mira (0 = sin zoom). Igual de rápido a 60 que a 144 imágenes por segundo. */
+  setZoom(fov: number, extra = 0, dt = 1 / 60) {
     const target = (fov > 0 ? fov : this.baseFov) + (fov > 0 ? 0 : extra);
     if (Math.abs(this.camera.fov - target) < 0.01) return;
-    this.camera.fov += (target - this.camera.fov) * 0.3;
+    this.camera.fov += (target - this.camera.fov) * (1 - Math.exp(-dt * 21));
     if (Math.abs(this.camera.fov - target) < 0.2) this.camera.fov = target;
     this.camera.updateProjectionMatrix();
   }

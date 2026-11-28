@@ -26,8 +26,8 @@ export interface SelfSnapshot {
   ping: number; // ms, medido por el servidor
 }
 
-/** Otro jugador: [id, x, y, z, yaw, pitch, hp, arma en mano (0/1)]. Solo se envían los que puedes ver. */
-export type OtherSnapshot = [number, number, number, number, number, number, number, number];
+/** Otro jugador: [id, x, y, z, yaw, pitch, hp, arma en mano (0/1/2), pisa suelo (1/0)]. Solo se envían los que puedes ver. */
+export type OtherSnapshot = [number, number, number, number, number, number, number, number, number];
 
 export interface SnapshotMsg {
   tick: number;

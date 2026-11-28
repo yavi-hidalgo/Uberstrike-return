@@ -185,6 +185,23 @@ export function stepMove(s: MoveState, keys: number, yaw: number, dt: number, bo
     s.vy = 0;
     s.onGround = true;
   }
+  // Bajar escalones y bordillos caminando, sin "caer": si al empezar el tick pisaba suelo, no saltó
+  // y ahora no toca nada, se pega al suelo que haya justo debajo (hasta la altura de un escalón).
+  // Más alto que eso (el techo de un contenedor) sí es una caída.
+  if (wasGround && !s.onGround && s.vy <= 0) {
+    let floor = s.y - STEP_UP <= 0 ? 0 : -Infinity;
+    for (const b of cand) {
+      const top = b.max[1];
+      if (top > s.y + EPS || top < s.y - STEP_UP || top <= floor) continue;
+      if (s.x + PLAYER_RADIUS > b.min[0] && s.x - PLAYER_RADIUS < b.max[0] &&
+          s.z + PLAYER_RADIUS > b.min[2] && s.z - PLAYER_RADIUS < b.max[2]) floor = top;
+    }
+    if (floor > -Infinity) {
+      s.y = floor;
+      s.vy = 0;
+      s.onGround = true;
+    }
+  }
 }
 
 /**

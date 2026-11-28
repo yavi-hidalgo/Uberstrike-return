@@ -98,6 +98,9 @@ export class Avatar {
   private speed = 0;
   private vy = 0;
   private hasPose = false;
+  /** Altura que se dibuja: sube y baja los escalones con suavidad. */
+  private shownY = 0;
+  private airborne = false;
   dyingUntil = 0;
   name: string;
   weaponId = "";
@@ -265,15 +268,20 @@ export class Avatar {
     mat.needsUpdate = true;
   }
 
-  setPose(x: number, y: number, z: number, yaw: number, dt: number) {
+  setPose(x: number, y: number, z: number, yaw: number, dt: number, ground?: boolean) {
     if (this.hasPose && dt > 0) {
       const sp = Math.hypot(x - this.last.x, z - this.last.z) / dt;
       this.speed += (sp - this.speed) * Math.min(1, dt * 10);
       this.vy += ((y - this.last.y) / dt - this.vy) * Math.min(1, dt * 12);
     }
+    // En el suelo (escalones, bordillos) la altura se suaviza; en el aire va exacta
+    if (!this.hasPose || ground === false || Math.abs(y - this.shownY) > 0.9) this.shownY = y;
+    else this.shownY += (y - this.shownY) * (1 - Math.exp(-dt * 14));
+    // Si el servidor dice si pisa suelo, se usa eso (subir escaleras no es saltar)
+    this.airborne = ground === undefined ? Math.abs(this.vy) > 1.2 : !ground;
     this.hasPose = true;
     this.last.set(x, y, z);
-    this.group.position.set(x, y, z);
+    this.group.position.set(x, this.shownY, z);
     this.group.rotation.y = yaw;
   }
 
@@ -286,9 +294,9 @@ export class Avatar {
 
   /** Paso de caminar/correr y salto, sumados a la pose que dejó la animación de reposo. */
   private animateLegs(dt: number) {
-    if (this.char) { this.char.update(dt, this.speed, Math.abs(this.vy) > 1.2); return; }
+    if (this.char) { this.char.update(dt, this.speed, this.airborne); return; }
     if (!this.legs) return;
-    const airborne = Math.abs(this.vy) > 1.2;
+    const airborne = this.airborne;
     const sp = Math.min(this.speed, 8);
     this.stride += dt * (2 + sp * 1.1);
     const amp = airborne ? 0 : Math.min(0.6, sp * 0.08);
@@ -321,7 +329,7 @@ export class Avatar {
     }
     if (this.dyingUntil === 0) {
       this.tag.visible = true;
-      if (Math.abs(this.vy) > 1.2) this.play("Jump", 0.15);
+      if (this.airborne) this.play("Jump", 0.15);
       else if (this.speed > 4.5) this.play("Running");
       else if (this.speed > 0.6) this.play("Walking");
       else this.play("Idle");

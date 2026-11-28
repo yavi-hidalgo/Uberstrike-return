@@ -310,6 +310,35 @@ test("movimiento: aceleración, correr y apuntar", async () => {
   assert.equal(Math.hypot(s.vx!, s.vz!), 0);
 });
 
+test("escalones: se suben y se bajan caminando sin despegar del suelo; un borde alto sí es caída", async () => {
+  const { stepMove } = await import("../../shared/src/physics");
+  const { DT, KEY } = await import("../../shared/src/constants");
+  // escalera de 3 escalones de 0,5 m (hacia -z) y una plataforma de 2 m más allá
+  const box = (z0: number, z1: number, h: number) => ({ min: [-2, 0, z0] as [number, number, number], max: [2, h, z1] as [number, number, number], kind: "concrete" as const });
+  const stairs = [box(-3, -2, 0.5), box(-4, -3, 1.0), box(-5, -4, 1.5)];
+  const walk = (s: { x: number; y: number; z: number; vy: number; onGround: boolean; vx?: number; vz?: number }, yaw: number, ticks: number, boxes = stairs, keys = KEY.FORWARD) => {
+    let air = 0;
+    for (let i = 0; i < ticks; i++) { stepMove(s, keys, yaw, DT, boxes); if (!s.onGround) air++; }
+    return air;
+  };
+  // subir (yaw 0 = hacia -z)
+  const up = { x: 0, y: 0, z: 0, vy: 0, onGround: true, vx: 0, vz: 0 };
+  assert.equal(walk(up, 0, 22), 0, "subir no despega del suelo");
+  assert.ok(Math.abs(up.y - 1.5) < 0.01 && up.z < -4, "llega arriba");
+  // bajar (yaw PI = hacia +z): antes cada escalón era una pequeña caída con aterrizaje
+  const down = { x: 0, y: 1.5, z: -4.5, vy: 0, onGround: true, vx: 0, vz: 0 };
+  assert.equal(walk(down, Math.PI, 30), 0, "bajar no despega del suelo");
+  assert.ok(down.y === 0 && down.z > -2, "llega abajo");
+  // saltar desde un escalón sigue funcionando
+  const jump = { x: 0, y: 1.0, z: -3.5, vy: 0, onGround: true, vx: 0, vz: 0 };
+  stepMove(jump, KEY.JUMP, 0, DT, stairs);
+  assert.ok(!jump.onGround && jump.vy > 0, "el salto despega");
+  // un borde de 2 m no se "baja": se cae
+  const ledge = [box(-10, 0, 2)];
+  const top = { x: 0, y: 2, z: -0.5, vy: 0, onGround: true, vx: 0, vz: 0 };
+  assert.ok(walk(top, Math.PI, 12, ledge) > 3, "desde 2 m se cae");
+});
+
 test("contenedores abiertos: se entra por la hoja abierta y el fondo detiene las balas", async () => {
   const { MAPS } = await import("../../shared/src/maps");
   const { stepMove, rayMap } = await import("../../shared/src/physics");
