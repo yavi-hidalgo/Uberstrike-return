@@ -90,6 +90,31 @@ Los botiquines rojos (+25 a +50 de vida) aparecen sobre el techo del observatori
 
 **Bots:** en el menú (Jugar) eliges cuántos rivales controlados por el juego quieres (de 0 a 8). Viven en el servidor y juegan con las mismas reglas que una persona; se van solos cuando no queda nadie en la sala.
 
+## Publicarlo en un VPS (recomendado)
+
+Un servidor propio en internet, encendido las 24 h, con el mismo enlace siempre. Las descargas salen del
+centro de datos (no de tu conexión) y la partida va por un servidor dedicado.
+
+1. **Contrata un VPS** de 1 vCPU y **1 GB de RAM** (unos 5–6 USD/mes) con **Ubuntu 24.04**, en la región
+   más cercana a quienes vayan a jugar. Al crearlo elige entrar con contraseña o con tu clave SSH.
+2. **Entra por SSH** desde PowerShell (Windows) o una terminal: `ssh root@IP-DEL-VPS`
+3. **Instala el juego con un solo comando** (unos 5 minutos):
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/yavi-hidalgo/Uberstrike-return/main/deploy/instalar.sh | sudo bash
+   ```
+
+   Al terminar muestra el enlace para compartir, del tipo `https://203-0-113-5.sslip.io` (HTTPS gratis sin
+   comprar dominio). Con dominio propio: añade `-s -- --dominio juego.midominio.com` después de `bash`
+   (el dominio debe apuntar ya a la IP del VPS).
+4. **Para actualizar** cuando subamos cambios a GitHub: `sudo /opt/neonstrike/deploy/actualizar.sh`
+
+Qué instala (`deploy/instalar.sh`): Node.js 22; Caddy, que sirve la página con HTTPS automático y pasa la
+conexión del juego (`/colyseus`) al servidor de partidas; el juego compilado en `/opt/neonstrike`; un
+servicio que arranca el servidor de partidas solo y lo reinicia si falla (`systemctl status neonstrike`);
+memoria de intercambio si el VPS tiene poca RAM; y el firewall (solo SSH, 80 y 443). Si tu proveedor tiene
+un firewall propio en su panel, permite también los puertos 80 y 443 allí.
+
 ## Compartirlo para que otros lo prueben
 
 ### Por internet, gratis y sin cuentas: `npm run publicar`
