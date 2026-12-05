@@ -291,6 +291,10 @@ export interface MenuOptions {
 /** Explicación para activar la aceleración por hardware (Chrome, Edge, Brave y Opera la llaman igual). */
 const NO_GPU_HELP = "Tu navegador no está usando la tarjeta gráfica, por eso el juego va muy lento. " +
   "Actívala en Configuración → Sistema → «Usar aceleración gráfica cuando esté disponible» y reinicia el navegador.";
+/** Brave (y otros con protección contra rastreo) no deja ver qué tarjeta se usa. */
+const HIDDEN_GPU_HELP = "Tu navegador no deja ver el nombre (protección contra rastreo). Para saber cuál usa, abre " +
+  "brave://gpu (o chrome://gpu) y busca «GL_RENDERER». Si dice Intel o «Radeon Graphics» y tu PC tiene tarjeta NVIDIA " +
+  "o AMD, haz que el navegador la use: Windows → Configuración → Sistema → Pantalla → Gráficos → tu navegador → Alto rendimiento.";
 /** Portátiles con dos tarjetas: Windows suele darle al navegador la integrada, la más lenta. */
 const IGPU_HELP = "Son los gráficos integrados del procesador. Si tu PC también tiene tarjeta NVIDIA o AMD, haz que el " +
   "navegador la use: Windows → Configuración → Sistema → Pantalla → Gráficos → tu navegador → Alto rendimiento, y reinícialo.";
@@ -505,7 +509,8 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
         range("Volumen de música", "music", 0, 1, 0.05, pct),
         el("label", { class: "m-field" }, el("span", {}, "Calidad gráfica"), q),
         opts.gpu ? el("div", { class: "m-gpu" + (opts.gpu.software ? " bad" : "") },
-          el("span", {}, "Tarjeta gráfica: "), el("b", {}, opts.gpu.name || "desconocida"),
+          el("span", {}, "Tarjeta gráfica: "), el("b", {}, opts.gpu.name || (opts.gpu.software ? "ninguna (dibuja el procesador)" : "oculta por el navegador")),
+          !opts.gpu.name && !opts.gpu.software ? el("p", { class: "m-gpu-tip" }, HIDDEN_GPU_HELP) : null,
           opts.gpu.software ? el("p", {}, NO_GPU_HELP) : opts.gpu.integrated ? el("p", { class: "m-gpu-tip" }, IGPU_HELP) : null) : null,
         el("h3", {}, "Controles"),
         el("div", { class: "controls" },

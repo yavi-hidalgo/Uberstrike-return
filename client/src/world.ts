@@ -52,10 +52,28 @@ export const SOFTWARE_GPU = /swiftshader|llvmpipe|softpipe|software|basic render
 /** Gráficos integrados en el procesador (Intel UHD/Iris, «Radeon Graphics» de los Ryzen, móviles). */
 export const INTEGRATED_GPU = /intel(?!.*\barc\b)|radeon\(tm\) graphics|radeon graphics|vega \d+ graphics|mali|adreno|powervr/i;
 
-/** Nombre de la tarjeta gráfica que usa WebGL en este navegador ("" si no se puede saber). */
+/**
+ * Nombre de la tarjeta gráfica que usa WebGL en este navegador. "" si el navegador lo oculta para que
+ * no lo usen para rastrear (Brave responde «Brave»; otros, un genérico como «WebKit WebGL»).
+ */
 export function gpuName(gl: WebGLRenderingContext | WebGL2RenderingContext): string {
   const info = gl.getExtension("WEBGL_debug_renderer_info");
-  return String((info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || "");
+  const name = String((info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) || "").trim();
+  return /^(brave|webkit webgl|mozilla|generic renderer)?$/i.test(name) ? "" : name;
+}
+
+/**
+ * ¿Dibuja el procesador en vez de la tarjeta? Además del nombre (que algunos navegadores ocultan), se pide
+ * un contexto WebGL con `failIfMajorPerformanceCaveat`: el navegador lo niega si solo puede dar uno por software.
+ */
+export function softwareRendering(name: string): boolean {
+  if (SOFTWARE_GPU.test(name)) return true;
+  try {
+    const gl = document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true });
+    if (!gl) return true;
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+  } catch { /* sin datos: se supone que hay tarjeta */ }
+  return false;
 }
 
 /**
@@ -72,7 +90,7 @@ export function loadQuality(): Quality {
     if (gl) {
       const name = gpuName(gl);
       gl.getExtension("WEBGL_lose_context")?.loseContext();
-      if (SOFTWARE_GPU.test(name) || INTEGRATED_GPU.test(name)) return "low";
+      if (softwareRendering(name) || INTEGRATED_GPU.test(name)) return "low";
     }
   } catch { /* sin WebGL: el juego avisará al crear el mundo */ }
   return "medium";
@@ -122,7 +140,7 @@ export class World {
     // Qué tarjeta gráfica dibuja el juego. Si el navegador tiene la aceleración por hardware apagada,
     // dibuja el procesador (SwiftShader, «Microsoft Basic Render Driver»…) y todo va muy lento.
     this.gpuName = gpuName(this.renderer.getContext());
-    this.softwareGpu = SOFTWARE_GPU.test(this.gpuName);
+    this.softwareGpu = softwareRendering(this.gpuName);
     this.integratedGpu = !this.softwareGpu && INTEGRATED_GPU.test(this.gpuName);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     initKTX2(this.renderer);
