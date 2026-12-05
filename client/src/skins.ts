@@ -973,8 +973,25 @@ export function buildCharacter(skinId: string): Character | null {
   let hips: THREE.Bone | null = null;
   if (thighR && chest) for (let o: THREE.Object3D | null = chest.parent; o; o = o.parent) if ((o as THREE.Bone).isBone && isAncestor(o, thighR)) { hips = o as THREE.Bone; break; }
   const [footR, footL] = side(/(Left|Right)Foot|[LR]_Foot|[LR]_Ankle|^leg3[LR]|foot/i);
+  // Piezas rígidas que la animación movía sin colgar de ningún hueso (en el Operador: cargadores,
+  // bolsillos y parches del chaleco). Al caer el cuerpo se quedarían flotando: se pegan al hueso más cercano.
+  let looseParts: THREE.Object3D[] | null = null;
+  const findLooseParts = () => {
+    const parts: THREE.Object3D[] = [];
+    const hasRig = (o: THREE.Object3D) => { let f = false; o.traverse((c) => { if ((c as THREE.Bone).isBone || (c as THREE.SkinnedMesh).isSkinnedMesh) f = true; }); return f; };
+    const underBone = (o: THREE.Object3D) => { for (let p = o.parent; p; p = p.parent) if ((p as THREE.Bone).isBone) return true; return false; };
+    model.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || (m as THREE.SkinnedMesh).isSkinnedMesh || underBone(m)) return;
+      if (gunNode && (m === gunNode || isAncestor(gunNode, m))) return;
+      let top: THREE.Object3D = m;
+      while (top.parent && top.parent !== model && !hasRig(top.parent)) top = top.parent;
+      if (!parts.includes(top)) parts.push(top);
+    });
+    return parts;
+  };
   let rag: Ragdoll | null = null;
-  let ragPose: [THREE.Object3D, THREE.Vector3, THREE.Quaternion][] = [];
+  let ragPose: [THREE.Object3D, THREE.Vector3, THREE.Quaternion, THREE.Vector3][] = [];
   let ragMoved: [THREE.Object3D, THREE.Object3D][] = [];
   const ragdoll = (push: RagdollPush): boolean => {
     if (!hips || !chest || !head || !upR || !foreR || !handR || !upL || !foreL || !handL || !thighR || !calfR || !thighL || !calfL) return false;
@@ -982,9 +999,21 @@ export function buildCharacter(skinId: string): Character | null {
     body.updateMatrixWorld(true);
     // pose de vida (y lugar del arma), para volver a ella al reaparecer
     ragPose = [];
-    model.traverse((o) => { if ((o as THREE.Bone).isBone) ragPose.push([o, o.position.clone(), o.quaternion.clone()]); });
-    if (held) ragPose.push([held, held.position.clone(), held.quaternion.clone()]);
+    model.traverse((o) => { if ((o as THREE.Bone).isBone) ragPose.push([o, o.position.clone(), o.quaternion.clone(), o.scale.clone()]); });
+    if (held) ragPose.push([held, held.position.clone(), held.quaternion.clone(), held.scale.clone()]);
     ragMoved = [];
+    looseParts ??= findLooseParts();
+    const anchors = [hips, chest, head, upR, foreR, upL, foreL, thighR, calfR, thighL, calfL];
+    const anchorPos = anchors.map((b) => b.getWorldPosition(new THREE.Vector3()));
+    for (const part of looseParts) {
+      if (!part.parent) continue;
+      const c = new THREE.Box3().setFromObject(part).getCenter(new THREE.Vector3());
+      let best = 0;
+      anchorPos.forEach((p, i) => { if (p.distanceToSquared(c) < anchorPos[best].distanceToSquared(c)) best = i; });
+      ragPose.push([part, part.position.clone(), part.quaternion.clone(), part.scale.clone()]);
+      ragMoved.push([part, part.parent]);
+      anchors[best].attach(part);
+    }
     // en algunos esqueletos la mano o el pie cuelgan de un control aparte: se enganchan a su brazo o pierna
     for (const [end, limb] of [[handR, foreR], [handL, foreL], [footR, calfR], [footL, calfL]] as const) {
       if (end && !isAncestor(limb, end) && end.parent) { ragMoved.push([end, end.parent]); limb.attach(end); }
@@ -998,7 +1027,7 @@ export function buildCharacter(skinId: string): Character | null {
     if (!rag) return;
     rag = null;
     for (const [o, parent] of ragMoved) parent.add(o);
-    for (const [o, p, q] of ragPose) { o.position.copy(p); o.quaternion.copy(q); }
+    for (const [o, p, q, sc] of ragPose) { o.position.copy(p); o.quaternion.copy(q); o.scale.copy(sc); }
     ragMoved = []; ragPose = [];
     body.updateMatrixWorld(true);
   };
