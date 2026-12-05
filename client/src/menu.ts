@@ -302,6 +302,10 @@ const IGPU_HELP = "Son los gráficos integrados del procesador. Si tu PC tambié
 type Tab = "jugar" | "armas" | "ajustes" | "creditos";
 const SLOT_NAMES = ["Principal", "Pistola", "Arma blanca"];
 const SLOT_CATS: Category[][] = [["rifle", "smg", "shotgun", "sniper", "cannon"], ["pistol"], ["melee"]];
+const CATEGORY_PLURAL: Record<Category, string> = {
+  rifle: "Rifles", smg: "Subfusiles", shotgun: "Escopetas", sniper: "Francotiradores", pistol: "Pistolas", melee: "Armas blancas", cannon: "Cañones",
+};
+const MELEE_WEIGHT: Record<string, string> = { light: "Ligera", medium: "Media", heavy: "Pesada" };
 const BOT_STEPS = [0, 1, 2, 3, 4, 6, 8];
 const QUALITY_NAMES: Record<string, string> = { low: "Baja", medium: "Media", high: "Alta" };
 const MAP_MODE = "Todos contra todos";
@@ -327,6 +331,12 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
   let tab: Tab = "jugar";
   let slot = 0;
   let focusWeapon = state.loadout[0];
+  // Arsenal: pestaña de tipo de arma y página que se está viendo (la lista va por páginas, sin barra de desplazamiento)
+  let filter = "all";
+  let page = 0;
+  let perPage = 8;
+  let pageCols = 4;
+  let arsenal: { fill(dir: number): void; mark(): void; dispose(): void } | null = null;
 
   root.replaceChildren();
   const canvas = el("canvas", { id: "preview", "aria-label": "Vista 3D: arrastra para girar" });
@@ -403,24 +413,54 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
   };
   const change = () => { saveState(state); refreshPreview(); refreshTiles(); };
 
-  function statBars(id: string) {
+  /** Barras de estadísticas; con `vs`, una marca blanca enseña dónde queda el arma que llevas equipada. */
+  function statBars(id: string, vs?: string) {
     const box = el("div", { class: "m-bars" });
-    for (const [label, v] of bars(weaponStats(id))) {
+    const other = vs && vs !== id ? bars(weaponStats(vs)) : null;
+    bars(weaponStats(id)).forEach(([label, v], i) => {
       const fill = el("i"); fill.style.width = `${Math.round(v * 100)}%`;
-      box.append(el("div", { class: "m-bar" }, el("span", {}, label), el("b", {}, fill)));
-    }
+      const track = el("b", {}, fill);
+      if (other) {
+        const o = other[i][1];
+        const mark = el("u"); mark.style.left = `${Math.round(o * 100)}%`;
+        track.append(mark);
+        if (Math.abs(v - o) > 0.02) fill.classList.add(v > o ? "up" : "down");
+      }
+      box.append(el("div", { class: "m-bar" }, el("span", {}, label), track));
+    });
     return box;
   }
 
-  function weaponCard(id: string, selected: boolean) {
+  const equip = (id: string) => {
+    if (state.loadout[slot] === id) return;
+    state.loadout[slot] = id;
+    focusWeapon = id;
+    change();
+    arsenal?.mark();
+    showWeaponInfo();
+  };
+  /** Ver el arma en 3D y sus estadísticas (al hacer clic o con las flechas; pasar el ratón no basta). */
+  const inspect = (id: string) => {
+    if (focusWeapon === id) return;
+    focusWeapon = id;
+    void preview.setWeapon(id);
+    arsenal?.mark();
+    showWeaponInfo();
+  };
+
+  function weaponCard(id: string) {
     const m = weaponModel(id)!;
     const img = el("img", { alt: "", width: "240", height: "150", loading: "lazy" });
     thumbs.attach(img, `w:${id}`, () => weaponObject(id), "side");
-    const b = el("button", { type: "button", class: "m-card" + (selected ? " on" : ""), "aria-pressed": selected ? "true" : "false" },
-      img, el("span", { class: "m-card-name" }, m.name),
-      el("span", { class: "m-card-sub" }, `${CATEGORY_NAMES[m.category]}${m.futuristic ? " · energía" : ""}`));
-    b.addEventListener("click", () => { state.loadout[slot] = id; focusWeapon = id; change(); render(); });
-    b.addEventListener("mouseenter", () => { if (focusWeapon !== id) { focusWeapon = id; void preview.setWeapon(id); showWeaponInfo(); } });
+    const tag = m.category === "melee" ? MELEE_WEIGHT[m.melee ?? "medium"] : CATEGORY_NAMES[m.category];
+    const b = el("button", { type: "button", class: "m-card", "data-id": id, title: `${m.name}: clic para ver · doble clic para equipar` },
+      img,
+      el("span", { class: "m-card-badge" }, "Equipada"),
+      m.futuristic ? el("span", { class: "m-card-fut", title: "Arma de energía" }, "⚡") : null,
+      el("span", { class: "m-card-name" }, m.name),
+      el("span", { class: "m-card-sub" }, tag));
+    b.addEventListener("click", () => inspect(id));
+    b.addEventListener("dblclick", () => equip(id));
     return b;
   }
 
@@ -428,12 +468,43 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
     const m = weaponModel(focusWeapon);
     stageInfo.replaceChildren();
     if (tab !== "armas" || !m) return;
+    const equipped = state.loadout[slot] === focusWeapon;
+    const cur = weaponModel(state.loadout[slot]);
+    const action = equipped
+      ? el("span", { class: "m-equipped" }, `✓ Equipada · ${SLOT_NAMES[slot]}`)
+      : el("button", { type: "button", class: "m-equip" }, `Equipar · ${SLOT_NAMES[slot]}`);
+    if (!equipped) action.addEventListener("click", () => equip(focusWeapon));
     stageInfo.append(
-      el("h2", {}, m.name),
-      el("p", { class: "m-info-sub" }, `${CATEGORY_NAMES[m.category]}${m.author ? ` · modelo de ${m.author}` : ""}`),
-      statBars(focusWeapon),
+      el("div", { class: "m-info-head" },
+        el("div", {}, el("h2", {}, m.name),
+          el("p", { class: "m-info-sub" }, `${CATEGORY_NAMES[m.category]}${m.futuristic ? " · energía" : ""}${m.author ? ` · modelo de ${m.author}` : ""}`)),
+        action),
+      statBars(focusWeapon, state.loadout[slot]),
+      ...(!equipped && cur ? [el("p", { class: "m-info-vs" }, el("u"), `marca blanca: tu ${cur.name}`)] : []),
       el("p", { class: "m-info-text" }, describe(focusWeapon)),
     );
+  }
+
+  /** Armas que se ven en la pestaña actual del Arsenal, en orden: por tipo, primero las clásicas. */
+  function arsenalList(): string[] {
+    const out: string[] = [];
+    for (const cat of SLOT_CATS[slot]) {
+      for (const fut of [false, true]) {
+        for (const w of WEAPON_MODELS) {
+          if (w.category !== cat || w.futuristic !== fut) continue;
+          if (filter !== "all" && (slot === 2 ? (w.melee ?? "medium") !== filter : w.category !== filter)) continue;
+          out.push(w.id);
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Pestañas de la ranura: tipos de arma para la principal y peso para las armas blancas. */
+  function arsenalFilters(): [string, string][] {
+    if (slot === 0) return [["all", "Todas"], ...SLOT_CATS[0].map((c): [string, string] => [c, CATEGORY_PLURAL[c]])];
+    if (slot === 2) return [["all", "Todas"], ["light", "Ligeras"], ["medium", "Medias"], ["heavy", "Pesadas"]];
+    return [];
   }
 
   const back = () => {
@@ -448,7 +519,7 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
     const chips = el("div", { class: "m-chips" }, el("span", { class: "m-chip" }, "Vida ", el("b", {}, String(MAX_HP))));
     state.loadout.forEach((id, i) => {
       const c = el("button", { type: "button", class: "m-chip m-chip-btn", title: `Cambiar ${SLOT_NAMES[i].toLowerCase()}` }, `${i + 1} · ${weaponModel(id)?.name ?? ""}`);
-      c.addEventListener("click", () => { slot = i; focusWeapon = id; tab = "armas"; render(); });
+      c.addEventListener("click", () => setSlot(i));
       chips.append(c);
     });
     const count = el("output", { class: "m-bots-n" }, String(state.settings.bots));
@@ -474,22 +545,158 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
     const slots = el("div", { class: "m-seg" });
     SLOT_NAMES.forEach((n, i) => {
       const b = el("button", { type: "button", class: i === slot ? "on" : "" }, `${i + 1} · ${n}`);
-      b.addEventListener("click", () => { slot = i; focusWeapon = state.loadout[i]; render(); });
+      b.addEventListener("click", () => setSlot(i));
       slots.append(b);
     });
-    const list = el("div", { class: "m-panel" });
-    for (const cat of SLOT_CATS[slot]) {
-      for (const fut of [false, true]) {
-        const ws = WEAPON_MODELS.filter((w) => w.category === cat && w.futuristic === fut);
-        if (!ws.length) continue;
-        list.append(el("h3", {}, `${CATEGORY_NAMES[cat]}${fut ? " · futuristas" : ""}`));
-        const grid = el("div", { class: "m-grid" });
-        for (const w of ws) grid.append(weaponCard(w.id, state.loadout[slot] === w.id));
-        list.append(grid);
-      }
+    const ids = arsenalList();
+    const fl = arsenalFilters();
+    const filters = el("div", { class: "m-tabs", role: "tablist" });
+    for (const [key, label] of fl) {
+      const n = key === "all" ? null : WEAPON_MODELS.filter((w) => slot === 2 ? w.category === "melee" && (w.melee ?? "medium") === key : w.category === key).length;
+      const total = n ?? WEAPON_MODELS.filter((w) => SLOT_CATS[slot].includes(w.category)).length;
+      const b = el("button", { type: "button", role: "tab", class: key === filter ? "on" : "", "aria-selected": key === filter ? "true" : "false", title: `${total} ${total === 1 ? "arma" : "armas"}` }, label);
+      b.addEventListener("click", () => setFilter(key));
+      filters.append(b);
     }
-    left.append(el("div", { class: "m-panel-head" }, back(), el("h2", {}, "Arsenal")), slots, list);
+    const grid = el("div", { class: "m-grid" });
+    const view = el("div", { class: "m-pageview" }, grid);
+    const prev = el("button", { type: "button", class: "m-pagebtn", "aria-label": "Página anterior" }, icon('<path d="M15 5l-7 7 7 7"></path>', 18));
+    const next = el("button", { type: "button", class: "m-pagebtn", "aria-label": "Página siguiente" }, icon('<path d="M9 5l7 7-7 7"></path>', 18));
+    const dots = el("div", { class: "m-dots" });
+    const hint = el("span", { class: "m-hint", title: "Clic: ver el arma · Rueda del ratón, ‹ › o las flechas: pasar · Q / E: cambiar de pestaña" },
+      "Doble clic o ", el("kbd", {}, "Enter"), ": equipar");
+    const pager = el("div", { class: "m-pager" }, prev, dots, next, hint);
+    const pages = () => Math.max(1, Math.ceil(ids.length / perPage));
+
+    const fill = (dir: number) => {
+      page = Math.max(0, Math.min(pages() - 1, page));
+      grid.replaceChildren(...ids.slice(page * perPage, page * perPage + perPage).map(weaponCard));
+      grid.classList.remove("in-next", "in-prev");
+      if (dir) { void grid.offsetWidth; grid.classList.add(dir > 0 ? "in-next" : "in-prev"); }
+      dots.replaceChildren();
+      for (let i = 0; i < pages(); i++) {
+        const d = el("button", { type: "button", class: i === page ? "on" : "", "aria-label": `Página ${i + 1}` });
+        d.addEventListener("click", () => turn(i - page));
+        dots.append(d);
+      }
+      pager.classList.toggle("single", pages() < 2);
+      prev.toggleAttribute("disabled", page === 0);
+      next.toggleAttribute("disabled", page >= pages() - 1);
+      mark();
+    };
+    const mark = () => {
+      grid.querySelectorAll<HTMLElement>(".m-card").forEach((c) => {
+        const id = c.dataset.id!;
+        c.classList.toggle("on", id === focusWeapon);
+        c.classList.toggle("equipped", id === state.loadout[slot]);
+        c.setAttribute("aria-pressed", id === focusWeapon ? "true" : "false");
+      });
+    };
+    const turn = (d: number) => {
+      const to = Math.max(0, Math.min(pages() - 1, page + d));
+      if (to === page) return;
+      page = to;
+      fill(d);
+    };
+    prev.addEventListener("click", () => turn(-1));
+    next.addEventListener("click", () => turn(1));
+
+    // la rueda del ratón pasa páginas (una por gesto, también con touchpad)
+    let acc = 0, lastTurn = 0;
+    view.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      acc += Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      const now = performance.now();
+      if (Math.abs(acc) >= 40 && now - lastTurn > 320) { turn(Math.sign(acc)); acc = 0; lastTurn = now; }
+      else if (now - lastTurn > 600) acc *= 0.5;
+    }, { passive: false });
+    // deslizar el dedo a los lados también pasa página
+    let touchX = NaN;
+    view.addEventListener("touchstart", (e) => { touchX = e.touches[0].clientX; }, { passive: true });
+    view.addEventListener("touchend", (e) => {
+      const dx = e.changedTouches[0].clientX - touchX;
+      if (Math.abs(dx) > 60) turn(dx < 0 ? 1 : -1);
+      touchX = NaN;
+    });
+
+    // cuántas tarjetas caben sin desplazar: se mide la vista y una tarjeta
+    const narrow = window.matchMedia("(max-width: 900px), (max-aspect-ratio: 1/1)");
+    const measure = () => {
+      const cs = getComputedStyle(grid);
+      const cols = Math.max(1, cs.gridTemplateColumns.split(" ").filter(Boolean).length);
+      const card = grid.firstElementChild as HTMLElement | null;
+      if (!card) return;
+      const gap = parseFloat(cs.rowGap) || 0;
+      const rows = narrow.matches ? 2 : Math.max(1, Math.floor((view.clientHeight + gap) / (card.offsetHeight + gap)));
+      if (cols * rows === perPage && cols === pageCols) return;
+      perPage = cols * rows; pageCols = cols;
+      const i = ids.indexOf(focusWeapon);
+      if (i >= 0) page = Math.floor(i / perPage);
+      fill(0);
+    };
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(view);
+
+    const i = ids.indexOf(focusWeapon);
+    page = i >= 0 ? Math.floor(i / perPage) : 0;
+    arsenal = { fill, mark, dispose: () => ro.disconnect() };
+    left.append(el("div", { class: "m-panel-head" }, back(), slots));
+    if (fl.length) left.append(filters);
+    left.append(view, pager);
+    fill(0);
   }
+
+  const setSlot = (i: number) => {
+    if (i === slot && tab === "armas") return;
+    slot = i; filter = "all"; focusWeapon = state.loadout[i]; tab = "armas"; render();
+  };
+  const setFilter = (key: string) => {
+    if (key === filter) return;
+    filter = key;
+    const ids = arsenalList();
+    if (!ids.includes(focusWeapon) && ids.length) { focusWeapon = ids.includes(state.loadout[slot]) ? state.loadout[slot] : ids[0]; }
+    render();
+  };
+
+  // teclado en el Arsenal: flechas para moverse, Enter para equipar, Q/E para cambiar de pestaña, 1-3 de ranura
+  document.addEventListener("keydown", (e) => {
+    if (tab !== "armas" || root.classList.contains("hidden") || e.altKey || e.ctrlKey || e.metaKey) return;
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA")) return;
+    const ids = arsenalList();
+    const at = Math.max(0, ids.indexOf(focusWeapon));
+    let to = -1;
+    switch (e.key) {
+      case "ArrowRight": to = at + 1; break;
+      case "ArrowLeft": to = at - 1; break;
+      case "ArrowDown": to = at + pageCols; break;
+      case "ArrowUp": to = at - pageCols; break;
+      case "PageDown": to = Math.min(ids.length - 1, (page + 1) * perPage); break;
+      case "PageUp": to = Math.max(0, (page - 1) * perPage); break;
+      case "Enter":
+        if (t && t.tagName === "BUTTON" && !t.classList.contains("m-card")) return;
+        e.preventDefault();
+        equip(focusWeapon);
+        return;
+      case "q": case "Q": case "e": case "E": {
+        const fl = arsenalFilters();
+        if (!fl.length) return;
+        const k = fl.findIndex(([key]) => key === filter);
+        setFilter(fl[(k + (e.key.toLowerCase() === "e" ? 1 : -1) + fl.length) % fl.length][0]);
+        return;
+      }
+      case "1": case "2": case "3": setSlot(Number(e.key) - 1); return;
+      default: return;
+    }
+    e.preventDefault();
+    // si la seleccionada está en otra página, las flechas empiezan por la página que se está viendo
+    if (e.key.startsWith("Arrow") && Math.floor(at / perPage) !== page) to = Math.min(ids.length - 1, page * perPage);
+    if (to < 0 || to >= ids.length || to === at) return;
+    inspect(ids[to]);
+    const p = Math.floor(to / perPage);
+    if (p !== page) { const d = p - page; page = p; arsenal?.fill(d); }
+    left.querySelector<HTMLElement>(`.m-card[data-id="${ids[to]}"]`)?.focus({ preventScroll: true });
+  });
 
   function renderSettings() {
     const range = (label: string, key: "sens" | "volume" | "music", min: number, max: number, stepv: number, fmt: (v: number) => string) => {
@@ -543,6 +750,8 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
 
   function render() {
     root.dataset.tab = tab;
+    arsenal?.dispose();
+    arsenal = null;
     left.replaceChildren();
     if (tab === "armas") renderArsenal();
     else if (tab === "ajustes") renderSettings();
