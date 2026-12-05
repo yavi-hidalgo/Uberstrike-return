@@ -34,7 +34,7 @@ canvas#game { display: block; width: 100vw; height: 100vh; }
     linear-gradient(90deg, rgba(6, 11, 22, 0.97) 0%, rgba(6, 11, 22, 0.78) 38%, rgba(6, 11, 22, 0.12) 68%, rgba(6, 11, 22, 0.5) 100%),
     linear-gradient(0deg, rgba(6, 11, 22, 0.98) 0%, rgba(6, 11, 22, 0) 38%);
 }
-#menu[data-tab="armas"], #menu[data-tab="ajustes"] {
+#menu[data-tab="armas"], #menu[data-tab="ajustes"], #menu[data-tab="creditos"] {
   background:
     linear-gradient(90deg, rgba(6, 11, 22, 0.98) 0%, rgba(6, 11, 22, 0.93) 52%, rgba(6, 11, 22, 0.35) 75%, rgba(6, 11, 22, 0.6) 100%),
     linear-gradient(0deg, rgba(6, 11, 22, 0.98) 0%, rgba(6, 11, 22, 0) 38%);
@@ -141,6 +141,25 @@ canvas#game { display: block; width: 100vw; height: 100vh; }
 .m-card-name { padding: calc(4 * var(--u)) calc(10 * var(--u)) 0; font-size: calc(16 * var(--u)); font-weight: 700; line-height: 1.1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .m-card-sub { padding: 0 calc(10 * var(--u)); font-size: calc(13 * var(--u)); color: var(--muted); letter-spacing: 0.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .m-note { margin: 0; color: var(--muted); font-size: calc(15 * var(--u)); }
+.m-linkbtn { justify-self: start; font: 500 calc(15 * var(--u)) var(--font); color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.m-linkbtn:hover { color: var(--text); }
+
+/* créditos: ocupan todo el ancho y el personaje se oculta */
+#menu[data-tab="creditos"] { background: rgba(6, 11, 22, 0.95); }
+#menu[data-tab="creditos"] .m-stage { display: none; }
+#menu[data-tab="creditos"] .m-left { width: auto; right: var(--pad); }
+.m-credits { display: grid; gap: calc(10 * var(--u)); font-size: calc(15 * var(--u)); line-height: 1.45; color: var(--text); max-width: calc(1100 * var(--u)); }
+.m-credits h3 { margin: calc(14 * var(--u)) 0 0; font-size: calc(18 * var(--u)); letter-spacing: calc(2 * var(--u)); color: var(--accent); }
+.m-credits h4 { margin: calc(6 * var(--u)) 0 0; font-size: calc(15 * var(--u)); letter-spacing: calc(2 * var(--u)); text-transform: uppercase; color: var(--muted); }
+.m-credits p, .m-credits ul { margin: 0; color: var(--muted); }
+.m-credits ul { padding-left: calc(20 * var(--u)); }
+.m-credits a { color: var(--accent); overflow-wrap: anywhere; }
+.m-credits a:hover { color: var(--text); }
+.m-credits code { font-size: 0.9em; color: var(--text); background: var(--panel); border-radius: 3px; padding: 0 calc(4 * var(--u)); overflow-wrap: anywhere; }
+.m-credits-table { overflow-x: auto; }
+.m-credits table { width: 100%; border-collapse: collapse; font-size: calc(14 * var(--u)); }
+.m-credits th { text-align: left; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: calc(1 * var(--u)); font-size: calc(12 * var(--u)); }
+.m-credits th, .m-credits td { padding: calc(5 * var(--u)) calc(10 * var(--u)) calc(5 * var(--u)) 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 #menu .controls { display: grid; gap: calc(4 * var(--u)); font-size: calc(15 * var(--u)); color: var(--muted); }
 
 /* fichas inferiores */
@@ -190,11 +209,12 @@ canvas#game { display: block; width: 100vw; height: 100vh; }
 /* ventanas estrechas (o con zoom): todo en una columna que se desplaza */
 @media (max-width: 900px), (max-aspect-ratio: 1/1) {
   #menu { --u: 1px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 16px; background: rgba(6, 11, 22, 0.92); }
-  #menu[data-tab="armas"], #menu[data-tab="ajustes"] { background: rgba(6, 11, 22, 0.95); }
+  #menu[data-tab="armas"], #menu[data-tab="ajustes"], #menu[data-tab="creditos"] { background: rgba(6, 11, 22, 0.95); }
   .m-top, .m-left, .m-tiles, .m-stage, #menu-error,
   #menu[data-tab="armas"] .m-stage { position: relative; left: auto; right: auto; top: auto; bottom: auto; width: auto; padding-right: 0; }
   .m-top { order: 0; flex: none; }
   .m-left { order: 1; flex: none; }
+  #menu[data-tab="creditos"] .m-left { right: auto; }
   #menu[data-tab="jugar"] .m-left { overflow: visible; }
   .m-stage, #menu[data-tab="armas"] .m-stage { order: 2; height: 46vh; min-height: 300px; flex: none; }
   #menu[data-tab="armas"] .m-stage { height: auto; }
@@ -213,6 +233,7 @@ canvas#game { display: block; width: 100vw; height: 100vh; }
   .m-mapmenu { bottom: auto; top: 50px; left: 16px; }
 }
 @media (max-width: 520px) {
+  .m-top { flex-wrap: wrap; row-gap: 10px; }
   .m-stage-info .m-bars { grid-template-columns: 1fr; }
   .m-tiles { grid-template-columns: 1fr; }
 }

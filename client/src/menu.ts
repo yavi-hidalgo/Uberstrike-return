@@ -299,7 +299,7 @@ const HIDDEN_GPU_HELP = "Tu navegador no deja ver el nombre (protección contra 
 const IGPU_HELP = "Son los gráficos integrados del procesador. Si tu PC también tiene tarjeta NVIDIA o AMD, haz que el " +
   "navegador la use: Windows → Configuración → Sistema → Pantalla → Gráficos → tu navegador → Alto rendimiento, y reinícialo.";
 
-type Tab = "jugar" | "armas" | "ajustes";
+type Tab = "jugar" | "armas" | "ajustes" | "creditos";
 const SLOT_NAMES = ["Principal", "Pistola", "Arma blanca"];
 const SLOT_CATS: Category[][] = [["rifle", "smg", "shotgun", "sniper", "cannon"], ["pistol"], ["melee"]];
 const BOT_STEPS = [0, 1, 2, 3, 4, 6, 8];
@@ -338,9 +338,10 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
   // barra superior
   const qualityChip = el("button", { type: "button", class: "m-chipbtn" });
   const gearBtn = el("button", { type: "button", class: "m-iconbtn", "aria-label": "Ajustes" }, icon(GEAR_ICON, 20));
+  const creditsBtn = el("button", { type: "button", class: "m-chipbtn" }, "Créditos");
   const top = el("header", { class: "m-top" },
     el("h1", { class: "m-logo" }, "NEON", el("span", {}, "STRIKE")),
-    el("div", { class: "m-top-right" }, qualityChip, gearBtn));
+    el("div", { class: "m-top-right" }, creditsBtn, qualityChip, gearBtn));
 
   // panel izquierdo (cambia según la sección)
   const left = el("section", { class: "m-left" });
@@ -383,6 +384,7 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
   setTile.addEventListener("click", () => go("ajustes"));
   gearBtn.addEventListener("click", () => go("ajustes"));
   qualityChip.addEventListener("click", () => go("ajustes"));
+  creditsBtn.addEventListener("click", () => go("creditos"));
 
   const refreshPreview = () => {
     if (tab === "armas") { preview.setMode("weapon"); void preview.setWeapon(focusWeapon); }
@@ -519,8 +521,24 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
           el("div", {}, "Clic disparar · Clic derecho apuntar · R recargar"),
           el("div", {}, "1 2 3 o rueda del ratón: cambiar de arma"),
           el("div", {}, "Tab marcador · Esc pausa")),
-        el("p", { class: "m-note" }, "Estos ajustes también están en el menú de pausa (Esc) durante la partida.")),
+        el("p", { class: "m-note" }, "Estos ajustes también están en el menú de pausa (Esc) durante la partida."),
+        creditsLink()),
     );
+  }
+
+  function creditsLink() {
+    const b = el("button", { type: "button", class: "m-linkbtn" }, "Créditos y licencias de modelos, sonidos y música");
+    b.addEventListener("click", () => go("creditos"));
+    return b;
+  }
+
+  function renderCredits() {
+    const panel = el("div", { class: "m-panel" },
+      el("p", { class: "m-note" }, "Neonstrike usa modelos, sonidos y música que sus autores compartieron con licencias libres. Gracias a todos."));
+    left.append(el("div", { class: "m-panel-head" }, back(), el("h2", {}, "Créditos")), panel);
+    import("./credits")
+      .then(({ creditsContent }) => { if (panel.isConnected) panel.append(creditsContent()); })
+      .catch((e) => { console.error(e); panel.append(el("p", { class: "m-note" }, "No se pudieron cargar los créditos.")); });
   }
 
   function render() {
@@ -528,6 +546,7 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
     left.replaceChildren();
     if (tab === "armas") renderArsenal();
     else if (tab === "ajustes") renderSettings();
+    else if (tab === "creditos") renderCredits();
     else renderLobby();
     refreshPreview();
     refreshTiles();

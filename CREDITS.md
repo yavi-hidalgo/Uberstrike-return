@@ -2,7 +2,12 @@
 
 Todo el diseño del juego (mapa "Observatorio Andino", arma Kestrel AR-7, cielo, efectos e interfaz) es original y está hecho con código en este repositorio. Los modelos y texturas de Poly Haven se descargaron de polyhaven.com y se optimizaron (geometría reducida y texturas en WebP).
 
-Recursos de terceros, todos con licencias libres:
+Recursos de terceros, todos con licencias libres. Textos de las licencias:
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.es),
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/deed.es),
+[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/deed.es),
+[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/deed.es) y
+[SIL OFL 1.1](https://openfontlicense.org).
 
 | Recurso | Autor | Licencia |
 |---|---|---|
@@ -69,10 +74,8 @@ Recursos de terceros, todos con licencias libres:
 | Capsule Gun | Cañón | sc8di | [sketchfab](https://sketchfab.com/3d-models/none-3639c42106334abab57d0592dae745df) |
 | C.A.T. Launcher 8999 | Cañón | andrea.notarstefano | [sketchfab](https://sketchfab.com/3d-models/none-aeaf541086c441a899cbcbcd2b687f7a) |
 | Bazuca | Cañón | Shaz | [sketchfab](https://sketchfab.com/3d-models/none-bf7d92ee041b4506973841f46b14ce62) |
-| Cañón de mano Graviton | Cañón | Discover | [sketchfab](https://sketchfab.com/3d-models/none-abfb7b6e09584a52a13d36739ceb0e71) |
 | Cañón Scifi | Cañón | re1monsen | [sketchfab](https://sketchfab.com/3d-models/none-ca4d7709f49c45eeb4ffb5970c8c96d6) |
 | Rayo láser EM-90A2 | Cañón | Pippa | [sketchfab](https://sketchfab.com/3d-models/none-a8f7b774646a468ea2e4b411ef8c821a) |
-| Hand Cannon | Cañón | radka.t | [sketchfab](https://sketchfab.com/3d-models/none-bdebc830eab546bdb87c5026d02dfbfd) |
 | Cañón de riel | Cañón | Rzyas | [sketchfab](https://sketchfab.com/3d-models/none-eb154eac33bc4b5ebda83ea4652949fe) |
 | Lanzacohetes | Cañón | Miguel Adão | [sketchfab](https://sketchfab.com/3d-models/none-77918335d5554fbbb262f9b029a47267) |
 | Cañón de riel 02 | Cañón | eyewhel3 | [sketchfab](https://sketchfab.com/3d-models/none-9b3ee25dad804064854bf0cedfddb11c) |
@@ -106,6 +109,8 @@ Se modificaron: texturas comprimidas a WebP y encuadre calculado a partir del es
 | S.W.A.T. Operator | Mateusz Woliński (jeandiz) | [sketchfab](https://sketchfab.com/3d-models/none-9e82fabf26194896b5ad4a364d864eab) |
 | FSB Operator | Mateusz Woliński (jeandiz) | [sketchfab](https://sketchfab.com/3d-models/fsb-operator-43a561e941704eefb1ab0614be4f0049) |
 | Soldier Full Tactical Gear (LowPolyGameReady) | DanlyVostok | [sketchfab](https://sketchfab.com/3d-models/none-850593a8c7114c188395ba1849a66eb9) |
+
+Los dos operadores de jeandiz usan prendas y piezas tácticas compartidas por ErhanMatur, Bzovius, SrGeneroso, shedmon, Albin y Mayess.
 
 Se modificaron: texturas comprimidas a KTX2 (el FSB Operator usa la versión de alta calidad, con texturas de 2048 px), su rifle original se oculta y se reemplaza por el arma elegida, y la zancada al caminar se añade por código.
 
@@ -197,7 +202,7 @@ según el mapa.
 | `rocket`, `plasma_a`, `plasma_b` | [4 projectile launches](https://opengameart.org/content/4-projectile-launches) | Michel Baradari | CC BY 3.0 |
 | `explode_big`, `explode_small` | [2 High Quality Explosions](https://opengameart.org/content/2-high-quality-explosions) | Michel Baradari | CC BY 3.0 |
 | `click_switch`, `click_empty` | [2 metal weapon clicks](https://opengameart.org/content/2-metal-weapon-clicks) | Michel Baradari | CC BY 3.0 |
-| `rifle_sks_*`, `pistol_cz_*`, `sniper_mosin_*` | [Gunshot Sounds](https://opengameart.org/content/gunshot-sounds) | Vincent Sevedge | CC BY 3.0 |
+| `rifle_sks_*`, `pistol_cz_*`, `sniper_mosin_*` | [Gunshot Sounds](https://opengameart.org/content/gunshot-sounds) | Vincent Sevedge | CC0 |
 | `rifle_lmg` | [Light Machine Gun](https://opengameart.org/content/light-machine-gun) | KuraiWolf | CC BY 4.0 |
 | `shotgun_10g`, `pump`, `bolt` | [Shotgun Shoot + Reload](https://opengameart.org/content/shotgun-shoot-reload) (de SoundBible) | Mike Koenig | CC BY 3.0 |
 | `e_rifle_a`, `e_rifle_b` | [Futuristic Weapons / Assault Rifle](https://opengameart.org/content/futuristic-weapons-assault-rifle) | Michael Klier | CC BY-SA 3.0 |
