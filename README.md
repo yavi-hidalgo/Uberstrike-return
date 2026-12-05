@@ -30,7 +30,7 @@ Las texturas son escaneos fotográficos de Poly Haven (CC0) con color, relieve y
 
 ## Armería
 
-Antes de entrar eliges en el menú un **arma principal** y una **pistola**. Hay 45 armas, realistas y futuristas:
+Antes de entrar eliges en el menú **dos armas principales** (distintas), una **pistola** y un **arma blanca**. Hay armas realistas y futuristas:
 
 | Tipo | Cómo se juega |
 |---|---|
@@ -78,7 +78,7 @@ Para jugar con alguien de tu misma red Wi-Fi, comparte la dirección "Network" q
 | Clic izquierdo | disparar |
 | `Espacio` | saltar |
 | `R` | recargar |
-| `1` / `2` / `3` | arma principal / pistola / arma blanca |
+| `1` / `2` / `3` / `4` | primera principal / segunda principal / pistola / arma blanca |
 | Rueda del ratón | arma siguiente (abajo) o anterior (arriba) |
 | Clic derecho | apuntar: más precisión y zoom, pero se camina más lento (los francotiradores usan mira telescópica) |
 | `Tab` | ver el marcador |

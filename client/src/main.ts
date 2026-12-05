@@ -3,9 +3,9 @@ import "@fontsource/saira-condensed/500.css";
 import "@fontsource/saira-condensed/700.css";
 import "@fontsource/saira-condensed/800.css";
 import { Client, type Room } from "colyseus.js";
-import { DT, EYE_HEIGHT, KEY, MAX_HP, MAX_PITCH, SLIDE_EYE_HEIGHT, SPRINT_SPEED, STAMINA_MAX, STAMINA_MIN } from "../../shared/src/constants";
+import { DT, EYE_HEIGHT, KEY, MAX_HP, MAX_PITCH, SLIDE_EYE_HEIGHT, SPRINT_SPEED, STAMINA_MAX, STAMINA_MIN, WEAPON_KEYS, wantedSlot } from "../../shared/src/constants";
 import {
-  BLOOM_RECOVERY, CATEGORY_NAMES, DEFAULT_MELEE, DEFAULT_PRIMARY, DEFAULT_SECONDARY, WEAPON_MODELS, effectiveSpread, validLoadout, weaponModel, weaponStats,
+  BLOOM_RECOVERY, CATEGORY_NAMES, DEFAULT_MELEE, DEFAULT_PRIMARY, DEFAULT_PRIMARY2, DEFAULT_SECONDARY, SLOT_COUNT, WEAPON_MODELS, effectiveSpread, validLoadout, weaponModel, weaponStats,
   type Category, type Loadout, type WeaponStats,
 } from "../../shared/src/weapons";
 import { aimDirection, eyeHeight, rayMap, rayMapHit, staminaFrac, stepMove, type InputCmd, type MoveState } from "../../shared/src/physics";
@@ -88,10 +88,10 @@ let stepTimer = 0;
 let wasOnGround = true;
 
 // Equipamiento elegido en el menú (el servidor lo vuelve a validar)
-let loadout: Loadout = [DEFAULT_PRIMARY, DEFAULT_SECONDARY, DEFAULT_MELEE];
+let loadout: Loadout = [DEFAULT_PRIMARY, DEFAULT_PRIMARY2, DEFAULT_SECONDARY, DEFAULT_MELEE];
 let look: Look = validLook(undefined);
 try {
-  loadout = validLoadout(localStorage.getItem("arena.primary"), localStorage.getItem("arena.secondary"), localStorage.getItem("arena.melee"));
+  loadout = validLoadout(localStorage.getItem("arena.primary"), localStorage.getItem("arena.primary2"), localStorage.getItem("arena.secondary"), localStorage.getItem("arena.melee"));
   look = validLook({ skin: localStorage.getItem("arena.skin"), helmet: localStorage.getItem("arena.helmet"), vest: localStorage.getItem("arena.vest"), pack: localStorage.getItem("arena.pack") });
 } catch { /* sin storage */ }
 let slotStats: WeaponStats[] = loadout.map((id) => weaponStats(id));
@@ -155,7 +155,7 @@ const menu = createMenu($("menu"), {
   },
   onSettings: applySettings,
   async onPlay(st) {
-    loadout = validLoadout(st.loadout[0], st.loadout[1], st.loadout[2]);
+    loadout = validLoadout(...st.loadout);
     look = { ...st.look };
     slotStats = loadout.map((id) => weaponStats(id));
     sfx.unlock();
@@ -207,7 +207,7 @@ $("pause-exit").addEventListener("click", () => {
 
 async function connect(name: string) {
   const client = new Client(SERVER_URL);
-  room = await client.joinOrCreate("arena", { name, primary: loadout[0], secondary: loadout[1], melee: loadout[2], ...look, map: mapDef.id, bots: menuState.settings.bots });
+  room = await client.joinOrCreate("arena", { name, primary: loadout[0], primary2: loadout[1], secondary: loadout[2], melee: loadout[3], ...look, map: mapDef.id, bots: menuState.settings.bots });
 
   room.onMessage("welcome", (m: WelcomeMsg) => {
     myId = m.id;
@@ -534,9 +534,8 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     $("scoreboard").classList.remove("hidden");
   }
-  if (e.code === "Digit1" || e.code === "Numpad1") pendingWeapon = 0;
-  if (e.code === "Digit2" || e.code === "Numpad2") pendingWeapon = 1;
-  if (e.code === "Digit3" || e.code === "Numpad3") pendingWeapon = 2;
+  const slot = SLOT_KEYS.findIndex((c) => c.includes(e.code));
+  if (slot >= 0) pendingWeapon = slot;
   if (SLIDE_KEYS.includes(e.code) && !e.repeat) slideTap = true;
   // con Ctrl pulsado (deslizarse), que las teclas del juego no abran atajos del navegador (guardar, marcador...)
   if (e.ctrlKey && document.pointerLockElement === canvas) e.preventDefault();
@@ -546,7 +545,7 @@ window.addEventListener("keydown", (e) => {
 window.addEventListener("beforeunload", (e) => {
   if (room && !leaving) { e.preventDefault(); e.returnValue = ""; }
 });
-// Rueda del ratón: abajo pasa a la siguiente arma, arriba a la anterior (1 → 2 → 3 → 1)
+// Rueda del ratón: abajo pasa a la siguiente arma, arriba a la anterior (1 → 2 → 3 → 4 → 1)
 let lastWheel = 0;
 document.addEventListener("wheel", (e) => {
   if (!room || document.pointerLockElement !== canvas || e.deltaY === 0) return;
@@ -555,7 +554,7 @@ document.addEventListener("wheel", (e) => {
   if (now - lastWheel < 110) return; // una muesca por cambio, aunque el ratón mande varios eventos
   lastWheel = now;
   const from = pendingWeapon >= 0 ? pendingWeapon : me.weapon;
-  pendingWeapon = (from + (e.deltaY > 0 ? 1 : 2)) % 3;
+  pendingWeapon = (from + (e.deltaY > 0 ? 1 : SLOT_COUNT - 1)) % SLOT_COUNT;
 }, { passive: false });
 window.addEventListener("keyup", (e) => {
   if (e.code === "Tab") $("scoreboard").classList.add("hidden");
@@ -580,9 +579,8 @@ function currentKeys(): number {
   if (slideTap || SLIDE_KEYS.some(k)) keys |= KEY.SLIDE;
   slideTap = false;
   if (aiming && !me.reloading && !me.switching && slotStats[me.weapon].zoomFov > 0) keys |= KEY.AIM;
-  if (k("Digit1") || k("Numpad1") || pendingWeapon === 0) keys |= KEY.WEAPON1;
-  else if (k("Digit2") || k("Numpad2") || pendingWeapon === 1) keys |= KEY.WEAPON2;
-  else if (k("Digit3") || k("Numpad3") || pendingWeapon === 2) keys |= KEY.WEAPON3;
+  const slot = pendingWeapon >= 0 ? pendingWeapon : SLOT_KEYS.findIndex((c) => c.some(k));
+  if (slot >= 0) keys |= WEAPON_KEYS[slot];
   pendingWeapon = -1;
   return keys;
 }
@@ -590,10 +588,11 @@ function currentKeys(): number {
 /** Deslizarse (corriendo): Ctrl o C. */
 const SLIDE_KEYS = ["ControlLeft", "ControlRight", "KeyC"];
 
-/** Arma tras procesar un input, como hace el servidor (las teclas 1/2/3 la cambian). */
-function weaponAfter(keys: number, w: number): number {
-  return (keys & KEY.WEAPON1) ? 0 : (keys & KEY.WEAPON2) ? 1 : (keys & KEY.WEAPON3) ? 2 : w;
-}
+/** Teclas 1 a 4 (fila de números o teclado numérico), una por ranura. */
+const SLOT_KEYS = [1, 2, 3, 4].map((n) => [`Digit${n}`, `Numpad${n}`]);
+
+/** Arma tras procesar un input, como hace el servidor (las teclas 1 a 4 la cambian). */
+const weaponAfter = wantedSlot;
 const speedK = (w: number) => slotStats[w]?.speedK ?? 1;
 
 /** Teclas de movimiento de este momento (sin consumir el cambio de arma pendiente). */
@@ -658,7 +657,7 @@ function footsteps(keys: number) {
 /** Efecto visual inmediato del disparo propio. El daño real lo decide el servidor. */
 function predictLocalFire(keys: number) {
   // Cambio de arma inmediato en pantalla (el servidor lo confirma en el siguiente snapshot)
-  const want = (keys & KEY.WEAPON1) ? 0 : (keys & KEY.WEAPON2) ? 1 : (keys & KEY.WEAPON3) ? 2 : me.weapon;
+  const want = wantedSlot(keys, me.weapon);
   if (want !== me.weapon) {
     me.weapon = want;
     me.switching = true;
@@ -811,9 +810,7 @@ function updateHud() {
     range = t < 399 ? t : null;
   }
   reticles.update({ gap, ads: zoomed && !w.scope && w.meleeRange <= 0, scoped, range, zoom: Math.tan((72 * Math.PI) / 360) / Math.tan(fovRad / 2) });
-  $("slot-1").classList.toggle("active", me.weapon === 0);
-  $("slot-2").classList.toggle("active", me.weapon === 1);
-  $("slot-3").classList.toggle("active", me.weapon === 2);
+  for (let i = 0; i < SLOT_COUNT; i++) $(`slot-${i + 1}`).classList.toggle("active", me.weapon === i);
   $("reload").classList.toggle("hidden", !me.reloading);
   // FPS y ping a la vista: así se distingue si el "lag" es la red (ping alto) o el PC (pocos FPS)
   fpsAvg += (1 / Math.max(1e-3, frameDt) - fpsAvg) * Math.min(1, frameDt * 2);

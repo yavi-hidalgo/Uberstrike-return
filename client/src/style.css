@@ -154,7 +154,19 @@ canvas#game { display: block; width: 100vw; height: 100vh; }
 .m-seg button.on { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
 /* Arsenal: pestañas de tipo, rejilla por páginas (sin barra de desplazamiento) y paginador */
 #menu[data-tab="armas"] .m-left { top: calc(84 * var(--u)); gap: calc(10 * var(--u)); }
-#menu[data-tab="armas"] .m-seg button { letter-spacing: calc(1 * var(--u)); padding: calc(8 * var(--u)) calc(11 * var(--u)); }
+/* barra del equipo: 4 casillas en una fila, cada una con su ranura y el arma que lleva */
+#menu[data-tab="armas"] .m-panel-head { gap: calc(8 * var(--u)); align-items: stretch; }
+#menu[data-tab="armas"] .m-back { flex: none; padding: 0 calc(14 * var(--u)); font-size: calc(20 * var(--u)); }
+#menu[data-tab="armas"] .m-back span { display: none; }
+.m-loadout { flex: 1; min-width: 0; flex-wrap: nowrap; }
+.m-loadout button {
+  flex: 1 1 0; min-width: 0; display: grid; gap: calc(1 * var(--u)); text-align: left; text-transform: none; letter-spacing: 0;
+  padding: calc(6 * var(--u)) calc(9 * var(--u));
+}
+.m-loadout small { font-size: calc(11 * var(--u)); letter-spacing: calc(1 * var(--u)); text-transform: uppercase; opacity: 0.75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m-loadout span { font-size: calc(14 * var(--u)); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m-loadout button.on span { color: inherit; }
+.m-loadout button:not(.on):hover { border-color: var(--accent); }
 .m-tabs { display: flex; gap: calc(2 * var(--u)); flex-wrap: wrap; border-bottom: 1px solid var(--line); }
 .m-tabs button {
   font: 600 calc(14 * var(--u)) var(--font); letter-spacing: calc(1 * var(--u)); text-transform: uppercase; color: var(--muted); cursor: pointer;
@@ -184,6 +196,7 @@ canvas#game { display: block; width: 100vw; height: 100vh; }
   text-transform: uppercase; color: var(--on-accent); background: var(--gold); border-radius: calc(3 * var(--u)); padding: calc(1 * var(--u)) calc(6 * var(--u));
 }
 .m-card.equipped .m-card-badge { display: block; }
+.m-card.other .m-card-badge { background: rgba(255, 255, 255, 0.78); }
 .m-card-fut { position: absolute; right: calc(7 * var(--u)); top: calc(5 * var(--u)); font-size: calc(13 * var(--u)); filter: drop-shadow(0 0 4px rgba(60, 196, 255, 0.8)); }
 .m-pager { display: flex; align-items: center; gap: calc(10 * var(--u)); flex: none; }
 .m-pager.single .m-pagebtn, .m-pager.single .m-dots { display: none; }

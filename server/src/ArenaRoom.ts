@@ -3,7 +3,7 @@ import {
   DT, IDLE_INPUT_MS, KEY, KEY_MASK, MAX_ABUSE_STRIKES, MAX_HP,
   MAX_INPUT_CREDITS, MAX_MESSAGES_PER_SECOND, MAX_PITCH, MAX_PLAYERS,
   MAX_QUEUED_INPUTS, NAME_MAX_LEN, PLAYER_HEIGHT, RESPAWN_MS, TICK_RATE,
-  STAMINA_MAX, SWITCH_TICKS, VISIBILITY_GRACE_MS,
+  STAMINA_MAX, SWITCH_TICKS, VISIBILITY_GRACE_MS, wantedSlot,
 } from "../../shared/src/constants";
 import { mapById, type MapDef } from "../../shared/src/maps";
 import { BLOOM_RECOVERY, damageFalloff, effectiveSpread, validLoadout, weaponStats, type Loadout, type WeaponStats } from "../../shared/src/weapons";
@@ -44,7 +44,7 @@ class Player {
   hp = MAX_HP;
   alive = false;
   respawnAt = 0;
-  weapon = 0; // 0 = principal, 1 = pistola, 2 = arma blanca
+  weapon = 0; // 0 = principal, 1 = principal 2, 2 = pistola, 3 = arma blanca
   loadout: Loadout;
   stats: WeaponStats[];
   /** Vida máxima: 100 más lo que suma el equipo. */
@@ -189,10 +189,10 @@ export class ArenaRoom extends Room {
     }, 1000);
   }
 
-  onJoin(client: Client, options: { name?: unknown; primary?: unknown; secondary?: unknown; melee?: unknown; skin?: unknown; helmet?: unknown; vest?: unknown; pack?: unknown; bots?: unknown } = {}) {
+  onJoin(client: Client, options: { name?: unknown; primary?: unknown; primary2?: unknown; secondary?: unknown; melee?: unknown; skin?: unknown; helmet?: unknown; vest?: unknown; pack?: unknown; bots?: unknown } = {}) {
     const id = this.nextId++;
     const name = sanitizeName(options?.name, `Jugador${id}`);
-    const p = new Player(id, client, name, validLoadout(options?.primary, options?.secondary, options?.melee), validLook(options));
+    const p = new Player(id, client, name, validLoadout(options?.primary, options?.primary2, options?.secondary, options?.melee), validLook(options));
     this.players.set(client.sessionId, p);
     this.respawn(p);
     client.send("welcome", { id, tickRate: TICK_RATE, map: this.map.id } satisfies WelcomeMsg);
@@ -222,7 +222,7 @@ export class ArenaRoom extends Room {
       const used = new Set(bots.map(([, p]) => p.name));
       const name = `BOT ${BOT_NAMES.find((n) => !used.has(`BOT ${n}`)) ?? id}`;
       const sid = `bot-${id}`;
-      const p = new Player(id, botClient(sid), name, validLoadout(randomBotPrimary(), undefined, undefined), validLook());
+      const p = new Player(id, botClient(sid), name, validLoadout(randomBotPrimary(), randomBotPrimary(), undefined, undefined), validLook());
       p.bot = new BotBrain();
       this.players.set(sid, p);
       bots.push([sid, p]);
@@ -373,7 +373,7 @@ export class ArenaRoom extends Room {
       if (p.reloadTicks === 0) p.ammo[p.weapon] = w.magazine;
     }
     // Cambio de arma: cancela la recarga y tarda un momento en estar lista
-    const want = (cmd.keys & KEY.WEAPON1) ? 0 : (cmd.keys & KEY.WEAPON2) ? 1 : (cmd.keys & KEY.WEAPON3) ? 2 : p.weapon;
+    const want = wantedSlot(cmd.keys, p.weapon);
     if (want !== p.weapon) {
       p.weapon = want;
       p.reloadTicks = 0;

@@ -72,8 +72,17 @@ export const KEY = {
   AIM: 1024,
   WEAPON3: 2048,
   SLIDE: 4096,
+  WEAPON4: 8192,
 } as const;
-export const KEY_MASK = 8191;
+export const KEY_MASK = 16383;
+/** Teclas de cambio de arma, en el orden de las ranuras. */
+export const WEAPON_KEYS = [KEY.WEAPON1, KEY.WEAPON2, KEY.WEAPON3, KEY.WEAPON4] as const;
+
+/** Ranura pedida por las teclas, o la actual si no se pulsa ninguna. */
+export function wantedSlot(keys: number, current: number): number {
+  const i = WEAPON_KEYS.findIndex((k) => keys & k);
+  return i < 0 ? current : i;
+}
 
 export const MAX_PITCH = 1.5; // ~86 grados
 export const NAME_MAX_LEN = 16;

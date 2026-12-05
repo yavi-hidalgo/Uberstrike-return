@@ -21,14 +21,14 @@ export interface SelfSnapshot {
   maxHp: number; // 100 + lo que suma el equipo
   alive: boolean;
   ammo: number; // del arma en mano (-1 = arma blanca, sin munición)
-  weapon: number; // 0 = principal, 1 = pistola, 2 = arma blanca
+  weapon: number; // 0 = principal, 1 = principal 2, 2 = pistola, 3 = arma blanca
   switching: boolean;
   reloading: boolean;
   respawnIn: number; // ms, 0 si está vivo
   ping: number; // ms, medido por el servidor
 }
 
-/** Otro jugador: [id, x, y, z, yaw, pitch, hp, arma en mano (0/1/2), pisa suelo (1/0), se desliza (1/0)]. Solo se envían los que puedes ver. */
+/** Otro jugador: [id, x, y, z, yaw, pitch, hp, arma en mano (0-3), pisa suelo (1/0), se desliza (1/0)]. Solo se envían los que puedes ver. */
 export type OtherSnapshot = [number, number, number, number, number, number, number, number, number, number];
 
 export interface SnapshotMsg {
@@ -43,7 +43,7 @@ export interface RosterEntry {
   kills: number;
   deaths: number;
   alive: boolean;
-  loadout: [string, string, string]; // ids de arma principal, pistola y arma blanca
+  loadout: [string, string, string, string]; // ids de las dos principales, la pistola y el arma blanca
   look: Look; // skin y equipo
   maxHp: number;
   /** Jugador controlado por el servidor (no cuenta para «Jugar otra vez»). */

@@ -285,7 +285,7 @@ const qTmp = new THREE.Quaternion();
 /** Arma en primera persona: balanceo al caminar, inercia, retroceso, recarga, cambio de arma y fogonazo. */
 export class ViewWeapon {
   readonly root = new THREE.Group(); // colgado de la cámara
-  private slots: ({ group: THREE.Group; muzzle: THREE.Object3D; ejector: THREE.Object3D; base: THREE.Vector3; kick: number; yaw?: number; roll?: number; pitch?: number; melee?: boolean; pivot?: THREE.Group; hilt?: number; guardR?: number; style?: MeleeStyle; arms?: ArmsViewModel } | null)[] = [null, null, null];
+  private slots: ({ group: THREE.Group; muzzle: THREE.Object3D; ejector: THREE.Object3D; base: THREE.Vector3; kick: number; yaw?: number; roll?: number; pitch?: number; melee?: boolean; pivot?: THREE.Group; hilt?: number; guardR?: number; style?: MeleeStyle; arms?: ArmsViewModel } | null)[] = [null, null, null, null];
   /** Golpe del arma blanca: 1 al empezar, baja a 0. */
   private swingT = 0;
   private swingDur = 0.3;

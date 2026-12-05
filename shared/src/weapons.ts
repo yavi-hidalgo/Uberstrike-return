@@ -244,19 +244,25 @@ export function weaponStats(id: string): WeaponStats {
 }
 
 export const DEFAULT_PRIMARY = "f32fe06215"; // AR-181
+export const DEFAULT_PRIMARY2 = "6db0ad4764"; // Remington 870
 export const DEFAULT_SECONDARY = "32838f1430"; // Desert Eagle
 export const DEFAULT_MELEE = "778d3dfe4c"; // Katana
 
-export type Loadout = [string, string, string];
+/** Ranuras del equipo: dos armas principales, una pistola y un arma blanca (teclas 1 a 4). */
+export const SLOT_PRIMARY = 0, SLOT_PRIMARY2 = 1, SLOT_PISTOL = 2, SLOT_MELEE = 3;
+export const SLOT_COUNT = 4;
+export type Loadout = [string, string, string, string];
 
-/** Valida una elección del cliente: si no es válida, se usa la predeterminada. */
-export function validLoadout(primary: unknown, secondary: unknown, melee?: unknown): Loadout {
-  const p = typeof primary === "string" ? BY_ID.get(primary) : undefined;
-  const s = typeof secondary === "string" ? BY_ID.get(secondary) : undefined;
-  const m = typeof melee === "string" ? BY_ID.get(melee) : undefined;
-  return [
-    p && p.category !== "pistol" && p.category !== "melee" ? p.id : DEFAULT_PRIMARY,
-    s && s.category === "pistol" ? s.id : DEFAULT_SECONDARY,
-    m && m.category === "melee" ? m.id : DEFAULT_MELEE,
-  ];
+const isPrimary = (w: WeaponModel | undefined): w is WeaponModel => !!w && w.category !== "pistol" && w.category !== "melee";
+
+/** Valida una elección del cliente: lo que no sea válido se cambia por el arma predeterminada. */
+export function validLoadout(primary: unknown, primary2: unknown, pistol: unknown, melee?: unknown): Loadout {
+  const get = (v: unknown) => (typeof v === "string" ? BY_ID.get(v) : undefined);
+  const p = get(primary), p2 = get(primary2), s = get(pistol), m = get(melee);
+  const a = isPrimary(p) ? p.id : DEFAULT_PRIMARY;
+  // Las dos principales no pueden ser la misma arma
+  let b = isPrimary(p2) ? p2.id : DEFAULT_PRIMARY2;
+  if (b === a) b = a === DEFAULT_PRIMARY2 ? DEFAULT_PRIMARY : DEFAULT_PRIMARY2;
+  return [a, b, s && s.category === "pistol" ? s.id : DEFAULT_SECONDARY, m && m.category === "melee" ? m.id : DEFAULT_MELEE];
 }
+
