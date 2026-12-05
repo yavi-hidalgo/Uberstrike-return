@@ -163,7 +163,13 @@ $SITIO {
 		# lo demás (modelos, texturas, sonidos): se guarda, pero se comprueba si cambió (respuesta 304 si no)
 		@resto not path_regexp -[A-Za-z0-9_-]{8}\.(js|css|woff2)$
 		header @resto Cache-Control "no-cache"
-		file_server
+		# el cielo .hdr no tiene tipo conocido: sin esto, su copia .gz saldría como «archivo gzip»
+		@hdr path *.hdr
+		header @hdr Content-Type application/octet-stream
+		# copias .gz hechas al compilar (scripts/comprimir.mjs): modelos y cielo ~35 % más livianos
+		file_server {
+			precompressed gzip
+		}
 	}
 }
 EOF
