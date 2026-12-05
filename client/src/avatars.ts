@@ -103,6 +103,9 @@ export class Avatar {
   private blob: THREE.Mesh;
   /** El cuerpo está cayendo por física. */
   private ragdolling = false;
+  /** Deslizándose (el servidor lo dice) y la pose, suavizada (0..1). */
+  private sliding = false;
+  private slideT = 0;
   private vy = 0;
   private hasPose = false;
   /** Altura que se dibuja: sube y baja los escalones con suavidad. */
@@ -319,7 +322,7 @@ export class Avatar {
 
   /** Paso de caminar/correr y salto, sumados a la pose que dejó la animación de reposo. */
   private animateLegs(dt: number) {
-    if (this.char) { this.char.update(dt, this.speed, this.airborne); return; }
+    if (this.char) { this.char.update(dt, this.speed, this.airborne, this.slideT); return; }
     if (!this.legs) return;
     const airborne = this.airborne;
     const sp = Math.min(this.speed, 8);
@@ -345,8 +348,11 @@ export class Avatar {
     this.body.position.y = -e * 0.15;
   }
 
+  setSliding(on: boolean) { this.sliding = on; }
+
   update(dt: number) {
     if (this.ragdolling) { this.char?.ragdollUpdate(dt); return; }
+    this.slideT += ((this.sliding && this.dyingUntil === 0 ? 1 : 0) - this.slideT) * Math.min(1, dt * 12);
     if (this.body) {
       this.mixer?.update(dt);
       if (this.dyingUntil === 0) { this.tag.visible = true; this.animateLegs(dt); }

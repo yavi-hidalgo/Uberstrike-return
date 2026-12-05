@@ -6,6 +6,13 @@ export const DT = 1 / TICK_RATE; // segundos por tick
 
 export const MOVE_SPEED = 6.4; // m/s caminando
 export const SPRINT_SPEED = 8.8; // m/s corriendo (Shift, solo hacia delante)
+// Deslizarse: corriendo, Ctrl o C. Sale con impulso, frena poco a poco y el cuerpo va agachado.
+export const SLIDE_SPEED = 11; // m/s al empezar (si se iba más rápido, se conserva)
+export const SLIDE_TIME = 0.8; // s que dura como mucho
+export const SLIDE_FRICTION = 6.5; // m/s² de frenado mientras se desliza
+export const SLIDE_COOLDOWN = 0.6; // s entre un deslizamiento y el siguiente
+export const SLIDE_HEIGHT = 1.05; // alto del cuerpo deslizándose (para los impactos)
+export const SLIDE_EYE_HEIGHT = 0.9; // altura de los ojos deslizándose
 export const AIM_SPEED_K = 0.6; // apuntando se camina más lento
 export const GROUND_ACCEL = 62; // m/s²: arranque casi inmediato, pero no instantáneo
 export const GROUND_FRICTION = 48; // m/s²: frenado al soltar las teclas
@@ -57,8 +64,9 @@ export const KEY = {
   SPRINT: 512,
   AIM: 1024,
   WEAPON3: 2048,
+  SLIDE: 4096,
 } as const;
-export const KEY_MASK = 4095;
+export const KEY_MASK = 8191;
 
 export const MAX_PITCH = 1.5; // ~86 grados
 export const NAME_MAX_LEN = 16;

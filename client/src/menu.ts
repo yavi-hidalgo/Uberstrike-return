@@ -515,6 +515,7 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
         el("h3", {}, "Controles"),
         el("div", { class: "controls" },
           el("div", {}, "W A S D moverse · Shift correr · Espacio saltar"),
+          el("div", {}, "Corriendo, Ctrl o C: deslizarse"),
           el("div", {}, "Clic disparar · Clic derecho apuntar · R recargar"),
           el("div", {}, "1 2 3 o rueda del ratón: cambiar de arma"),
           el("div", {}, "Tab marcador · Esc pausa")),

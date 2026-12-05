@@ -1,6 +1,6 @@
 import { Room, type Client } from "@colyseus/core";
 import {
-  DT, EYE_HEIGHT, IDLE_INPUT_MS, KEY, KEY_MASK, MAX_ABUSE_STRIKES, MAX_HP,
+  DT, IDLE_INPUT_MS, KEY, KEY_MASK, MAX_ABUSE_STRIKES, MAX_HP,
   MAX_INPUT_CREDITS, MAX_MESSAGES_PER_SECOND, MAX_PITCH, MAX_PLAYERS,
   MAX_QUEUED_INPUTS, NAME_MAX_LEN, PLAYER_HEIGHT, RESPAWN_MS, TICK_RATE,
   SWITCH_TICKS, VISIBILITY_GRACE_MS,
@@ -10,7 +10,7 @@ import { BLOOM_RECOVERY, damageFalloff, effectiveSpread, validLoadout, weaponSta
 import { gearHp, validLook, type Look } from "../../shared/src/gear";
 import { BOT_NAMES, BotBrain, MAX_BOTS, randomBotPrimary } from "./bots";
 import {
-  aimDirection, hitboxes, lineOfSight, rayBox, rayMap, stepMove,
+  aimDirection, eyeHeight, hitboxes, lineOfSight, rayBox, rayMap, stepMove,
   type InputCmd, type MoveState,
 } from "../../shared/src/physics";
 import type {
@@ -28,7 +28,7 @@ export const CLIENT_INTERP_MS = 100;
 const HISTORY_TICKS = 15; // 0.5 s de historial para compensar la latencia
 const MAX_REWIND_TICKS = 9; // nunca se retrocede más de ~300 ms
 
-interface PastPos { tick: number; x: number; y: number; z: number; alive: boolean }
+interface PastPos { tick: number; x: number; y: number; z: number; alive: boolean; /** deslizándose (más bajo) */ low?: boolean }
 /** Empujón del golpe que mata (para la caída del cuerpo en los clientes). */
 interface Push { v: [number, number, number]; at: number; blast: boolean }
 /** El vector con la longitud dada (cero si no tiene dirección). */
@@ -346,7 +346,7 @@ export class ArenaRoom extends Room {
         this.sendRoster();
       }
 
-      p.history.push({ tick: this.tick, x: p.move.x, y: p.move.y, z: p.move.z, alive: p.alive });
+      p.history.push({ tick: this.tick, x: p.move.x, y: p.move.y, z: p.move.z, alive: p.alive, low: !!p.move.slide });
       if (p.history.length > HISTORY_TICKS) p.history.shift();
     }
 
@@ -411,11 +411,11 @@ export class ArenaRoom extends Room {
     for (let i = q.history.length - 1; i >= 0; i--) {
       if (q.history[i].tick <= target) return q.history[i];
     }
-    return q.history[0] ?? { tick: this.tick, ...q.move, alive: q.alive };
+    return q.history[0] ?? { tick: this.tick, x: q.move.x, y: q.move.y, z: q.move.z, alive: q.alive, low: !!q.move.slide };
   }
 
   private fire(p: Player, aiming: boolean) {
-    const ox = p.move.x, oy = p.move.y + EYE_HEIGHT, oz = p.move.z;
+    const ox = p.move.x, oy = p.move.y + eyeHeight(p.move), oz = p.move.z;
     if (!this.intermissionUntil) p.shots++;
     const [adx, ady, adz] = aimDirection(p.yaw, p.pitch);
     const w = p.stats[p.weapon];
@@ -444,7 +444,7 @@ export class ArenaRoom extends Room {
       let victimY = 0;
       let headshot = false;
       for (const { q, past } of targets) {
-        const hb = hitboxes(past.x, past.y, past.z);
+        const hb = hitboxes(past.x, past.y, past.z, past.low);
         const tHead = rayBox(ox, oy, oz, dx, dy, dz, hb.head.min, hb.head.max);
         const tBody = rayBox(ox, oy, oz, dx, dy, dz, hb.body.min, hb.body.max);
         const t = Math.min(tHead, tBody);
@@ -517,7 +517,7 @@ export class ArenaRoom extends Room {
   /** Golpe con arma blanca: acierta al rival más cercano dentro del alcance y delante del jugador. */
   private meleeAttack(p: Player) {
     const w = p.stats[p.weapon];
-    const ox = p.move.x, oy = p.move.y + EYE_HEIGHT, oz = p.move.z;
+    const ox = p.move.x, oy = p.move.y + eyeHeight(p.move), oz = p.move.z;
     const [dx, dy, dz] = aimDirection(p.yaw, p.pitch);
     const rewind = Math.min(MAX_REWIND_TICKS, Math.round((p.rttMs / 2 + CLIENT_INTERP_MS) / (DT * 1000)));
     let best: Player | null = null, bestD = Infinity;
@@ -557,7 +557,7 @@ export class ArenaRoom extends Room {
     const [dx, dy, dz] = aimDirection(p.yaw, p.pitch);
     const proj = {
       id: this.nextProjId++, owner: p, slot: p.weapon, w,
-      x: p.move.x + dx * 0.5, y: p.move.y + EYE_HEIGHT - 0.12 + dy * 0.5, z: p.move.z + dz * 0.5,
+      x: p.move.x + dx * 0.5, y: p.move.y + eyeHeight(p.move) - 0.12 + dy * 0.5, z: p.move.z + dz * 0.5,
       dx, dy, dz, vy: 0, life: w.range / pr.speed, age: 0,
     };
     this.projectiles.push(proj);
@@ -579,7 +579,7 @@ export class ArenaRoom extends Room {
       let direct: Player | null = null;
       for (const q of this.players.values()) {
         if (!q.alive || (q === pr.owner && pr.age < 6)) continue;
-        const hb = hitboxes(q.move.x, q.move.y, q.move.z);
+        const hb = hitboxes(q.move.x, q.move.y, q.move.z, !!q.move.slide);
         const tq = Math.min(
           rayBox(pr.x, pr.y, pr.z, vx, vy, vz, hb.head.min, hb.head.max),
           rayBox(pr.x, pr.y, pr.z, vx, vy, vz, hb.body.min, hb.body.max),
@@ -765,7 +765,7 @@ export class ArenaRoom extends Room {
     const all = [...this.players.values()];
     for (const r of all) {
       if (r.bot) continue; // los bots no tienen pantalla: no necesitan snapshot
-      const ex = r.move.x, ey = r.move.y + EYE_HEIGHT, ez = r.move.z;
+      const ex = r.move.x, ey = r.move.y + eyeHeight(r.move), ez = r.move.z;
       // También desde donde estará en un instante: el cliente se ve un poco adelantado (predicción y ping),
       // así un rival no "aparece de golpe" al asomarse por una esquina.
       const lead = 0.15;
@@ -780,7 +780,7 @@ export class ArenaRoom extends Room {
           others.push([
             q.id,
             round2(q.move.x), round2(q.move.y), round2(q.move.z),
-            round3(q.yaw), round3(q.pitch), q.hp, q.weapon, q.move.onGround ? 1 : 0,
+            round3(q.yaw), round3(q.pitch), q.hp, q.weapon, q.move.onGround ? 1 : 0, q.move.slide ? 1 : 0,
           ]);
         }
       }
@@ -789,6 +789,7 @@ export class ArenaRoom extends Room {
         you: {
           x: r.move.x, y: r.move.y, z: r.move.z, vy: r.move.vy, g: r.move.onGround,
           vx: r.move.vx ?? 0, vz: r.move.vz ?? 0,
+          sl: r.move.slide ?? 0, sc: r.move.slideCd ?? 0, sk: !!r.move.slideKey,
           yaw: r.yaw,
           seq: r.lastSeq,
           hp: r.hp,

@@ -3,7 +3,7 @@
 
 import {
   AIM_SPEED_K, AIR_ACCEL, EYE_HEIGHT, GRAVITY, GROUND_ACCEL, GROUND_FRICTION, JUMP_VELOCITY, KEY, MOVE_SPEED, SPRINT_SPEED,
-  PLAYER_HEIGHT, PLAYER_RADIUS,
+  PLAYER_HEIGHT, PLAYER_RADIUS, SLIDE_COOLDOWN, SLIDE_EYE_HEIGHT, SLIDE_FRICTION, SLIDE_HEIGHT, SLIDE_SPEED, SLIDE_TIME,
 } from "./constants";
 import type { Box } from "./map";
 import { MAPS, DEFAULT_MAP } from "./maps";
@@ -18,6 +18,17 @@ export interface MoveState {
   /** Velocidad horizontal (m/s). Si falta se toma como 0. */
   vx?: number;
   vz?: number;
+  /** Segundos de deslizamiento que quedan (0 o ausente: no se desliza). */
+  slide?: number;
+  /** Segundos hasta poder deslizarse otra vez. */
+  slideCd?: number;
+  /** La tecla de deslizarse estaba pulsada el tick anterior (se desliza al pulsarla, no al mantenerla). */
+  slideKey?: boolean;
+}
+
+/** Altura de los ojos sobre los pies (más baja al deslizarse). */
+export function eyeHeight(s: MoveState): number {
+  return s.slide ? SLIDE_EYE_HEIGHT : EYE_HEIGHT;
 }
 
 export interface InputCmd {
@@ -117,11 +128,42 @@ export function stepMove(s: MoveState, keys: number, yaw: number, dt: number, bo
   // Aceleración y fricción: la velocidad se acerca a la deseada en vez de saltar a ella
   const wasGround = s.onGround;
   const rate = (wasGround ? (len > 0 ? GROUND_ACCEL : GROUND_FRICTION) : AIR_ACCEL) * dt;
-  const cvx = s.vx ?? 0, cvz = s.vz ?? 0;
+  let cvx = s.vx ?? 0, cvz = s.vz ?? 0;
+
+  // ---- Deslizarse: corriendo hacia delante y pulsando la tecla, sale disparado y frena poco a poco ----
+  const slideKey = (keys & KEY.SLIDE) !== 0;
+  const slidePressed = slideKey && !s.slideKey;
+  s.slideKey = slideKey;
+  if (s.slideCd) s.slideCd = Math.max(0, s.slideCd - dt);
+  if (!s.slide && slidePressed && wasGround && !s.slideCd && (keys & KEY.SPRINT) && fz > 0) {
+    const hs = Math.hypot(cvx, cvz);
+    if (hs > (MOVE_SPEED + 0.8) * speedK) {
+      s.slide = SLIDE_TIME;
+      const k = Math.max(hs, SLIDE_SPEED * speedK) / hs;
+      cvx *= k; cvz *= k;
+    }
+  }
+  let sliding = false;
+  if (s.slide) {
+    sliding = true;
+    const sp = Math.hypot(cvx, cvz);
+    // se acaba al saltar (conserva el impulso), al caer de un borde, al frenarse o al pasar el tiempo
+    if (!wasGround || (keys & KEY.JUMP) || sp < 2.5 || s.slide <= dt + 1e-6) {
+      s.slide = 0;
+      s.slideCd = SLIDE_COOLDOWN;
+      vx = cvx; vz = cvz;
+    } else {
+      s.slide -= dt;
+      const k = Math.max(0, sp - SLIDE_FRICTION * dt) / sp;
+      vx = cvx * k; vz = cvz * k;
+    }
+  }
+
   const dvx = tx - cvx, dvz = tz - cvz;
   const dv = Math.hypot(dvx, dvz);
+  if (sliding) { /* la velocidad ya la decidió el deslizamiento */ }
   // en el aire, sin teclas, se conserva el impulso
-  if (!wasGround && len === 0) { vx = cvx; vz = cvz; }
+  else if (!wasGround && len === 0) { vx = cvx; vz = cvz; }
   else if (dv <= rate) { vx = tx; vz = tz; }
   else { vx = cvx + (dvx / dv) * rate; vz = cvz + (dvz / dv) * rate; }
 
@@ -132,7 +174,7 @@ export function stepMove(s: MoveState, keys: number, yaw: number, dt: number, bo
   s.onGround = false;
 
   // Solo revisamos las cajas cercanas al recorrido de este tick
-  const reach = PLAYER_RADIUS + SPRINT_SPEED * 1.2 * dt + 0.2;
+  const reach = PLAYER_RADIUS + Math.max(SPRINT_SPEED * 1.2, Math.hypot(vx, vz)) * dt + 0.2;
   const cand = boxesNear(boxes, s.x - reach, s.x + reach, s.z - reach, s.z + reach, near);
 
   // Si algo bloquea el paso pero es un escalón bajo y hay sitio encima, se sube.
@@ -324,14 +366,15 @@ export function lineOfSight(
 
 export const HEAD_SIZE = 0.3; // la cabeza ocupa los últimos 30 cm del cuerpo
 
-/** Caja de impacto del cuerpo y la cabeza de un jugador con pies en (x, y, z). */
-export function hitboxes(x: number, y: number, z: number) {
+/** Caja de impacto del cuerpo y la cabeza de un jugador con pies en (x, y, z). `low`: deslizándose (más bajo). */
+export function hitboxes(x: number, y: number, z: number, low = false) {
   const r = PLAYER_RADIUS;
+  const h = low ? SLIDE_HEIGHT : PLAYER_HEIGHT;
   return {
-    body: { min: [x - r, y, z - r], max: [x + r, y + PLAYER_HEIGHT - HEAD_SIZE, z + r] },
+    body: { min: [x - r, y, z - r], max: [x + r, y + h - HEAD_SIZE, z + r] },
     head: {
-      min: [x - r * 0.7, y + PLAYER_HEIGHT - HEAD_SIZE, z - r * 0.7],
-      max: [x + r * 0.7, y + PLAYER_HEIGHT, z + r * 0.7],
+      min: [x - r * 0.7, y + h - HEAD_SIZE, z - r * 0.7],
+      max: [x + r * 0.7, y + h, z + r * 0.7],
     },
   };
 }

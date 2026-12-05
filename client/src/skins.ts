@@ -127,8 +127,11 @@ function loadGear(id: string): Promise<THREE.Object3D | null> {
 export interface Character {
   /** Cuerpo del personaje, mirando hacia -Z (como el resto del juego). */
   body: THREE.Group;
-  /** Avanza la animación de piernas. `speed` en m/s; `airborne` si está saltando o cayendo. */
-  update(dt: number, speed: number, airborne: boolean): void;
+  /**
+   * Avanza la animación de piernas. `speed` en m/s; `airborne` si está saltando o cayendo;
+   * `slide` (0..1): deslizándose (recostado hacia atrás, una pierna estirada y la otra doblada).
+   */
+  update(dt: number, speed: number, airborne: boolean, slide?: number): void;
   /** Quita el equipo actual y pone el del aspecto dado. */
   setGear(look: Look): Promise<void>;
   /**
@@ -471,7 +474,10 @@ export function buildCharacter(skinId: string): Character | null {
   const body = new THREE.Group();
   const facing = new THREE.Group();
   facing.rotation.y = Math.PI; // el juego mira hacia -Z
-  facing.add(inner);
+  // para deslizarse: el cuerpo se recuesta hacia atrás girando sobre los pies (en `facing`, +Z es el frente)
+  const lean = new THREE.Group();
+  facing.add(lean);
+  lean.add(inner);
   body.add(facing);
   model.traverse((o) => {
     const m = o as THREE.Mesh;
@@ -818,8 +824,12 @@ export function buildCharacter(skinId: string): Character | null {
   // reutilizados en cada cuadro (sin crear basura para el recolector)
   const qA = new THREE.Quaternion(), qB = new THREE.Quaternion(), qC = new THREE.Quaternion();
   let stride = Math.random() * 2;
-  const update = (dt: number, speed: number, airborne: boolean) => {
+  const update = (dt: number, speed: number, airborne: boolean, slide = 0) => {
     clock += dt;
+    // Deslizándose: recostado ~40° hacia atrás y bajado hasta casi tocar el suelo con la cadera
+    // (al girar sobre los pies la cadera se iría hacia atrás: se adelanta el mismo trecho)
+    lean.rotation.x = -0.7 * slide;
+    lean.position.set(0, -0.36 * slide, 0.58 * slide);
     if (animMode && mixer) mixer.update(dt);
     if (snaps) {
       const target = clock < aimUntil ? 1 : 0;
@@ -833,7 +843,7 @@ export function buildCharacter(skinId: string): Character | null {
     const amp = airborne ? 0 : Math.min(0.62, sp * 0.085);
     const s = Math.sin(stride * Math.PI);
     // quieto con animación de artista: las piernas las mueve la animación
-    if (animMode && amp < 0.05 && !airborne) { inner.position.y = 0; return; }
+    if (animMode && amp < 0.05 && !airborne && slide < 0.01) { inner.position.y = 0; return; }
     legs.forEach((leg, i) => {
       if (!leg) return;
       const sg = i === 0 ? 1 : -1;
@@ -842,16 +852,20 @@ export function buildCharacter(skinId: string): Character | null {
       // (al correr la zancada manda y la guardia desaparece)
       const guard = airborne || animMode ? 0 : 1 - Math.min(1, amp * 2.2);
       // ángulo positivo alrededor de X lleva la pierna hacia atrás; negativo, hacia delante
-      const a = -(s * sg * amp + tuck) + (i === 0 ? 0.1 : -0.14) * guard;
+      let a = -(s * sg * amp + tuck) + (i === 0 ? 0.1 : -0.14) * guard;
+      // deslizándose: la pierna derecha estirada hacia delante y la izquierda doblada debajo
+      // (respecto al torso, que va recostado: por eso los ángulos son grandes)
+      if (slide > 0) a = a * (1 - slide) - (i === 0 ? 2.05 : 1.55) * slide;
       const thighW = qA.setFromAxisAngle(X, a).multiply(leg.thighRest);
       leg.thigh.quaternion.copy(leg.thighParentInv).multiply(thighW);
       if (leg.calf && leg.calfRest) {
-        const bend = Math.max(0, s * sg) * amp * 1.5 + tuck * 1.6 + 0.22 * guard;
+        let bend = Math.max(0, s * sg) * amp * 1.5 + tuck * 1.6 + 0.22 * guard;
+        if (slide > 0) bend = bend * (1 - slide) + (i === 0 ? 0.15 : 1.75) * slide;
         const calfW = qB.setFromAxisAngle(X, a + bend).multiply(leg.calfRest);
         leg.calf.quaternion.copy(qC.copy(thighW).invert()).multiply(calfW);
       }
     });
-    inner.position.y = -Math.abs(Math.cos(stride * Math.PI)) * amp * 0.05 - (animMode ? 0 : 0.02 * (airborne ? 0 : 1 - Math.min(1, amp * 2.2)));
+    inner.position.y = (-Math.abs(Math.cos(stride * Math.PI)) * amp * 0.05 - (animMode ? 0 : 0.02 * (airborne ? 0 : 1 - Math.min(1, amp * 2.2)))) * (1 - slide);
   };
 
   // ---- Equipo ----

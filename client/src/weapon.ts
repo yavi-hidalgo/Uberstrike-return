@@ -315,6 +315,7 @@ export class ViewWeapon {
   private flashTime = 0;
   private adsT = 0;
   private sprintT = 0;
+  private slideT = 0;
   private recoil = 0;
   private bobT = 0;
   private sway = new THREE.Vector2();
@@ -474,7 +475,7 @@ export class ViewWeapon {
     this.flashLight.intensity = fx.flashLight;
   }
 
-  update(dt: number, opts: { speed: number; onGround: boolean; lookDX: number; lookDY: number; reloading: boolean; visible: boolean; aiming: boolean; ads?: boolean; sprinting?: boolean; reloadSeconds?: number }) {
+  update(dt: number, opts: { speed: number; onGround: boolean; lookDX: number; lookDY: number; reloading: boolean; visible: boolean; aiming: boolean; ads?: boolean; sprinting?: boolean; sliding?: number; reloadSeconds?: number }) {
     const a = this.active();
     if (a?.arms) {
       if (opts.reloading && !this.wasReloading) a.arms.reload(opts.reloadSeconds ?? 1.5);
@@ -487,6 +488,7 @@ export class ViewWeapon {
     // Apuntar sin mira telescópica: el arma se centra y se acerca; al correr se baja y se cruza
     this.adsT += ((opts.ads ? 1 : 0) - this.adsT) * Math.min(1, dt * 12);
     this.sprintT += ((opts.sprinting ? 1 : 0) - this.sprintT) * Math.min(1, dt * 8);
+    this.slideT = opts.sliding ?? 0;
     if (!a) return;
     const moving = opts.onGround ? Math.min(1, opts.speed / 7) : 0;
     this.bobT += dt * (6 + moving * 5) * (moving > 0.05 ? 1 : 0.2);
@@ -503,9 +505,16 @@ export class ViewWeapon {
     const k = this.recoil;
     const b = a.base;
     const ads = a.arms ? 0 : this.adsT, run = a.arms ? 0 : this.sprintT;
+    // Al correr el arma se mece al ritmo de los pasos: de lado a lado, arriba y abajo y girando un poco
+    // (un ciclo de bobT son dos pasos). Al deslizarse se ladea y baja.
+    const sb = this.sprintT * moving * (a.arms ? 0.6 : 1);
+    const sw = Math.sin(this.bobT), up = Math.abs(Math.cos(this.bobT));
+    const runX = sw * 0.03 * sb, runY = (up - 0.6) * 0.035 * sb;
+    const runPitch = (up - 0.6) * 0.07 * sb, runYaw = sw * 0.06 * sb, runRoll = sw * 0.1 * sb;
+    const sl = this.slideT;
     this.root.position.set(
-      b.x * (1 - this.aimT) * (1 - ads * 0.92) + bobX + this.sway.x + run * 0.03,
-      b.y - bobY + this.sway.y - this.reloadT * 0.12 - this.switchT * 0.25 - this.aimT * 0.1 + (opts.onGround ? 0 : -0.015) + ads * 0.022 - run * 0.05,
+      b.x * (1 - this.aimT) * (1 - ads * 0.92) + bobX + this.sway.x + run * 0.03 + runX - sl * 0.025,
+      b.y - bobY + this.sway.y - this.reloadT * 0.12 - this.switchT * 0.25 - this.aimT * 0.1 + (opts.onGround ? 0 : -0.015) + ads * 0.022 - run * 0.05 + runY - sl * 0.035,
       b.z + Math.min(1.4, k) * 0.045 + ads * 0.05,
     );
     const aimK = (1 - this.aimT) * (1 - ads * 0.9);
@@ -513,16 +522,16 @@ export class ViewWeapon {
       // Tajo: tomar impulso sobre el hombro derecho, cortar en diagonal hacia abajo a la izquierda y volver
       this.swingT = Math.max(0, this.swingT - dt / this.swingDur);
       this.applyMeleePose(a.pivot, this.swingT > 0 ? 1 - this.swingT : 1, a.hilt, a.guardR);
-      this.root.position.set(bobX + this.sway.x, -bobY + this.sway.y - this.switchT * 0.3 + (opts.onGround ? 0 : -0.015) - run * 0.03, 0);
-      this.root.rotation.set(-this.switchT * 0.8 + this.sway.y * 0.6, this.sway.x * 1.5, bobX * 2);
+      this.root.position.set(bobX + this.sway.x + runX, -bobY + this.sway.y - this.switchT * 0.3 + (opts.onGround ? 0 : -0.015) - run * 0.03 + runY - sl * 0.04, 0);
+      this.root.rotation.set(-this.switchT * 0.8 + this.sway.y * 0.6 + runPitch, this.sway.x * 1.5 + runYaw, bobX * 2 + runRoll + sl * 0.3);
       this.flash.visible = false;
       this.flashLight.intensity = 0;
       return;
     }
     this.root.rotation.set(
-      k * a.kick * (1 - ads * 0.4) + this.reloadT * -0.6 - this.switchT * 0.8 + (a.pitch ?? 0) * aimK - run * 0.18,
-      this.sway.x * 1.5 + (a.yaw ?? 0) * aimK + run * 0.5,
-      this.reloadT * 0.5 + bobX * 2 + (a.roll ?? 0) * aimK - run * 0.25,
+      k * a.kick * (1 - ads * 0.4) + this.reloadT * -0.6 - this.switchT * 0.8 + (a.pitch ?? 0) * aimK - run * 0.18 + runPitch + sl * 0.05,
+      this.sway.x * 1.5 + (a.yaw ?? 0) * aimK + run * 0.5 + runYaw,
+      this.reloadT * 0.5 + bobX * 2 + (a.roll ?? 0) * aimK - run * 0.25 + runRoll + sl * 0.35 * (1 - ads * 0.7),
     );
 
     this.flashTime -= dt;

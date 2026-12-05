@@ -3,12 +3,12 @@ import "@fontsource/saira-condensed/500.css";
 import "@fontsource/saira-condensed/700.css";
 import "@fontsource/saira-condensed/800.css";
 import { Client, type Room } from "colyseus.js";
-import { DT, EYE_HEIGHT, KEY, MAX_HP, MAX_PITCH, SPRINT_SPEED } from "../../shared/src/constants";
+import { DT, EYE_HEIGHT, KEY, MAX_HP, MAX_PITCH, SLIDE_EYE_HEIGHT, SPRINT_SPEED } from "../../shared/src/constants";
 import {
   BLOOM_RECOVERY, CATEGORY_NAMES, DEFAULT_MELEE, DEFAULT_PRIMARY, DEFAULT_SECONDARY, WEAPON_MODELS, effectiveSpread, validLoadout, weaponModel, weaponStats,
   type Category, type Loadout, type WeaponStats,
 } from "../../shared/src/weapons";
-import { aimDirection, rayMap, rayMapHit, stepMove, type InputCmd, type MoveState } from "../../shared/src/physics";
+import { aimDirection, eyeHeight, rayMap, rayMapHit, stepMove, type InputCmd, type MoveState } from "../../shared/src/physics";
 import type {
   BoomMsg, DamagedMsg, HitMsg, KillMsg, OtherSnapshot, PickedMsg, PickupsMsg, ProjMsg, RosterEntry, RosterMsg,
   ShotMsg, SnapshotMsg, SwingMsg, WelcomeMsg,
@@ -79,6 +79,10 @@ let pending: (InputCmd & { k: number })[] = [];
 let accumulator = 0;
 let horizSpeed = 0;
 let sprinting = false;
+/** Se pulsó la tecla de deslizarse desde el último tick (un toque corto no se pierde entre ticks). */
+let slideTap = false;
+/** Cámara agachada al deslizarse (0..1, suavizada). */
+let slideCam = 0;
 let stepTimer = 0;
 let wasOnGround = true;
 
@@ -140,10 +144,12 @@ const menu = createMenu($("menu"), {
     try { localStorage.setItem("arena.map", id); } catch { /* sin storage */ }
     const url = new URL(location.href);
     url.searchParams.set("map", id);
+    leaving = true; // que no pregunte «¿salir del sitio?»
     location.href = url.toString();
   },
   onQuality(q) {
     try { localStorage.setItem("arena.quality", q as Quality); } catch { /* sin storage */ }
+    leaving = true;
     location.reload();
   },
   onSettings: applySettings,
@@ -208,6 +214,7 @@ async function connect(name: string) {
       // La sala usa otro mapa: recargamos con ese
       const url = new URL(location.href);
       url.searchParams.set("map", m.map);
+      leaving = true;
       location.href = url.toString();
     }
   });
@@ -269,7 +276,7 @@ function onSnapshot(s: SnapshotMsg) {
   // servidor aún no ha procesado. Si alguien hace trampa en su navegador,
   // aquí es donde el servidor lo "devuelve" a la posición real.
   const before = new THREE.Vector3(pred.x, pred.y, pred.z);
-  Object.assign(pred, { x: y.x, y: y.y, z: y.z, vy: y.vy, onGround: y.g, vx: y.vx ?? 0, vz: y.vz ?? 0 });
+  Object.assign(pred, { x: y.x, y: y.y, z: y.z, vy: y.vy, onGround: y.g, vx: y.vx ?? 0, vz: y.vz ?? 0, slide: y.sl ?? 0, slideCd: y.sc ?? 0, slideKey: !!y.sk });
   pending = pending.filter((c) => c.seq > y.seq);
   if (y.alive) {
     // se repiten los inputs pendientes con el arma que el servidor tendrá en cada uno
@@ -376,7 +383,7 @@ function onRemoteShot(s: ShotMsg) {
   sfx.weapon(fx, soundAt(s.from[0], s.from[2]));
   music.bump(d < 40 ? 0.12 : 0.04);
   // Silbido si la bala pasa cerca de la cabeza
-  const eye = new THREE.Vector3(pred.x, pred.y + EYE_HEIGHT, pred.z);
+  const eye = new THREE.Vector3(pred.x, pred.y + eyeHeight(pred), pred.z);
   const along = Math.max(0, Math.min(dist, eye.clone().sub(from).dot(dir)));
   const miss = from.clone().addScaledVector(dir, along).distanceTo(eye);
   if (miss < 1.6 && along > 3 && along < dist - 0.5) { if (fx.energy) sfx.zap(0.8); else sfx.whizz(); }
@@ -518,7 +525,14 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "Digit1" || e.code === "Numpad1") pendingWeapon = 0;
   if (e.code === "Digit2" || e.code === "Numpad2") pendingWeapon = 1;
   if (e.code === "Digit3" || e.code === "Numpad3") pendingWeapon = 2;
+  if (SLIDE_KEYS.includes(e.code) && !e.repeat) slideTap = true;
+  // con Ctrl pulsado (deslizarse), que las teclas del juego no abran atajos del navegador (guardar, marcador...)
+  if (e.ctrlKey && document.pointerLockElement === canvas) e.preventDefault();
   keysDown.add(e.code);
+});
+// Ctrl+W cierra la pestaña y el navegador no deja impedirlo: en partida, al menos pregunta antes de salir
+window.addEventListener("beforeunload", (e) => {
+  if (room && !leaving) { e.preventDefault(); e.returnValue = ""; }
 });
 // Rueda del ratón: abajo pasa a la siguiente arma, arriba a la anterior (1 → 2 → 3 → 1)
 let lastWheel = 0;
@@ -551,6 +565,8 @@ function currentKeys(): number {
   if (k("KeyR")) keys |= KEY.RELOAD;
   if (mouseDown) keys |= KEY.FIRE;
   if (k("ShiftLeft") || k("ShiftRight")) keys |= KEY.SPRINT;
+  if (slideTap || SLIDE_KEYS.some(k)) keys |= KEY.SLIDE;
+  slideTap = false;
   if (aiming && !me.reloading && !me.switching && slotStats[me.weapon].zoomFov > 0) keys |= KEY.AIM;
   if (k("Digit1") || k("Numpad1") || pendingWeapon === 0) keys |= KEY.WEAPON1;
   else if (k("Digit2") || k("Numpad2") || pendingWeapon === 1) keys |= KEY.WEAPON2;
@@ -558,6 +574,9 @@ function currentKeys(): number {
   pendingWeapon = -1;
   return keys;
 }
+
+/** Deslizarse (corriendo): Ctrl o C. */
+const SLIDE_KEYS = ["ControlLeft", "ControlRight", "KeyC"];
 
 /** Arma tras procesar un input, como hace el servidor (las teclas 1/2/3 la cambian). */
 function weaponAfter(keys: number, w: number): number {
@@ -576,6 +595,7 @@ function moveKeys(): number {
   if (k("Space")) keys |= KEY.JUMP;
   if (mouseDown) keys |= KEY.FIRE;
   if (k("ShiftLeft") || k("ShiftRight")) keys |= KEY.SPRINT;
+  if (SLIDE_KEYS.some(k)) keys |= KEY.SLIDE;
   if (aiming && !me.reloading && !me.switching && slotStats[me.weapon].zoomFov > 0) keys |= KEY.AIM;
   return keys;
 }
@@ -594,8 +614,10 @@ function fixedTick() {
     pending.push(cmd);
     const bx = pred.x, bz = pred.z;
     lastVy = pred.vy;
+    const wasSliding = !!pred.slide;
     stepMove(pred, keys, cmd.yaw, DT, boxes, cmd.k);
-    sprinting = (keys & KEY.SPRINT) !== 0 && (keys & KEY.FORWARD) !== 0 && !(keys & (KEY.AIM | KEY.FIRE)) && pred.onGround;
+    if (pred.slide && !wasSliding) sfx.slide();
+    sprinting = (keys & KEY.SPRINT) !== 0 && (keys & KEY.FORWARD) !== 0 && !(keys & (KEY.AIM | KEY.FIRE)) && pred.onGround && !pred.slide;
     bloom = Math.max(0, bloom - BLOOM_RECOVERY);
     horizSpeed = Math.hypot(pred.x - bx, pred.z - bz) / DT;
     predictLocalFire(keys);
@@ -651,7 +673,7 @@ function predictLocalFire(keys: number) {
   if (trigger && me.ammo <= 0 && !me.reloading && !me.switching && localFireCooldown === 0) { sfx.empty(); localFireCooldown = 8; }
   if (!trigger || localFireCooldown > 0 || me.reloading || me.switching || me.ammo <= 0) return;
   localFireCooldown = w.fireIntervalTicks;
-  const ox = pred.x, oy = pred.y + EYE_HEIGHT, oz = pred.z;
+  const ox = pred.x, oy = pred.y + eyeHeight(pred), oz = pred.z;
   const fx = weaponFx(loadout[me.weapon]);
   // Cañón de proyectil: se dibuja el proyectil al instante; la explosión la confirma el servidor
   if (w.projectile) {
@@ -727,6 +749,7 @@ function updateRemotes(now: number) {
     const ground = sb[8] === undefined ? undefined : sa[8] !== 0 && sb[8] !== 0;
     av.setPose(lerp(sa[1], sb[1], alpha), lerp(sa[2], sb[2], alpha), lerp(sa[3], sb[3], alpha), lerpAngle(sa[4], sb[4], alpha), dt, ground);
     av.setHp(sb[6]);
+    av.setSliding(sb[9] === 1);
     const lo = roster.get(id)?.loadout;
     if (lo) void world.setAvatarWeapon(id, lo[sb[7] ?? 0] ?? lo[0]);
     seen.add(id);
@@ -755,7 +778,7 @@ function updateHud() {
   $("weapon-name").textContent = (weaponModel(loadout[me.weapon])?.name ?? "").toUpperCase();
   const zoomed = aiming && me.alive && !me.reloading && !me.switching && w.zoomFov > 0;
   // Al correr el campo de visión se abre un poco: da sensación de velocidad
-  world.setZoom(zoomed ? w.zoomFov : 0, sprinting ? 5 : 0, frameDt);
+  world.setZoom(zoomed ? w.zoomFov : 0, sprinting ? 5 : pred.slide ? 8 : 0, frameDt);
   // Miras: la cruz se abre con la dispersión real del arma (movimiento, saltos y ráfagas); al apuntar
   // aparece la mira holográfica y, en los francotiradores, la telescópica con la distancia al objetivo
   const fovRad = (world.camera.fov * Math.PI) / 180;
@@ -960,7 +983,10 @@ function frame(now: number) {
     const side = (pred.vx ?? 0) * Math.cos(yaw) - (pred.vz ?? 0) * Math.sin(yaw);
     strafeRoll += (-side * 0.0035 - strafeRoll) * Math.min(1, dt * 8);
     const sh = shake * Math.sin(now * 0.09);
-    world.setView(view.x, view.y, view.z, aimYaw() + sh * 0.3, aimPitch() + sh * 0.2, strafeRoll + bobRoll + sh, bobY - landDip);
+    // al deslizarse la cámara baja y se inclina un poco
+    slideCam += ((me.alive && vis.slide ? 1 : 0) - slideCam) * (1 - Math.exp(-dt * (vis.slide ? 14 : 8)));
+    const low = slideCam * (EYE_HEIGHT - SLIDE_EYE_HEIGHT);
+    world.setView(view.x, view.y, view.z, aimYaw() + sh * 0.3, aimPitch() + sh * 0.2, strafeRoll + bobRoll + sh + slideCam * 0.06, bobY - landDip - low);
   } else {
     // Vista del menú: la cámara gira lentamente alrededor del mapa, por encima de los tejados.
     const a = now / 20000;
@@ -981,6 +1007,7 @@ function frame(now: number) {
     aiming: aiming && slotStats[me.weapon].scope && !me.reloading && !me.switching,
     ads: aiming && !slotStats[me.weapon].scope && slotStats[me.weapon].zoomFov > 0 && !me.reloading && !me.switching,
     sprinting,
+    sliding: slideCam,
     reloadSeconds: slotStats[me.weapon].reloadTicks * DT,
   });
   lookDX = lookDY = 0;
@@ -1015,7 +1042,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === "1") {
       key(code: string, on: boolean) { if (on) keysDown.add(code); else keysDown.delete(code); },
       aim(on: boolean) { aiming = on; },
       /** Distancia libre desde los ojos en la dirección dada (horizontal). */
-      clear(y: number) { return rayMap(pred.x, pred.y + EYE_HEIGHT, pred.z, -Math.sin(y), 0, -Math.cos(y), 30, boxes); },
+      clear(y: number) { return Math.min(...[0.3, 1, EYE_HEIGHT].map((h) => rayMap(pred.x, pred.y + h, pred.z, -Math.sin(y), 0, -Math.cos(y), 30, boxes))); },
     },
   });
 }

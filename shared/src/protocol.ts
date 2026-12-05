@@ -13,6 +13,7 @@ export interface InputMsg {
 export interface SelfSnapshot {
   x: number; y: number; z: number; vy: number; g: boolean;
   vx: number; vz: number; // velocidad horizontal (para repetir la predicción)
+  sl: number; sc: number; sk: boolean; // deslizamiento: tiempo que queda, espera y tecla pulsada (para repetir la predicción)
   yaw: number; // solo lo usa el cliente al reaparecer
   seq: number; // último input procesado
   hp: number;
@@ -26,8 +27,8 @@ export interface SelfSnapshot {
   ping: number; // ms, medido por el servidor
 }
 
-/** Otro jugador: [id, x, y, z, yaw, pitch, hp, arma en mano (0/1/2), pisa suelo (1/0)]. Solo se envían los que puedes ver. */
-export type OtherSnapshot = [number, number, number, number, number, number, number, number, number];
+/** Otro jugador: [id, x, y, z, yaw, pitch, hp, arma en mano (0/1/2), pisa suelo (1/0), se desliza (1/0)]. Solo se envían los que puedes ver. */
+export type OtherSnapshot = [number, number, number, number, number, number, number, number, number, number];
 
 export interface SnapshotMsg {
   tick: number;

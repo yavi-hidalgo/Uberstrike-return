@@ -497,5 +497,7 @@ export const sfx = {
   },
   jump: () => noise(0.1, "bandpass", 1200, 0.07, 2, 1),
   land: () => { noise(0.12, "lowpass", 500, 0.2, 2); tone(60, 0.1, 0.15); },
+  /** Arrastre al deslizarse por el suelo. */
+  slide: () => { noise(0.6, "bandpass", 900, 0.16, 1.2, 0.8); noise(0.45, "highpass", 2600, 0.05, 1.5); },
   pickup: () => { tone(660, 0.08, 0.1, "sine"); tone(990, 0.14, 0.1, "sine", undefined, 0.08); },
 };
