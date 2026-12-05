@@ -18,12 +18,23 @@ const templates = new Map<string, Promise<THREE.Object3D | null>>();
  * Correcciones de orientación de modelos que no vienen con el cañón (o la hoja) hacia -Z.
  * En las armas blancas, -Z es la punta o la cabeza y +Z el mango.
  *  - flip: está al revés (giro de 180° alrededor de Y).
+ *  - roll: está boca abajo, con la empuñadura hacia arriba (giro de 180° alrededor del cañón).
  *  - upright: viene de pie, con la punta hacia +Y (se tumba hacia -Z).
+ *  - hide: mallas sobrantes que se quitan (por nombre).
+ *  - length: largo real en metros, para modelos que vienen a otra escala.
  */
-const MODEL_FIX: Record<string, { flip?: boolean; upright?: boolean }> = {
+const MODEL_FIX: Record<string, { flip?: boolean; roll?: boolean; upright?: boolean; hide?: string[]; length?: number }> = {
   "75ba882dd7": { flip: true }, // Palanca: el gancho arriba, se sujeta por el extremo recto
   "0c15905a8d": { flip: true }, // Espada futurista
   "d0c12e5781": { upright: true }, // Espadón futurista
+  "9fcfabb9cf": { flip: true }, // Sci-fi Assault Riffle: la culata con hueco iba delante
+  "2e9bf75870": { flip: true }, // Apec Tactical SMG
+  "0d654ecfd3": { flip: true }, // Dystopian Shotgun 24g
+  "a2f03e4836": { flip: true }, // Bullpup Revolver
+  "5929e6949d": { roll: true }, // Sci-fi Super Shotgun: la empuñadura curva iba arriba
+  "11d1839686": { roll: true }, // Quad Barrel Plasma Gun: el riel iba abajo y la culata arriba
+  // Honey Badger: boca abajo, a escala de juguete y con un rayo láser de medio metro pegado al cañón
+  "0328770df6": { roll: true, hide: ["laser_light"], length: 0.78 },
 };
 
 function center(o: THREE.Object3D): THREE.Object3D {
@@ -62,8 +73,19 @@ async function loadTemplate(id: string): Promise<THREE.Object3D | null> {
   try {
     const g = await loader.loadAsync(`${import.meta.env.BASE_URL}assets/weapons/${id}.glb`);
     const fix = MODEL_FIX[id];
+    if (fix?.hide) {
+      const drop: THREE.Object3D[] = [];
+      g.scene.traverse((o) => { if (fix.hide!.some((h) => o.name.startsWith(h))) drop.push(o); });
+      for (const o of drop) o.removeFromParent();
+    }
     if (fix?.flip) g.scene.rotation.y += Math.PI;
+    if (fix?.roll) g.scene.rotation.z += Math.PI;
     if (fix?.upright) g.scene.rotation.x -= Math.PI / 2;
+    if (fix?.length) {
+      g.scene.updateMatrixWorld(true);
+      const len = new THREE.Box3().setFromObject(g.scene).getSize(new THREE.Vector3()).z;
+      if (len > 0) g.scene.scale.multiplyScalar(fix.length / len);
+    }
     return center(g.scene);
   } catch (e) {
     console.warn(`No se pudo cargar el arma ${id}`, e);
