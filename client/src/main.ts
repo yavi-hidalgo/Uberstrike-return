@@ -22,6 +22,7 @@ import { validLook, type Look } from "../../shared/src/gear";
 import { createMenu, loadState, type Settings } from "./menu";
 import { music } from "./music";
 import { Reticles } from "./reticles";
+import { setRagdollWorld } from "./ragdoll";
 
 // Dirección del servidor de juego. En producción se define con VITE_SERVER_URL; si no, se usa la
 // misma dirección de la página bajo /colyseus (Vite la reenvía al servidor del puerto 2567).
@@ -43,6 +44,7 @@ let savedMap: string | null = null;
 try { savedMap = localStorage.getItem("arena.map"); } catch { /* sin storage */ }
 const mapDef = mapById(new URLSearchParams(location.search).get("map") ?? savedMap ?? DEFAULT_MAP);
 const boxes = mapDef.boxes;
+setRagdollWorld(boxes);
 const world = new World(canvas, quality, mapDef);
 const autoRes = new AutoResolution((s) => world.setRenderScale(s));
 const worldReady = world.load();
@@ -406,7 +408,9 @@ function onKill(k: KillMsg) {
   const killer = roster.get(k.killer)?.name ?? "?";
   const victim = roster.get(k.victim)?.name ?? "?";
   if (k.victim === myId) lastKiller = killer;
-  world.getAvatar(k.victim)?.die();
+  // las fotos guardadas para interpolar aún lo tienen vivo: se quita para que no "resucite" un instante
+  for (const s of remoteBuffer) s.others.delete(k.victim);
+  world.getAvatar(k.victim)?.die(k.push ? { push: new THREE.Vector3(...k.push), at: k.at, blast: k.blast } : undefined);
   const el = document.createElement("div");
   el.className = "kill-entry";
   const span = (txt: string, mine: boolean) => {
@@ -1010,6 +1014,8 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === "1") {
       get vis() { return vis; },
       key(code: string, on: boolean) { if (on) keysDown.add(code); else keysDown.delete(code); },
       aim(on: boolean) { aiming = on; },
+      /** Distancia libre desde los ojos en la dirección dada (horizontal). */
+      clear(y: number) { return rayMap(pred.x, pred.y + EYE_HEIGHT, pred.z, -Math.sin(y), 0, -Math.cos(y), 30, boxes); },
     },
   });
 }

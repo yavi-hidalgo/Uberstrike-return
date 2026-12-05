@@ -5,7 +5,8 @@ import { ktx2Loader } from "./ktx";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { fixLoader } from "./gltffix";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
-import { MAX_HP, PLAYER_HEIGHT } from "../../shared/src/constants";
+import { MAX_HP, PLAYER_HEIGHT, RESPAWN_MS } from "../../shared/src/constants";
+import type { RagdollPush } from "./ragdoll";
 import { softSprite } from "./textures";
 import { validLook, type Look } from "../../shared/src/gear";
 import { weaponModel } from "../../shared/src/weapons";
@@ -97,6 +98,11 @@ export class Avatar {
   private tagHp = -1;
   private last = new THREE.Vector3();
   private speed = 0;
+  /** Velocidad horizontal suavizada (m/s), para que el cuerpo siga su impulso al morir. */
+  private vel = new THREE.Vector3();
+  private blob: THREE.Mesh;
+  /** El cuerpo está cayendo por física. */
+  private ragdolling = false;
   private vy = 0;
   private hasPose = false;
   /** Altura que se dibuja: sube y baja los escalones con suavidad. */
@@ -208,7 +214,7 @@ export class Avatar {
       this.group.add(body);
     }
     // Sombra de contacto suave
-    const blob = new THREE.Mesh(
+    const blob = this.blob = new THREE.Mesh(
       new THREE.CircleGeometry(0.5, 24),
       new THREE.MeshBasicMaterial({ map: softSprite("rgba(0,0,0,0.5)"), transparent: true, depthWrite: false }),
     );
@@ -280,6 +286,9 @@ export class Avatar {
     if (this.hasPose && dt > 0) {
       const sp = Math.hypot(x - this.last.x, z - this.last.z) / dt;
       this.speed += (sp - this.speed) * Math.min(1, dt * 10);
+      const k = Math.min(1, dt * 10);
+      this.vel.x += ((x - this.last.x) / dt - this.vel.x) * k;
+      this.vel.z += ((z - this.last.z) / dt - this.vel.z) * k;
       this.vy += ((y - this.last.y) / dt - this.vy) * Math.min(1, dt * 12);
     }
     // En el suelo (escalones, bordillos) la altura se suaviza; en el aire va exacta
@@ -293,10 +302,18 @@ export class Avatar {
     this.group.rotation.y = yaw;
   }
 
-  die() {
-    this.dyingUntil = performance.now() + 2200;
-    this.play("Death", 0.1);
+  /** Muere: con `push` el cuerpo cae por física empujado por el golpe; si no, se inclina y cae. */
+  die(push?: { push: THREE.Vector3; at: number; blast: boolean }) {
+    // el cuerpo queda en el suelo hasta que reaparece
+    this.dyingUntil = performance.now() + RESPAWN_MS + 1500;
     this.tag.visible = false;
+    if (this.char && push && this.group.visible) {
+      const vel = new THREE.Vector3(this.vel.x, this.airborne ? this.vy : 0, this.vel.z);
+      if (Math.hypot(vel.x, vel.z) > 12) vel.set(0, 0, 0); // un salto de posición no es velocidad
+      const p: RagdollPush = { ...push, vel };
+      if (this.char.ragdoll(p)) { this.ragdolling = true; this.blob.visible = false; return; }
+    }
+    this.play("Death", 0.1);
     this.fallT = 0.0001;
   }
 
@@ -329,6 +346,7 @@ export class Avatar {
   }
 
   update(dt: number) {
+    if (this.ragdolling) { this.char?.ragdollUpdate(dt); return; }
     if (this.body) {
       this.mixer?.update(dt);
       if (this.dyingUntil === 0) { this.tag.visible = true; this.animateLegs(dt); }
@@ -355,6 +373,8 @@ export class Avatar {
     this.dyingUntil = 0;
     this.hasPose = false;
     this.fallT = 0;
+    this.vel.set(0, 0, 0);
+    if (this.ragdolling) { this.ragdolling = false; this.char?.ragdollEnd(); this.blob.visible = true; }
     if (this.body) {
       this.body.rotation.x = 0;
       this.body.position.y = 0;

@@ -136,6 +136,12 @@ test("disparo autoritativo: el servidor calcula el impacto y la muerte", async (
   assert.ok(kill, "debe haber una muerte");
   assert.equal(kill!.msg.killer, a.id);
   assert.equal(kill!.msg.victim, b.id);
+  // empujón para la caída del cuerpo, en la dirección del disparo
+  const push = kill!.msg.push as [number, number, number];
+  assert.ok(Math.hypot(...push) > 1.5 && Math.hypot(...push) <= 8, `empujón ${push}`);
+  assert.ok(push[0] * (pb.move.x - pa.move.x) + push[2] * (pb.move.z - pa.move.z) > 0, "empuja alejándolo del tirador");
+  assert.ok(kill!.msg.at > 0.2 && kill!.msg.at < 2, `altura ${kill!.msg.at}`);
+  assert.equal(kill!.msg.blast, false);
   assert.equal(pb.alive, false);
   assert.ok(b.events.some((e) => e.type === "damaged"));
   await a.room.leave();

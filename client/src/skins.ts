@@ -9,6 +9,7 @@ import { ktx2Loader } from "./ktx";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { fixLoader } from "./gltffix";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+import { Ragdoll, type RagdollPush } from "./ragdoll";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import { PLAYER_HEIGHT } from "../../shared/src/constants";
 import { gearItem, type Look } from "../../shared/src/gear";
@@ -137,6 +138,12 @@ export interface Character {
   holdWeapon(o: THREE.Object3D | null, kind: WeaponHold): void;
   /** Pasa a la postura de tiro durante unos segundos (por ejemplo, al disparar). */
   aim(seconds?: number): void;
+  /** Al morir: el cuerpo cae por física y el arma se suelta. `false` si este esqueleto no lo permite. */
+  ragdoll(push: RagdollPush): boolean;
+  /** Avanza la caída. */
+  ragdollUpdate(dt: number): void;
+  /** Vuelve a la pose de antes de morir (al reaparecer). */
+  ragdollEnd(): void;
 }
 
 export type WeaponHold = "rifle" | "pistol" | "melee";
@@ -960,7 +967,43 @@ export function buildCharacter(skinId: string): Character | null {
     defaultArms();
   }
 
-  return { body, update, setGear, holdWeapon, aim: aimFor };
+  // ---- Caída por física al morir ----
+  const isAncestor = (a: THREE.Object3D, b: THREE.Object3D) => { for (let o = b.parent; o; o = o.parent) if (o === a) return true; return false; };
+  // la pelvis que mueve todo: el primer hueso por encima del pecho que también lleva las piernas
+  let hips: THREE.Bone | null = null;
+  if (thighR && chest) for (let o: THREE.Object3D | null = chest.parent; o; o = o.parent) if ((o as THREE.Bone).isBone && isAncestor(o, thighR)) { hips = o as THREE.Bone; break; }
+  const [footR, footL] = side(/(Left|Right)Foot|[LR]_Foot|[LR]_Ankle|^leg3[LR]|foot/i);
+  let rag: Ragdoll | null = null;
+  let ragPose: [THREE.Object3D, THREE.Vector3, THREE.Quaternion][] = [];
+  let ragMoved: [THREE.Object3D, THREE.Object3D][] = [];
+  const ragdoll = (push: RagdollPush): boolean => {
+    if (!hips || !chest || !head || !upR || !foreR || !handR || !upL || !foreL || !handL || !thighR || !calfR || !thighL || !calfL) return false;
+    if (rag) return true;
+    body.updateMatrixWorld(true);
+    // pose de vida (y lugar del arma), para volver a ella al reaparecer
+    ragPose = [];
+    model.traverse((o) => { if ((o as THREE.Bone).isBone) ragPose.push([o, o.position.clone(), o.quaternion.clone()]); });
+    if (held) ragPose.push([held, held.position.clone(), held.quaternion.clone()]);
+    ragMoved = [];
+    // en algunos esqueletos la mano o el pie cuelgan de un control aparte: se enganchan a su brazo o pierna
+    for (const [end, limb] of [[handR, foreR], [handL, foreL], [footR, calfR], [footL, calfL]] as const) {
+      if (end && !isAncestor(limb, end) && end.parent) { ragMoved.push([end, end.parent]); limb.attach(end); }
+    }
+    if (held && held.parent !== inner) { ragMoved.push([held, held.parent!]); inner.attach(held); }
+    rag = new Ragdoll({ hips, chest, head, upR, foreR, handR, upL, foreL, handL, thighR, calfR, thighL, calfL,
+      footR: footR && footR !== calfR ? footR : null, footL: footL && footL !== calfL ? footL : null }, held, push);
+    return true;
+  };
+  const ragdollEnd = () => {
+    if (!rag) return;
+    rag = null;
+    for (const [o, parent] of ragMoved) parent.add(o);
+    for (const [o, p, q] of ragPose) { o.position.copy(p); o.quaternion.copy(q); }
+    ragMoved = []; ragPose = [];
+    body.updateMatrixWorld(true);
+  };
+
+  return { body, update, setGear, holdWeapon, aim: aimFor, ragdoll, ragdollUpdate: (dt: number) => rag?.update(dt), ragdollEnd };
 }
 
 /** Lugar del rifle original de un soldado animado, en el espacio de su nodo: empuñadura y orientación. */

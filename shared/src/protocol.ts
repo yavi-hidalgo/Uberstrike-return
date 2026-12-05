@@ -88,6 +88,12 @@ export interface KillMsg {
   killer: number;
   victim: number;
   headshot: boolean;
+  /** Empujón del golpe que lo mató (m/s, dirección y fuerza): hacia dónde cae el cuerpo. */
+  push: [number, number, number];
+  /** Altura del impacto sobre los pies (m). */
+  at: number;
+  /** Murió por una explosión: el empujón va a todo el cuerpo. */
+  blast: boolean;
 }
 
 export interface HitMsg {

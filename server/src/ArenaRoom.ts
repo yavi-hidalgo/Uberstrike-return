@@ -29,6 +29,13 @@ const HISTORY_TICKS = 15; // 0.5 s de historial para compensar la latencia
 const MAX_REWIND_TICKS = 9; // nunca se retrocede más de ~300 ms
 
 interface PastPos { tick: number; x: number; y: number; z: number; alive: boolean }
+/** Empujón del golpe que mata (para la caída del cuerpo en los clientes). */
+interface Push { v: [number, number, number]; at: number; blast: boolean }
+/** El vector con la longitud dada (cero si no tiene dirección). */
+function scaled(v: [number, number, number], len: number): [number, number, number] {
+  const l = Math.hypot(v[0], v[1], v[2]);
+  return l > 1e-6 ? [v[0] / l * len, v[1] / l * len, v[2] / l * len] : [0, 0, 0];
+}
 
 class Player {
   readonly move: MoveState = { x: 0, y: 0, z: 0, vy: 0, onGround: true };
@@ -425,7 +432,7 @@ export class ArenaRoom extends Room {
       .filter((t) => t.past.alive);
 
     // Daño acumulado por víctima (una escopeta lanza varios perdigones)
-    const damageTo = new Map<Player, { damage: number; headshot: boolean }>();
+    const damageTo = new Map<Player, { damage: number; headshot: boolean; dir: [number, number, number]; at: number }>();
     // Dispersión según el arma y la situación: apuntar la cierra; correr, saltar y las ráfagas la abren
     const spread = effectiveSpread(w, { aiming, bloom: p.bloom, speed: Math.hypot(p.move.vx ?? 0, p.move.vz ?? 0), onGround: p.move.onGround });
     for (let k = 0; k < w.pellets; k++) {
@@ -434,13 +441,14 @@ export class ArenaRoom extends Room {
       const [dx, dy, dz] = spread > 0 ? aimDirection(p.yaw + yawJ, p.pitch + pitchJ) : [adx, ady, adz];
       let best = rayMap(ox, oy, oz, dx, dy, dz, w.range, this.map.boxes);
       let victim: Player | null = null;
+      let victimY = 0;
       let headshot = false;
       for (const { q, past } of targets) {
         const hb = hitboxes(past.x, past.y, past.z);
         const tHead = rayBox(ox, oy, oz, dx, dy, dz, hb.head.min, hb.head.max);
         const tBody = rayBox(ox, oy, oz, dx, dy, dz, hb.body.min, hb.body.max);
         const t = Math.min(tHead, tBody);
-        if (t < best) { best = t; victim = q; headshot = tHead <= tBody; }
+        if (t < best) { best = t; victim = q; victimY = past.y; headshot = tHead <= tBody; }
       }
       const from: [number, number, number] = [ox, oy - 0.15, oz];
       const to: [number, number, number] = [ox + dx * best, oy + dy * best, oz + dz * best];
@@ -451,7 +459,8 @@ export class ArenaRoom extends Room {
         if (canSee || r === victim) r.client.send("shot", shot);
       }
       if (victim) {
-        const prev = damageTo.get(victim) ?? { damage: 0, headshot: false };
+        const prev = damageTo.get(victim) ?? { damage: 0, headshot: false, dir: [0, 0, 0], at: oy + dy * best - victimY };
+        prev.dir[0] += dx; prev.dir[1] += dy; prev.dir[2] += dz;
         // El daño baja con la distancia según el tipo de arma
         prev.damage += (headshot ? w.headshotDamage : w.damage) * damageFalloff(w, best);
         prev.headshot ||= headshot;
@@ -460,11 +469,15 @@ export class ArenaRoom extends Room {
     }
 
     if (damageTo.size) p.hits++;
-    for (const [victim, { damage, headshot }] of damageTo) this.applyDamage(p, victim, damage, headshot);
+    for (const [victim, { damage, headshot, dir, at }] of damageTo) {
+      // cuanto más daño, más fuerte el empujón (escopeta y francotirador tiran el cuerpo hacia atrás)
+      const force = Math.min(8, 1.6 + damage * 0.045);
+      this.applyDamage(p, victim, damage, headshot, { v: scaled(dir, force), at, blast: false });
+    }
   }
 
   /** Aplica daño de `p` a `victim`: avisa a ambos y, si muere, cuenta la baja. */
-  private applyDamage(p: Player, victim: Player, rawDamage: number, headshot: boolean) {
+  private applyDamage(p: Player, victim: Player, rawDamage: number, headshot: boolean, push?: Push) {
     if (!victim.alive || this.intermissionUntil) return;
     const damage = Math.max(1, Math.round(rawDamage));
     if (victim !== p) p.damageDealt += Math.min(victim.hp, damage);
@@ -491,7 +504,11 @@ export class ArenaRoom extends Room {
         p.bestStreak = Math.max(p.bestStreak, p.streak);
         if (headshot) p.headshots++;
       }
-      this.broadcast("kill", { killer: p.id, victim: victim.id, headshot } satisfies KillMsg);
+      const pu = push ?? { v: scaled([victim.move.x - p.move.x, 0, victim.move.z - p.move.z], 2.5), at: 1.1, blast: false };
+      this.broadcast("kill", {
+        killer: p.id, victim: victim.id, headshot,
+        push: [round2(pu.v[0]), round2(pu.v[1]), round2(pu.v[2])], at: round2(pu.at), blast: pu.blast,
+      } satisfies KillMsg);
       if (p.kills >= FRAG_LIMIT) this.endRound(p);
       this.sendRoster();
     }
@@ -524,7 +541,7 @@ export class ArenaRoom extends Room {
       const canSee = (r.lastSeen.get(p.id) ?? 0) > Date.now() - VISIBILITY_GRACE_MS;
       if (canSee || r === best) r.client.send("swing", { id: p.id, hit: !!best } satisfies SwingMsg);
     }
-    if (best) this.applyDamage(p, best, w.damage, false);
+    if (best) this.applyDamage(p, best, w.damage, false, { v: scaled([dx, Math.max(dy, 0) + 0.15, dz], 3.5), at: Math.min(1.5, Math.max(0.6, oy - best.move.y)), blast: false });
   }
 
   // ---------- Proyectiles de los cañones ----------
@@ -590,15 +607,17 @@ export class ArenaRoom extends Room {
     let hit = false; // alcanzó a alguien que no es el tirador (cuenta como acierto)
     for (const q of [...this.players.values()]) {
       if (!q.alive) continue;
-      if (q === direct) { this.applyDamage(pr.owner, q, pr.w.damage, false); hit ||= q !== pr.owner; continue; }
       const cy = q.move.y + 0.9;
+      // la explosión lanza el cuerpo hacia fuera y un poco hacia arriba
+      const away = (force: number): Push => ({ v: scaled([q.move.x - x, Math.max(0, cy - y) + 0.6, q.move.z - z], force), at: 0.9, blast: true });
+      if (q === direct) { this.applyDamage(pr.owner, q, pr.w.damage, false, away(9)); hit ||= q !== pr.owner; continue; }
       const d = Math.hypot(q.move.x - ex, cy - ey, q.move.z - ez);
       if (d > cfg.radius) continue;
       if (!lineOfSight(ex, ey, ez, q.move.x, cy, q.move.z, this.map.boxes) &&
           !lineOfSight(ex, ey, ez, q.move.x, q.move.y + PLAYER_HEIGHT - 0.1, q.move.z, this.map.boxes)) continue;
       const k = 1 - 0.8 * (d / cfg.radius);
       // el propio tirador recibe la mitad
-      this.applyDamage(pr.owner, q, cfg.splash * k * (q === pr.owner ? 0.5 : 1), false);
+      this.applyDamage(pr.owner, q, cfg.splash * k * (q === pr.owner ? 0.5 : 1), false, away(3.5 + 5 * k));
       hit ||= q !== pr.owner;
     }
     if (hit && !this.intermissionUntil) pr.owner.hits++;
