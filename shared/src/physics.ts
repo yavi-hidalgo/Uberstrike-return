@@ -4,6 +4,7 @@
 import {
   AIM_SPEED_K, AIR_ACCEL, EYE_HEIGHT, GRAVITY, GROUND_ACCEL, GROUND_FRICTION, JUMP_VELOCITY, KEY, MOVE_SPEED, SPRINT_SPEED,
   PLAYER_HEIGHT, PLAYER_RADIUS, SLIDE_COOLDOWN, SLIDE_EYE_HEIGHT, SLIDE_FRICTION, SLIDE_HEIGHT, SLIDE_SPEED, SLIDE_TIME,
+  SLIDE_STAMINA, STAMINA_DELAY, STAMINA_MAX, STAMINA_MIN, STAMINA_RECHARGE,
 } from "./constants";
 import type { Box } from "./map";
 import { MAPS, DEFAULT_MAP } from "./maps";
@@ -24,6 +25,19 @@ export interface MoveState {
   slideCd?: number;
   /** La tecla de deslizarse estaba pulsada el tick anterior (se desliza al pulsarla, no al mantenerla). */
   slideKey?: boolean;
+  /** Energía para correr, en segundos de carrera (ausente: llena). */
+  stamina?: number;
+  /** Segundos hasta que la energía empiece a recargarse. */
+  staminaCd?: number;
+  /** Corría el tick anterior (sigue corriendo hasta gastar toda la energía). */
+  sprinting?: boolean;
+  /** Se quedó sin energía corriendo: no vuelve a correr hasta soltar la tecla (evita tirones a ratos). */
+  sprintLock?: boolean;
+}
+
+/** Energía para correr que le queda (0..1). */
+export function staminaFrac(s: MoveState): number {
+  return Math.max(0, Math.min(1, (s.stamina ?? STAMINA_MAX) / STAMINA_MAX));
 }
 
 /** Altura de los ojos sobre los pies (más baja al deslizarse). */
@@ -122,7 +136,22 @@ export function stepMove(s: MoveState, keys: number, yaw: number, dt: number, bo
   const len = Math.hypot(vx, vz);
   // Velocidad deseada: correr solo hacia delante y sin apuntar; apuntando se va más lento
   const aiming = (keys & KEY.AIM) !== 0;
-  const sprint = (keys & KEY.SPRINT) !== 0 && fz > 0 && !aiming && !(keys & KEY.FIRE);
+  // Correr gasta energía: para empezar hace falta un mínimo; ya corriendo, se sigue hasta vaciarla
+  const wantsSprint = (keys & KEY.SPRINT) !== 0 && fz > 0 && !aiming && !(keys & KEY.FIRE);
+  let stamina = s.stamina ?? STAMINA_MAX;
+  if (!wantsSprint) s.sprintLock = false;
+  const sprint = wantsSprint && !s.sprintLock && (s.sprinting ? stamina > 0 : stamina >= STAMINA_MIN);
+  s.sprinting = sprint;
+  if (sprint) {
+    stamina = Math.max(0, stamina - dt);
+    s.staminaCd = STAMINA_DELAY;
+    if (stamina <= 0) s.sprintLock = true;
+  } else if (s.staminaCd) {
+    s.staminaCd = Math.max(0, s.staminaCd - dt);
+  } else {
+    stamina = Math.min(STAMINA_MAX, stamina + dt * (STAMINA_MAX / STAMINA_RECHARGE));
+  }
+  s.stamina = stamina;
   const top = (sprint ? SPRINT_SPEED : aiming ? MOVE_SPEED * AIM_SPEED_K : MOVE_SPEED) * speedK;
   const tx = len > 0 ? (vx / len) * top : 0, tz = len > 0 ? (vz / len) * top : 0;
   // Aceleración y fricción: la velocidad se acerca a la deseada en vez de saltar a ella
@@ -135,10 +164,11 @@ export function stepMove(s: MoveState, keys: number, yaw: number, dt: number, bo
   const slidePressed = slideKey && !s.slideKey;
   s.slideKey = slideKey;
   if (s.slideCd) s.slideCd = Math.max(0, s.slideCd - dt);
-  if (!s.slide && slidePressed && wasGround && !s.slideCd && (keys & KEY.SPRINT) && fz > 0) {
+  if (!s.slide && slidePressed && wasGround && !s.slideCd && sprint) {
     const hs = Math.hypot(cvx, cvz);
     if (hs > (MOVE_SPEED + 0.8) * speedK) {
       s.slide = SLIDE_TIME;
+      s.stamina = Math.max(0, s.stamina - SLIDE_STAMINA);
       const k = Math.max(hs, SLIDE_SPEED * speedK) / hs;
       cvx *= k; cvz *= k;
     }

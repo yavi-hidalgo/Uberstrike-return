@@ -3,12 +3,12 @@ import "@fontsource/saira-condensed/500.css";
 import "@fontsource/saira-condensed/700.css";
 import "@fontsource/saira-condensed/800.css";
 import { Client, type Room } from "colyseus.js";
-import { DT, EYE_HEIGHT, KEY, MAX_HP, MAX_PITCH, SLIDE_EYE_HEIGHT, SPRINT_SPEED } from "../../shared/src/constants";
+import { DT, EYE_HEIGHT, KEY, MAX_HP, MAX_PITCH, SLIDE_EYE_HEIGHT, SPRINT_SPEED, STAMINA_MAX, STAMINA_MIN } from "../../shared/src/constants";
 import {
   BLOOM_RECOVERY, CATEGORY_NAMES, DEFAULT_MELEE, DEFAULT_PRIMARY, DEFAULT_SECONDARY, WEAPON_MODELS, effectiveSpread, validLoadout, weaponModel, weaponStats,
   type Category, type Loadout, type WeaponStats,
 } from "../../shared/src/weapons";
-import { aimDirection, eyeHeight, rayMap, rayMapHit, stepMove, type InputCmd, type MoveState } from "../../shared/src/physics";
+import { aimDirection, eyeHeight, rayMap, rayMapHit, staminaFrac, stepMove, type InputCmd, type MoveState } from "../../shared/src/physics";
 import type {
   BoomMsg, DamagedMsg, HitMsg, KillMsg, OtherSnapshot, PickedMsg, PickupsMsg, ProjMsg, RosterEntry, RosterMsg,
   ShotMsg, SnapshotMsg, SwingMsg, WelcomeMsg,
@@ -289,7 +289,7 @@ function onSnapshot(s: SnapshotMsg) {
   // servidor aún no ha procesado. Si alguien hace trampa en su navegador,
   // aquí es donde el servidor lo "devuelve" a la posición real.
   const before = new THREE.Vector3(pred.x, pred.y, pred.z);
-  Object.assign(pred, { x: y.x, y: y.y, z: y.z, vy: y.vy, onGround: y.g, vx: y.vx ?? 0, vz: y.vz ?? 0, slide: y.sl ?? 0, slideCd: y.sc ?? 0, slideKey: !!y.sk });
+  Object.assign(pred, { x: y.x, y: y.y, z: y.z, vy: y.vy, onGround: y.g, vx: y.vx ?? 0, vz: y.vz ?? 0, slide: y.sl ?? 0, slideCd: y.sc ?? 0, slideKey: !!y.sk, stamina: y.st ?? STAMINA_MAX, staminaCd: y.stc ?? 0, sprinting: !!y.sp, sprintLock: !!y.spl });
   pending = pending.filter((c) => c.seq > y.seq);
   if (y.alive) {
     // se repiten los inputs pendientes con el arma que el servidor tendrá en cada uno
@@ -629,7 +629,8 @@ function fixedTick() {
     const wasSliding = !!pred.slide;
     stepMove(pred, keys, cmd.yaw, DT, boxes, cmd.k);
     if (pred.slide && !wasSliding) sfx.slide();
-    sprinting = (keys & KEY.SPRINT) !== 0 && (keys & KEY.FORWARD) !== 0 && !(keys & (KEY.AIM | KEY.FIRE)) && pred.onGround && !pred.slide;
+    // corre de verdad solo si le queda energía (ver stepMove)
+    sprinting = !!pred.sprinting && pred.onGround && !pred.slide;
     bloom = Math.max(0, bloom - BLOOM_RECOVERY);
     horizSpeed = Math.hypot(pred.x - bx, pred.z - bz) / DT;
     predictLocalFire(keys);
@@ -779,6 +780,13 @@ function updateRemotes(now: number) {
 
 function updateHud() {
   $("hp-value").textContent = String(me.hp);
+  // energía para correr: brilla mientras se gasta, en rojo si no alcanza para empezar a correr
+  const st = staminaFrac(pred);
+  const sf = $("stamina-fill");
+  sf.style.width = `${st * 100}%`;
+  sf.classList.toggle("low", (pred.stamina ?? STAMINA_MAX) < STAMINA_MIN);
+  $("stamina-bar").classList.toggle("full", st >= 1);
+  $("stamina-bar").classList.toggle("using", !!pred.sprinting);
   const fill = $("hp-fill");
   fill.style.width = `${Math.min(100, (me.hp / me.maxHp) * 100)}%`;
   fill.classList.toggle("low", me.hp <= 30);

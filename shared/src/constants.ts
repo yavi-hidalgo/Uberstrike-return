@@ -13,6 +13,13 @@ export const SLIDE_FRICTION = 6.5; // m/s² de frenado mientras se desliza
 export const SLIDE_COOLDOWN = 0.6; // s entre un deslizamiento y el siguiente
 export const SLIDE_HEIGHT = 1.05; // alto del cuerpo deslizándose (para los impactos)
 export const SLIDE_EYE_HEIGHT = 0.9; // altura de los ojos deslizándose
+// Energía para correr (como en Halo): correr la gasta y se recarga sola al dejar de correr. No hace falta
+// esperar a que se llene: se puede volver a correr con la que se haya acumulado.
+export const STAMINA_MAX = 4; // s de carrera con la barra llena
+export const STAMINA_RECHARGE = 5; // s que tarda en llenarse desde vacía
+export const STAMINA_DELAY = 0.7; // s sin correr antes de que empiece a recargarse
+export const STAMINA_MIN = 0.3; // energía mínima para empezar a correr (así no se corre a tirones con la barra vacía)
+export const SLIDE_STAMINA = 0.5; // energía que gasta deslizarse
 export const AIM_SPEED_K = 0.6; // apuntando se camina más lento
 export const GROUND_ACCEL = 62; // m/s²: arranque casi inmediato, pero no instantáneo
 export const GROUND_FRICTION = 48; // m/s²: frenado al soltar las teclas

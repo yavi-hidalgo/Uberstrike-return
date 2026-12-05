@@ -14,6 +14,7 @@ export interface SelfSnapshot {
   x: number; y: number; z: number; vy: number; g: boolean;
   vx: number; vz: number; // velocidad horizontal (para repetir la predicción)
   sl: number; sc: number; sk: boolean; // deslizamiento: tiempo que queda, espera y tecla pulsada (para repetir la predicción)
+  st: number; stc: number; sp: boolean; spl: boolean; // energía para correr, espera antes de recargarse y si estaba corriendo
   yaw: number; // solo lo usa el cliente al reaparecer
   seq: number; // último input procesado
   hp: number;

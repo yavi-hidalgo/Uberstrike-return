@@ -3,7 +3,7 @@ import {
   DT, IDLE_INPUT_MS, KEY, KEY_MASK, MAX_ABUSE_STRIKES, MAX_HP,
   MAX_INPUT_CREDITS, MAX_MESSAGES_PER_SECOND, MAX_PITCH, MAX_PLAYERS,
   MAX_QUEUED_INPUTS, NAME_MAX_LEN, PLAYER_HEIGHT, RESPAWN_MS, TICK_RATE,
-  SWITCH_TICKS, VISIBILITY_GRACE_MS,
+  STAMINA_MAX, SWITCH_TICKS, VISIBILITY_GRACE_MS,
 } from "../../shared/src/constants";
 import { mapById, type MapDef } from "../../shared/src/maps";
 import { BLOOM_RECOVERY, damageFalloff, effectiveSpread, validLoadout, weaponStats, type Loadout, type WeaponStats } from "../../shared/src/weapons";
@@ -669,7 +669,7 @@ export class ArenaRoom extends Room {
         bestSpawn = s;
       }
     }
-    Object.assign(p.move, { x: bestSpawn.x, y: 0, z: bestSpawn.z, vy: 0, onGround: true });
+    Object.assign(p.move, { x: bestSpawn.x, y: 0, z: bestSpawn.z, vy: 0, onGround: true, stamina: STAMINA_MAX, staminaCd: 0, sprinting: false, sprintLock: false });
     p.yaw = bestSpawn.yaw;
     p.pitch = 0;
     p.hp = p.maxHp;
@@ -790,6 +790,7 @@ export class ArenaRoom extends Room {
           x: r.move.x, y: r.move.y, z: r.move.z, vy: r.move.vy, g: r.move.onGround,
           vx: r.move.vx ?? 0, vz: r.move.vz ?? 0,
           sl: r.move.slide ?? 0, sc: r.move.slideCd ?? 0, sk: !!r.move.slideKey,
+          st: r.move.stamina ?? STAMINA_MAX, stc: r.move.staminaCd ?? 0, sp: !!r.move.sprinting, spl: !!r.move.sprintLock,
           yaw: r.yaw,
           seq: r.lastSeq,
           hp: r.hp,
