@@ -119,6 +119,7 @@ export async function weaponObject(id: string): Promise<THREE.Object3D | null> {
   if (!tpl) return null;
   const c = tpl.clone(true);
   prepare(c);
+  c.userData.weaponId = id; // para buscar datos precalculados del arma (gunfit.ts)
   return c;
 }
 

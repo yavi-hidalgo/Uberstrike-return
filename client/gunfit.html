@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="UTF-8" /><title>Ajuste de armas en las manos</title></head>
+<body style="margin:0;background:#111;color:#ddd;font:13px monospace">
+<!-- Herramienta de desarrollo: recalcula client/src/gunfit.ts (cómo encaja cada arma larga en las manos
+     del soldado animado, sin atravesarle brazos ni cuerpo). Con el servidor de desarrollo abierto, visita
+     /gunfit.html, espera a que termine y copia el texto en client/src/gunfit.ts. -->
+<pre id="out">Calculando…</pre>
+<script type="module">
+import { buildCharacter, loadSkin, debugGunFit } from "/src/skins.ts";
+import { weaponObject } from "/src/weaponmodels.ts";
+import { WEAPON_MODELS } from "/@fs/home/user/uberstrike-return/shared/src/weapons.ts";
+import { DEFAULT_SKIN } from "/@fs/home/user/uberstrike-return/shared/src/gear.ts";
+const out = document.getElementById("out");
+const skin = new URLSearchParams(location.search).get("skin") || DEFAULT_SKIN;
+globalThis.__gunFitRecompute = true;
+const get = debugGunFit(true);
+await loadSkin(skin);
+const ch = buildCharacter(skin);
+const rows = [];
+for (const w of WEAPON_MODELS) {
+  if (w.category === "melee" || w.category === "pistol") continue;
+  const o = await weaponObject(w.id);
+  if (!o) continue;
+  ch.holdWeapon(o, "rifle");
+  const r = get().filter((x) => x.id === w.id).pop();
+  if (r) rows.push(`    "${w.id}": [${r.packed.join(", ")}], // ${w.name}`);
+  out.textContent = `Calculando… ${rows.length}`;
+}
+const head = (await import("/src/gunfit.ts?raw")).default.split("export const")[0];
+out.textContent = `${head}export const GUN_FITS: Record<string, Record<string, number[]>> = {\n  ${skin}: {\n${rows.join("\n")}\n  },\n};\n`;
+window.__done = true;
+</script></body></html>

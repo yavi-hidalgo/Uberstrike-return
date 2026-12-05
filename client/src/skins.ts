@@ -14,6 +14,7 @@ import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import { PLAYER_HEIGHT } from "../../shared/src/constants";
 import { gearItem, type Look } from "../../shared/src/gear";
 import type { MeleeStyle } from "../../shared/src/weapons";
+import { GUN_FITS } from "./gunfit";
 import { motionAt, styleOf, type MotionKey } from "./meleestyles";
 
 const loader = fixLoader(new GLTFLoader());
@@ -154,6 +155,10 @@ export interface Character {
 }
 
 export type WeaponHold = "rifle" | "pistol" | "melee";
+
+/** Solo para herramientas de desarrollo: resultados de los ajustes de armas en soldados animados. */
+let dbgFit: Record<string, number>[] | null = null;
+export function debugGunFit(on: boolean) { dbgFit = on ? [] : null; return () => dbgFit; }
 
 const find = (root: THREE.Object3D, re: RegExp, not?: RegExp): THREE.Bone | null => {
   let f: THREE.Bone | null = null;
@@ -364,12 +369,12 @@ export function gripFromPoints(pts: THREE.Vector3[], kind: WeaponHold) {
     // en el centro del mango (algunas armas no están centradas en X: el mango va de lado)
     const grip = new THREE.Vector3(midX(kG), midY(kG), zAt(kG));
     const kG2 = kOf(1 - 0.06 / size.z);
-    return { grip, grip2: long ? new THREE.Vector3(midX(kG2), midY(kG2), zAt(kG2)) : null, fore: null, stock: grip };
+    return { grip, grip2: long ? new THREE.Vector3(midX(kG2), midY(kG2), zAt(kG2)) : null, fore: null, stock: grip, gripLow: grip.y };
   }
   if (kind === "pistol") {
     const kG = lowest(0.55, 0.97);
     const grip = new THREE.Vector3(0, (low[kG] + body) / 2, zAt(kG));
-    return { grip, grip2: null, fore: null, stock: grip };
+    return { grip, grip2: null, fore: null, stock: grip, gripLow: low[kG] };
   }
   // rifle: la empuñadura es lo más bajo entre el 55 % y el 86 % del largo (desde la boca)
   const kG = lowest(0.55, 0.86);
@@ -379,7 +384,7 @@ export function gripFromPoints(pts: THREE.Vector3[], kind: WeaponHold) {
   let kS = N - 1;
   while (kS > 0 && !Number.isFinite(low[kS])) kS--;
   const stock = new THREE.Vector3(0, midY(kS), box.max.z - 0.01);
-  return { grip, grip2: null, fore, stock };
+  return { grip, grip2: null, fore, stock, gripLow: low[kG] };
 }
 
 /** Pasa posiciones, normales y tangentes a Float32 (vienen cuantizadas: no se pueden transformar así). */
@@ -817,9 +822,182 @@ export function buildCharacter(skinId: string): Character | null {
     aimUntil = clock + seconds + 1.2;
   };
 
+  // ---- Soldado animado con otra arma: que no le atraviese los brazos ni el cuerpo ----
+  // La animación se hizo con otro rifle; un arma más gruesa o más larga se metería en el bíceps, el
+  // antebrazo o el torso. Se busca el giro más pequeño del arma alrededor de la muñeca derecha que la
+  // saque del cuerpo sin alejar el guardamanos de la mano izquierda. La mano derecha gira lo mismo (sigue
+  // cerrada sobre la empuñadura) y la izquierda se lleva al guardamanos del arma nueva.
+  type GunFit = { rot: THREE.Vector3; move: THREE.Vector3; fore: THREE.Vector3 };
+  /**
+   * `node`: matriz del espacio del arma al del nodo del rifle original; `wp`: sus puntos de agarre.
+   * Además del giro, la mano puede agarrar un poco más abajo (o más adelante o atrás) en la empuñadura,
+   * sin salirse de ella: así un cajón grueso no se le mete en la mano ni en el antebrazo.
+   */
+  const fitGun = (o: THREE.Object3D, node: THREE.Matrix4, wpts: { grip: THREE.Vector3; gripLow: number }): GunFit => {
+    const A = gunAlign!;
+    const k = A.scale; // metros → unidades del nodo
+    // la palma izquierda de la animación: se mueve con el arma (mismo giro y desplazamiento)
+    const fore0 = A.palmL.clone();
+    // puntos del arma en su espacio y en el del nodo
+    o.updateMatrixWorld(true);
+    const inv = o.matrixWorld.clone().invert();
+    const all: { p: THREE.Vector3; handle: boolean }[] = [];
+    o.traverse((c) => {
+      const m = c as THREE.Mesh;
+      const pos = m.isMesh ? m.geometry.getAttribute("position") : null;
+      if (!pos) return;
+      const local = inv.clone().multiply(m.matrixWorld);
+      const step = Math.max(1, Math.floor(pos.count / 600));
+      for (let i = 0; i < pos.count; i += step) {
+        const po = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(local);
+        // la empuñadura misma (los puntos de agarre están en el mismo espacio): la mano la rodea
+        const handle = Math.abs(po.z - wpts.grip.z) < 0.045 && po.y < wpts.grip.y + 0.03;
+        all.push({ p: po.applyMatrix4(node), handle });
+      }
+    });
+    const W = A.wrist, grip0 = A.grip;
+    const MAX = 0.45; // giro máximo ~26°
+    const maxLift = THREE.MathUtils.clamp(wpts.grip.y - wpts.gripLow - 0.04, 0, 0.05);
+    const tmp = new THREE.Vector3();
+    // cerca de la mano: solo para la mano; lejos: para brazos y cuerpo (si algún giro los puede acercar)
+    const near = all.filter(({ p, handle }) => !handle && p.distanceTo(grip0) < 0.14 * k).map(({ p }) => p);
+    const pts = all.filter(({ p }) => p.distanceTo(grip0) >= 0.1 * k).map(({ p }) => p).filter((p) => {
+      const reachR = p.distanceTo(W) * MAX + 0.06 * k;
+      return A.samples.some((sm) => sm.caps.some(([a, b, r]) => segDist(p, a, b, tmp) < r + reachR));
+    });
+    const thin = (arr: THREE.Vector3[], n: number) => { if (arr.length <= n) return arr; const st = arr.length / n, out: THREE.Vector3[] = []; for (let i = 0; i < arr.length; i += st) out.push(arr[Math.floor(i)]); return out; };
+    const P = thin(pts, 1000), Nr = thin(near, 400);
+    const ax = new THREE.Vector3(1, 0, 0).applyQuaternion(A.q), ay = new THREE.Vector3(0, 1, 0).applyQuaternion(A.q), az = new THREE.Vector3(0, 0, 1).applyQuaternion(A.q);
+    const q = new THREE.Quaternion(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
+    const rp = new THREE.Vector3(), f1 = new THREE.Vector3(), T = new THREE.Vector3(), ha = new THREE.Vector3(), hb = new THREE.Vector3();
+    const HAND_R = 0.042 * k;
+    const setPose = (x: number[]) => {
+      q.setFromAxisAngle(ay, x[0]).multiply(qa.setFromAxisAngle(ax, x[1])).multiply(qb.setFromAxisAngle(az, x[2]));
+      // subir el arma respecto a la mano = agarrar más abajo; adelante/atrás = a lo largo de la empuñadura
+      T.copy(ay).multiplyScalar(x[3] * k).addScaledVector(az, x[4] * k).applyQuaternion(q);
+    };
+    const place = (p: THREE.Vector3, out: THREE.Vector3) => out.copy(p).sub(W).applyQuaternion(q).add(W).add(T);
+    const parts = (x: number[]) => {
+      setPose(x);
+      place(fore0, f1);
+      let pen = 0, hand = 0;
+      for (const sm of A.samples) {
+        for (const p of P) {
+          place(p, rp);
+          for (let c = 0; c < sm.caps.length; c++) {
+            const [a, b, r, w] = sm.caps[c];
+            if (c === 3 && rp.distanceTo(f1) < 0.1 * k) continue; // el antebrazo izquierdo llega al guardamanos
+            const d = segDist(rp, a, b, tmp);
+            if (d < r) pen += w * (r - d) * (r - d);
+          }
+        }
+        if (sm.hand) {
+          // la mano gira con el arma: se compara en el espacio ya girado
+          ha.copy(sm.hand[0]).sub(W).applyQuaternion(q).add(W);
+          hb.copy(sm.hand[1]).sub(W).applyQuaternion(q).add(W);
+          for (const p of Nr) { place(p, rp); const d = segDist(rp, ha, hb, tmp); if (d < HAND_R) hand += (HAND_R - d) * (HAND_R - d); }
+        }
+      }
+      const n = A.samples.length * k * k;
+      return { pen: pen / n, hand: hand / n };
+    };
+    const cost = (x: number[]) => {
+      const { pen, hand } = parts(x);
+      // la mano izquierda: que el guardamanos no se aleje de donde la pone la animación ni quede fuera de su alcance
+      let reachCost = 0;
+      for (const sm of A.samples) {
+        if (!sm.foreL || !sm.shoulderL) continue;
+        reachCost += Math.max(0, f1.distanceTo(A.palmL) / k - 0.06) ** 2;
+        const far = f1.distanceTo(sm.shoulderL) / k - (lenL[0] + lenL[1]) * 0.92;
+        if (far > 0) reachCost += 20 * far * far;
+      }
+      reachCost /= A.samples.length;
+      return pen + 3 * hand + 0.5 * reachCost + 0.004 * (x[0] * x[0] + x[1] * x[1] + 0.5 * x[2] * x[2]) + 2 * (x[3] * x[3] + x[4] * x[4]);
+    };
+    let best = [0, 0, 0, 0, 0], bestC = cost(best);
+    const base = bestC;
+    const tryX = (x: number[]) => {
+      if (Math.abs(x[0]) > MAX || Math.abs(x[1]) > MAX || Math.abs(x[2]) > MAX * 0.6 || x[3] < -0.01 || x[3] > maxLift || Math.abs(x[4]) > 0.015) return;
+      const c = cost(x);
+      if (c < bestC - 1e-9) { bestC = c; best = x; }
+    };
+    const scanMove = () => { const b = best; for (let l = -0.01; l <= maxLift + 1e-6; l += 0.01) for (const sl of [-0.015, 0, 0.015]) tryX([b[0], b[1], b[2], l, sl]); };
+    const scanRot = (step: number, n: number, nr: number) => {
+      const b = best;
+      for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) for (let m = -nr; m <= nr; m++) tryX([b[0] + i * step, b[1] + j * step, b[2] + m * step, b[3], b[4]]);
+    };
+    // dónde agarra, luego el giro (de grueso a fino) y otra vez dónde agarra
+    scanMove();
+    scanRot(0.175, 3, 1);
+    scanRot(0.052, 2, 1);
+    scanMove();
+    if (dbgFit) {
+      const b0 = parts([0, 0, 0, 0, 0]), b1 = parts(best);
+      dbgFit.push({ base, best: bestC, yaw: best[0], pitch: best[1], roll: best[2], lift: best[3], slide: best[4], maxLift,
+        penBase: b0.pen, penBest: b1.pen, handBase: b0.hand, handBest: b1.hand, pts: P.length, near: Nr.length });
+    }
+    setPose(best);
+    const rot = new THREE.Vector3();
+    const ang = 2 * Math.acos(THREE.MathUtils.clamp(q.w, -1, 1));
+    if (ang > 1e-4) rot.set(q.x, q.y, q.z).normalize().multiplyScalar(ang);
+    // la palma se apoya en el arma: si el guardamanos nuevo es más delgado (o más grueso), se acerca
+    // (o se aparta) hasta quedar a ~3 cm de su superficie
+    const palm = place(fore0, new THREE.Vector3());
+    let nearest: THREE.Vector3 | null = null, nd = 0.15 * k;
+    for (const { p } of all) { place(p, rp); const d = rp.distanceTo(palm); if (d < nd) { nd = d; nearest = rp.clone(); } }
+    if (nearest) palm.copy(nearest).add(palm.clone().sub(nearest).setLength(0.03 * k));
+    return { rot, move: T.clone(), fore: palm };
+  };
+  /** Giro del arma (en el espacio del nodo) y dónde queda su guardamanos; null si no hace falta. */
+  let gunFit: { q: THREE.Quaternion; fore: THREE.Vector3 } | null = null;
+  // reutilizados en cada cuadro
+  const qT = new THREE.Quaternion(), qU = new THREE.Quaternion(), qV = new THREE.Quaternion(), qW = new THREE.Quaternion();
+  const vS = new THREE.Vector3(), vE = new THREE.Vector3(), vH = new THREE.Vector3(), vT = new THREE.Vector3(), vU = new THREE.Vector3(), vP = new THREE.Vector3();
+  /** Gira `bone` (en el mundo) lo mínimo para que el tramo `from`→`to` pase a apuntar hacia `dir`. */
+  const turnTowards = (bone: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3, dir: THREE.Vector3) => {
+    const delta = qU.setFromUnitVectors(vU.subVectors(to, from).normalize(), vP.copy(dir).normalize());
+    const world = qV.copy(delta).multiply(bone.getWorldQuaternion(qW));
+    bone.quaternion.copy(bone.parent!.getWorldQuaternion(qW).invert().multiply(world));
+  };
+  /**
+   * Tras cada cuadro de la animación: la mano derecha gira con el arma y la izquierda va a su guardamanos.
+   * Todo en el mundo y actualizando solo las cadenas de huesos que hacen falta (es barato: se hace en cada
+   * cuadro por cada soldado visible).
+   */
+  const applyGunFit = () => {
+    if (!gunFit || !gunNode || !gunAlign) return;
+    const nq = gunNode.getWorldQuaternion(qT);
+    if (handR && handR.parent && gunFit.q.w < 0.99999) {
+      // giro en el mundo = giro del nodo · ajuste · giro del nodo⁻¹, aplicado sobre la mano
+      const rw = qU.copy(nq).multiply(gunFit.q).multiply(qV.copy(nq).invert());
+      rw.multiply(handR.getWorldQuaternion(qW));
+      handR.quaternion.copy(handR.parent.getWorldQuaternion(qV).invert().multiply(rw));
+    }
+    if (handL && upL && foreL) {
+      // la muñeca izquierda se desplaza lo mismo que la palma (de la animación al arma nueva)
+      const nm = gunNode.matrixWorld;
+      const shift = vT.copy(gunFit.fore).applyMatrix4(nm).sub(vU.copy(gunAlign.palmL).applyMatrix4(nm));
+      if (shift.lengthSq() < 1e-6) return;
+      const S = upL.getWorldPosition(vS), E = foreL.getWorldPosition(vE), H = handL.getWorldPosition(vH);
+      const a = S.distanceTo(E), b = E.distanceTo(H);
+      const target = H.clone().add(shift);
+      // codo: en el mismo plano que en la animación
+      const pole = E.clone().sub(S.clone().add(H).multiplyScalar(0.5));
+      const toT = target.clone().sub(S);
+      const d = THREE.MathUtils.clamp(toT.length(), Math.abs(a - b) + 1e-4, a + b - 1e-4);
+      const u = toT.normalize();
+      const cosA = THREE.MathUtils.clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1);
+      const perp = pole.addScaledVector(u, -pole.dot(u)).normalize();
+      const elbow = S.clone().addScaledVector(u, a * cosA).addScaledVector(perp, a * Math.sqrt(1 - cosA * cosA));
+      turnTowards(upL, S, E, elbow.clone().sub(S));
+      const E2 = foreL.getWorldPosition(new THREE.Vector3()), H2 = handL.getWorldPosition(new THREE.Vector3());
+      turnTowards(foreL, E2, H2, S.addScaledVector(u, d).sub(E2));
+    }
+  };
+
   const holdWeapon = (o: THREE.Object3D | null, kind: WeaponHold) => {
     held?.removeFromParent();
-    held = null; snaps = null; animMode = false;
+    held = null; snaps = null; animMode = false; gunFit = null;
     meleeHold = null; swingKeys = null; swingSnaps = new WeakMap();
     if (action) { action.stop(); restoreBind(); }
     resetPose();
@@ -841,8 +1019,26 @@ export function buildCharacter(skinId: string): Character | null {
       gunNode.add(g);
       held = g;
       animMode = true;
+      if (!(globalThis as { __noGunFit?: boolean }).__noGunFit) {
+        g.updateMatrix(); turn.updateMatrix(); o.updateMatrix();
+        const node = g.matrix.clone().multiply(turn.matrix).multiply(o.matrix);
+        // ajuste precalculado (gunfit.ts) o, si el arma es nueva, calculado ahora (una vez por modelo)
+        const id = o.userData.weaponId as string | undefined;
+        const pre = id && !(globalThis as { __gunFitRecompute?: boolean }).__gunFitRecompute ? GUN_FITS[skinId]?.[id] : undefined;
+        const fit = pre
+          ? { rot: new THREE.Vector3(pre[0], pre[1], pre[2]), move: new THREE.Vector3(pre[3], pre[4], pre[5]), fore: new THREE.Vector3(pre[6], pre[7], pre[8]) }
+          : cached(o, `fit:${skinId}`, () => fitGun(o, node, { grip: pts.grip, gripLow: pts.gripLow }));
+        if (!pre && dbgFit && id) dbgFit.push({ id, packed: [...fit.rot.toArray(), ...fit.move.toArray(), ...fit.fore.toArray()].map((x) => Math.round(x * 1e5) / 1e5) } as unknown as Record<string, number>);
+        const q = fit.rot.lengthSq() > 1e-8 ? new THREE.Quaternion().setFromAxisAngle(fit.rot.clone().normalize(), fit.rot.length()) : new THREE.Quaternion();
+        // gira alrededor de la muñeca derecha (la mano lo acompaña y no suelta la empuñadura) y se desliza
+        // un poco en la mano
+        g.position.sub(gunAlign.wrist).applyQuaternion(q).add(gunAlign.wrist).add(fit.move);
+        g.quaternion.premultiply(q);
+        gunFit = { q, fore: fit.fore };
+      }
       action.reset().play();
       mixer.update(Math.random() * 3); // cada soldado en un momento distinto de la animación
+      applyGunFit();
       return;
     }
     const g = new THREE.Group();
@@ -892,7 +1088,7 @@ export function buildCharacter(skinId: string): Character | null {
     // (al girar sobre los pies la cadera se iría hacia atrás: se adelanta el mismo trecho)
     lean.rotation.x = -0.7 * slide;
     lean.position.set(0, -0.36 * slide, 0.58 * slide);
-    if (animMode && mixer) mixer.update(dt);
+    if (animMode && mixer) { mixer.update(dt); applyGunFit(); }
     if (snaps && swingKeys) {
       // golpe en curso: de pose en pose según la forma de atacar del arma
       const ph = (clock - swingStart) / swingDur;
@@ -1040,7 +1236,45 @@ export function buildCharacter(skinId: string): Character | null {
       const gc = gripFromPoints(canon, "rifle").grip;
       grip.copy(side).multiplyScalar(gc.x).addScaledVector(up, gc.y).addScaledVector(back, gc.z);
       const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(up.clone().cross(fwd), up, fwd));
-      gunAlign = { grip, q, scale: 1 / sGun };
+      // el cuerpo en varios momentos de la animación, en el espacio del nodo del rifle: cápsulas (eje y
+      // radio) de brazos, torso y piernas, la mano izquierda y el hombro izquierdo
+      const k = 1 / sGun; // metros → unidades del nodo
+      const hipsB = find(model, /hips|pelvis/i), neckB = find(model, /neck/i);
+      // cápsulas: hueso inicial, hueso final, grosor por defecto (m), peso (los brazos cuentan más)
+      const capDefs: [THREE.Object3D | null, THREE.Object3D | null, number, number][] = [
+        [upR, foreR, 0.07, 1], [foreR, handR, 0.055, 1], [upL, foreL, 0.07, 1], [foreL, handL, 0.055, 1],
+        [hipsB, chest, 0.15, 0.5], [chest, neckB, 0.15, 0.5], [thighR, calfR, 0.09, 0.3], [thighL, calfL, 0.09, 0.3],
+      ];
+      const samples: GunAlign["samples"] = [];
+      const wrist = new THREE.Vector3(), palmL = new THREE.Vector3();
+      const midL = fingL.middle?.[0] ?? fingL.index?.[0] ?? null;
+      const T = clip.duration;
+      for (let i = 0; i < 4; i++) {
+        mixer.setTime(T * (0.1 + i * 0.22));
+        body.updateMatrixWorld(true);
+        if (!bodyRadii.has(skinId)) bodyRadii.set(skinId, measureRadii(model, capDefs));
+        const radii = bodyRadii.get(skinId)!;
+        const ninv = gunNode.matrixWorld.clone().invert();
+        const at = (b: THREE.Object3D | null) => (b ? b.getWorldPosition(new THREE.Vector3()).applyMatrix4(ninv) : null);
+        const caps: GunAlign["samples"][number]["caps"] = [];
+        // el torso es ancho y plano: dos cápsulas lado a lado (de grosor = medio fondo del torso)
+        const side = new THREE.Vector3(1, 0, 0).applyQuaternion(inner.getWorldQuaternion(new THREE.Quaternion())).transformDirection(ninv);
+        capDefs.forEach(([a, b], j) => {
+          const pa = at(a), pb = at(b);
+          if (!pa || !pb) return;
+          if (j === 4 || j === 5) {
+            const off = Math.max(0, radii[j + 4] - radii[j]) * k;
+            for (const sg of [-1, 1]) caps.push([pa.clone().addScaledVector(side, sg * off), pb.clone().addScaledVector(side, sg * off), radii[j] * k, capDefs[j][3]]);
+          } else caps.push([pa, pb, radii[j] * k, capDefs[j][3]]);
+        });
+        wrist.add(at(handR)!);
+        palmL.add(midL ? at(handL)!.lerp(at(midL)!, 0.6) : at(handL)!);
+        const knuckle = at(fingR.middle?.[0] ?? fingR.index?.[0] ?? null);
+        samples.push({ caps, hand: knuckle ? [at(handR)!, knuckle] : null, foreL: at(handL), shoulderL: at(upL) });
+      }
+      wrist.divideScalar(samples.length);
+      palmL.divideScalar(samples.length);
+      gunAlign = { grip, q, scale: k, wrist, palmL, samples };
     }
     action.stop();
     restoreBind();
@@ -1116,6 +1350,83 @@ export function buildCharacter(skinId: string): Character | null {
   return { body, update, setGear, holdWeapon, aim: aimFor, swing, ragdoll, ragdollUpdate: (dt: number) => rag?.update(dt), ragdollEnd };
 }
 
-/** Lugar del rifle original de un soldado animado, en el espacio de su nodo: empuñadura y orientación. */
-interface GunAlign { grip: THREE.Vector3; q: THREE.Quaternion; scale: number }
+/**
+ * Lugar del rifle original de un soldado animado, en el espacio de su nodo: empuñadura y orientación; `wrist` es la muñeca derecha y `samples`, el cuerpo en varios momentos de la animación
+ * (cápsulas de brazos, torso y piernas), para encajar armas de otra forma sin que atraviesen al soldado.
+ */
+interface GunAlign {
+  grip: THREE.Vector3; q: THREE.Quaternion; scale: number;
+  wrist: THREE.Vector3;
+  /** Palma izquierda en la animación (sobre el rifle original), promedio de las muestras. */
+  palmL: THREE.Vector3;
+  samples: { caps: [THREE.Vector3, THREE.Vector3, number, number][]; hand: [THREE.Vector3, THREE.Vector3] | null; foreL: THREE.Vector3 | null; shoulderL: THREE.Vector3 | null }[];
+}
+/** Grosor medido (m) de brazos, torso y piernas de cada skin animada (se mide una vez sobre su malla). */
+const bodyRadii = new Map<string, number[]>();
+
+/**
+ * Grosor de cada cápsula medido sobre la malla con esqueleto en su pose actual: distancia al eje de los
+ * vértices que mueve sobre todo el hueso inicial de la cápsula (percentil 85, sin las articulaciones).
+ * Si un hueso no tiene vértices propios se deja el grosor por defecto.
+ */
+function measureRadii(model: THREE.Object3D, defs: [THREE.Object3D | null, THREE.Object3D | null, number, number][]): number[] {
+  const dists: number[][] = defs.map(() => []);
+  const widths: number[][] = defs.map(() => []);
+  // ejes del modelo en el mundo: al frente (+Z) y a un lado (+X)
+  const pq = model.parent ? model.parent.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
+  const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(pq), lat = new THREE.Vector3(1, 0, 0).applyQuaternion(pq);
+  const seg = defs.map(([a, b]) => (a && b ? [a.getWorldPosition(new THREE.Vector3()), b.getWorldPosition(new THREE.Vector3())] : null));
+  const v = new THREE.Vector3(), d = new THREE.Vector3(), tmp = new THREE.Vector3();
+  model.traverse((o) => {
+    const m = o as THREE.SkinnedMesh;
+    if (!m.isSkinnedMesh) return;
+    const pos = m.geometry.getAttribute("position"), si = m.geometry.getAttribute("skinIndex"), sw = m.geometry.getAttribute("skinWeight");
+    if (!pos || !si || !sw) return;
+    const bones = m.skeleton.bones;
+    const step = Math.max(1, Math.floor(pos.count / 12000));
+    for (let i = 0; i < pos.count; i += step) {
+      let best = 0, bw = -1;
+      for (let c = 0; c < 4; c++) { const w = sw.getComponent(i, c); if (w > bw) { bw = w; best = si.getComponent(i, c); } }
+      const bone = bones[best];
+      // el hueso de la cápsula (o, en el torso, cualquier hueso de la columna entre sus extremos)
+      let j = defs.findIndex(([a]) => a === bone);
+      if (j < 0 && /spine|hips|pelvis/i.test(bone?.name ?? "")) j = defs.findIndex(([a], k) => k === 4 && a);
+      if (j < 0 || !seg[j]) continue;
+      m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld);
+      // en el torso se elige el tramo más cercano (cadera-pecho o pecho-cuello)
+      if (j === 4 && seg[5] && segDist(v, seg[5]![0], seg[5]![1], tmp) < segDist(v, seg[4]![0], seg[4]![1], tmp)) j = 5;
+      const [a, b] = seg[j]!;
+      d.subVectors(b, a);
+      const t = v.clone().sub(a).dot(d) / Math.max(1e-9, d.lengthSq());
+      if (t < 0.15 || t > 0.85) continue;
+      if (j === 4 || j === 5) {
+        // torso: fondo (hacia delante) y medio ancho por separado
+        const off = v.clone().sub(a.clone().addScaledVector(d, t));
+        const f = off.dot(fwd);
+        if (f > 0) dists[j].push(f);
+        widths[j].push(Math.abs(off.dot(lat)));
+      } else dists[j].push(segDist(v, a, b, tmp));
+    }
+  });
+  const parent = model.parent;
+  // de unidades del mundo a metros del modelo: el modelo está dentro de `inner` (metros)
+  const unit = parent ? parent.getWorldScale(new THREE.Vector3()).x : 1;
+  const pct = (arr: number[], q: number, r0: number) => {
+    const ds = arr.sort((x, y) => x - y);
+    return ds.length < 30 ? r0 : THREE.MathUtils.clamp(ds[Math.floor(ds.length * q)] / unit, r0 * 0.5, r0 * 2.2);
+  };
+  const out = defs.map(([, , r0], j) => pct(dists[j], 0.85, r0));
+  // detrás: medio ancho del torso (cadera-pecho y pecho-cuello)
+  out.push(pct(widths[4], 0.9, 0.2), pct(widths[5], 0.9, 0.2));
+  return out;
+}
+
+/** Distancia de un punto al segmento a-b. */
+function segDist(p: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3, tmp: THREE.Vector3): number {
+  tmp.subVectors(b, a);
+  const l2 = tmp.lengthSq();
+  const t = l2 > 0 ? THREE.MathUtils.clamp((p.x - a.x) * tmp.x + (p.y - a.y) * tmp.y + (p.z - a.z) * tmp.z, 0, l2) / l2 : 0;
+  const dx = a.x + tmp.x * t - p.x, dy = a.y + tmp.y * t - p.y, dz = a.z + tmp.z * t - p.z;
+  return Math.sqrt(dx * dx + dy * dy + dz * dz);
+}
 
