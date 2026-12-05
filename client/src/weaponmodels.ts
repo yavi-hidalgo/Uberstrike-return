@@ -27,12 +27,24 @@ const MODEL_FIX: Record<string, { flip?: boolean; roll?: boolean; upright?: bool
   "75ba882dd7": { flip: true }, // Palanca: el gancho arriba, se sujeta por el extremo recto
   "0c15905a8d": { flip: true }, // Espada futurista
   "d0c12e5781": { upright: true }, // Espadón futurista
-  "9fcfabb9cf": { flip: true }, // Sci-fi Assault Riffle: la culata con hueco iba delante
+  // Armas de fuego, comprobadas por el gatillo y la empuñadura (abajo, el gatillo delante de la
+  // empuñadura) y comparadas con la foto de cada autor en Sketchfab
   "2e9bf75870": { flip: true }, // Apec Tactical SMG
   "0d654ecfd3": { flip: true }, // Dystopian Shotgun 24g
   "a2f03e4836": { flip: true }, // Bullpup Revolver
   "5929e6949d": { roll: true }, // Sci-fi Super Shotgun: la empuñadura curva iba arriba
   "11d1839686": { roll: true }, // Quad Barrel Plasma Gun: el riel iba abajo y la culata arriba
+  "9fcfabb9cf": { flip: true, roll: true }, // Sci-fi Assault Riffle: culata delante y mira debajo
+  "5fc3a77cb8": { roll: true }, // U-Rifle: la mira iba debajo y el bote de energía encima
+  "648847589f": { flip: true, roll: true }, // M13-Gaus: el cañón es la caja con rejilla; la horquilla es la culata
+  "e2c072b894": { roll: true }, // Lightgun improvisado: empuñadura y gatillo arriba
+  "3639c42106": { roll: true }, // Capsule Gun: la cápsula va encima y la empuñadura con aro debajo
+  "aeaf541086": { flip: true, roll: true }, // C.A.T. Launcher: la cabeza de gato es la boca; cargadores abajo
+  "bf7d92ee04": { flip: true, roll: true }, // Bazuca: la campana es la salida trasera; empuñaduras abajo
+  "a8f7b77464": { roll: true }, // Rayo láser EM-90A2: empuñadura y gatillo arriba
+  "eb154eac33": { roll: true }, // Cañón de riel: la culata de armazón iba arriba
+  "9b3ee25dad": { roll: true }, // Cañón de riel 02: el hueco de la culata y las luces iban al revés
+  "77918335d5": { roll: true }, // Lanzacohetes: gatillo y mira arriba (el rótulo se leía de cabeza)
   // Honey Badger: boca abajo, a escala de juguete y con un rayo láser de medio metro pegado al cañón
   "0328770df6": { roll: true, hide: ["laser_light"], length: 0.78 },
 };
