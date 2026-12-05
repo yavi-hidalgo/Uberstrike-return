@@ -284,7 +284,16 @@ export interface MenuOptions {
   onMap(id: string): void;
   onQuality(q: string): void;
   onSettings(s: Settings): void;
+  /** Tarjeta gráfica que usa el navegador; `software`: sin aceleración por hardware. */
+  gpu?: { name: string; software: boolean; integrated: boolean };
 }
+
+/** Explicación para activar la aceleración por hardware (Chrome, Edge, Brave y Opera la llaman igual). */
+const NO_GPU_HELP = "Tu navegador no está usando la tarjeta gráfica, por eso el juego va muy lento. " +
+  "Actívala en Configuración → Sistema → «Usar aceleración gráfica cuando esté disponible» y reinicia el navegador.";
+/** Portátiles con dos tarjetas: Windows suele darle al navegador la integrada, la más lenta. */
+const IGPU_HELP = "Son los gráficos integrados del procesador. Si tu PC también tiene tarjeta NVIDIA o AMD, haz que el " +
+  "navegador la use: Windows → Configuración → Sistema → Pantalla → Gráficos → tu navegador → Alto rendimiento, y reinícialo.";
 
 type Tab = "jugar" | "armas" | "ajustes";
 const SLOT_NAMES = ["Principal", "Pistola", "Arma blanca"];
@@ -362,6 +371,8 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
   const tiles = el("nav", { class: "m-tiles", "aria-label": "Menú principal" }, playTile, armsTile, setTile);
 
   root.append(stage, top, left, tiles, error);
+  // sin aceleración por hardware el juego es injugable: se avisa a la vista, no solo en Ajustes
+  if (opts.gpu?.software) top.after(el("div", { class: "m-gpu-banner", role: "alert" }, "⚠ " + NO_GPU_HELP));
 
   const go = (t: Tab) => { tab = tab === t && t !== "jugar" ? "jugar" : t; render(); };
   armsTile.addEventListener("click", () => go("armas"));
@@ -493,6 +504,9 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
         range("Volumen de efectos", "volume", 0, 1, 0.05, pct),
         range("Volumen de música", "music", 0, 1, 0.05, pct),
         el("label", { class: "m-field" }, el("span", {}, "Calidad gráfica"), q),
+        opts.gpu ? el("div", { class: "m-gpu" + (opts.gpu.software ? " bad" : "") },
+          el("span", {}, "Tarjeta gráfica: "), el("b", {}, opts.gpu.name || "desconocida"),
+          opts.gpu.software ? el("p", {}, NO_GPU_HELP) : opts.gpu.integrated ? el("p", { class: "m-gpu-tip" }, IGPU_HELP) : null) : null,
         el("h3", {}, "Controles"),
         el("div", { class: "controls" },
           el("div", {}, "W A S D moverse · Shift correr · Espacio saltar"),

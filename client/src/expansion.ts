@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { ktx2Loader } from "./ktx";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { fixLoader } from "./gltffix";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Expansion, FacadeRun, Piece } from "../../shared/src/layout";
@@ -11,7 +12,7 @@ import { applyWorldUV, photoMaterial } from "./textures";
 
 type Quality = "low" | "medium" | "high";
 
-const loader = new GLTFLoader();
+const loader = fixLoader(new GLTFLoader());
 loader.setMeshoptDecoder(MeshoptDecoder);
 loader.setKTX2Loader(ktx2Loader);
 const kitCache = new Map<string, Promise<THREE.Object3D | null>>();
@@ -56,7 +57,7 @@ class Instancer {
     });
   }
 
-  build(group: THREE.Group) {
+  build(group: THREE.Group, culler: InstanceCuller) {
     for (const s of this.sets.values()) {
       const im = new THREE.InstancedMesh(s.mesh.geometry, s.material, s.mats.length);
       im.name = s.key;
@@ -66,8 +67,90 @@ class Instancer {
       // pasada de sombras y su sombra casi no se nota. Sí la reciben.
       im.castShadow = this.shadows && !SMALL.test(s.key);
       im.receiveShadow = this.shadows;
-      im.computeBoundingSphere();
+      // las fachadas forman el horizonte del mapa: se recortan solo por la vista, nunca por distancia
+      culler.add(im, s.mats, s.key.startsWith("fac|") ? Infinity : undefined);
       group.add(im);
+    }
+  }
+}
+
+/**
+ * Recorte por instancia (skill threejs-performance, "frustum culling" y "drop detail with distance").
+ * three.js decide si dibuja un InstancedMesh entero según la esfera que envuelve TODAS sus copias; como
+ * cada tipo de pieza está repartido por todo el mapa, casi siempre se dibujaban todas: también las que
+ * quedan detrás de la cámara o a cientos de metros (en la Fábrica, ~1,7 millones de triángulos por
+ * fotograma incluso en calidad baja). Aquí, en cada fotograma, solo se suben a la tarjeta gráfica las
+ * copias dentro del campo de visión y a menos de su distancia máxima (mayor cuanto más grande la pieza).
+ */
+export class InstanceCuller {
+  private batches: { im: THREE.InstancedMesh; mats: THREE.Matrix4[]; sph: Float32Array; maxDist: Float32Array; vis: Int32Array; nVis: number }[] = [];
+  private frustum = new THREE.Frustum();
+  private pv = new THREE.Matrix4();
+  private sphere = new THREE.Sphere();
+  private cam = new THREE.Vector3();
+  /** `margin`: con sombras, también se dibujan las piezas algo fuera de la vista (su sombra puede entrar en ella). */
+  constructor(private quality: Quality, private margin: number) {}
+
+  /** Distancia máxima a la que se dibuja una pieza de radio `r` (m). */
+  viewDistance(r: number): number {
+    const k = this.quality === "high" ? 70 : this.quality === "medium" ? 45 : 30;
+    const min = this.quality === "high" ? 90 : this.quality === "medium" ? 60 : 45;
+    return Math.min(600, Math.max(min, r * k));
+  }
+
+  add(im: THREE.InstancedMesh, mats: THREE.Matrix4[], maxDist?: number) {
+    const geo = im.geometry;
+    if (!geo.boundingSphere) geo.computeBoundingSphere();
+    const bs = geo.boundingSphere!;
+    const sph = new Float32Array(mats.length * 4), dist = new Float32Array(mats.length);
+    const c = new THREE.Vector3();
+    mats.forEach((m, i) => {
+      c.copy(bs.center).applyMatrix4(m);
+      const r = bs.radius * m.getMaxScaleOnAxis();
+      sph[i * 4] = c.x; sph[i * 4 + 1] = c.y; sph[i * 4 + 2] = c.z; sph[i * 4 + 3] = r;
+      dist[i] = (maxDist ?? this.viewDistance(r)) + r;
+    });
+    im.frustumCulled = false;
+    this.batches.push({ im, mats, sph, maxDist: dist, vis: new Int32Array(mats.length), nVis: -1 });
+  }
+
+  /** Prepara la pirámide de visión de este fotograma. */
+  begin(camera: THREE.Camera) {
+    camera.updateMatrixWorld();
+    this.pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.pv);
+    this.cam.setFromMatrixPosition(camera.matrixWorld);
+  }
+
+  /** ¿Se ve una esfera (centro x, y, z y radio r) a menos de `maxDist`? */
+  visible(x: number, y: number, z: number, r: number, maxDist: number): boolean {
+    const dx = x - this.cam.x, dy = y - this.cam.y, dz = z - this.cam.z;
+    if (dx * dx + dy * dy + dz * dz > maxDist * maxDist) return false;
+    this.sphere.center.set(x, y, z);
+    this.sphere.radius = r + this.margin;
+    return this.frustum.intersectsSphere(this.sphere);
+  }
+
+  update(camera: THREE.Camera) {
+    this.begin(camera);
+    for (const b of this.batches) {
+      let n = 0, changed = false;
+      const s = b.sph;
+      for (let i = 0; i < b.mats.length; i++) {
+        if (!this.visible(s[i * 4], s[i * 4 + 1], s[i * 4 + 2], s[i * 4 + 3], b.maxDist[i])) continue;
+        if (b.vis[n] !== i) { b.vis[n] = i; changed = true; }
+        n++;
+      }
+      if (changed || n !== b.nVis) {
+        for (let k = 0; k < n; k++) b.im.setMatrixAt(k, b.mats[b.vis[k]]);
+        b.im.count = n;
+        // solo se sube la parte usada del búfer
+        b.im.instanceMatrix.clearUpdateRanges();
+        b.im.instanceMatrix.addUpdateRange(0, Math.max(1, n) * 16);
+        b.im.instanceMatrix.needsUpdate = true;
+        b.nVis = n;
+      }
+      b.im.visible = n > 0;
     }
   }
 }
@@ -79,16 +162,15 @@ class Instancer {
  * Cada color es un InstancedMesh detallado y otro simple; cada cuadro se reparten las instancias.
  */
 class ContainerLOD {
-  private items: { v: number; near: THREE.Matrix4; far: THREE.Matrix4; pos: THREE.Vector3 }[] = [];
+  private items: { v: number; near: THREE.Matrix4; far: THREE.Matrix4; pos: THREE.Vector3; r: number }[] = [];
   private sets: { near: THREE.InstancedMesh[]; far: THREE.InstancedMesh; items: number[] }[] = [];
-  private lastCam = new THREE.Vector3(Infinity, 0, 0);
   /** Distancia (m) hasta la que se ve el modelo detallado. */
   static NEAR = 30;
 
   add(p: Piece, near: THREE.Matrix4) {
     const w = p.rot % 2 ? p.d : p.w, d = p.rot % 2 ? p.w : p.d;
     const far = new THREE.Matrix4().makeTranslation(p.x, p.y + p.h / 2, p.z).multiply(new THREE.Matrix4().makeScale(w, p.h, d));
-    this.items.push({ v: p.v, near, far, pos: new THREE.Vector3(p.x, p.y + p.h / 2, p.z) });
+    this.items.push({ v: p.v, near, far, pos: new THREE.Vector3(p.x, p.y + p.h / 2, p.z), r: Math.hypot(w, p.h, d) / 2 });
   }
 
   build(tpl: THREE.Object3D | null, group: THREE.Group, shadows: boolean, tinted: (tint: number) => (m: THREE.Material) => THREE.Material) {
@@ -109,6 +191,7 @@ class ContainerLOD {
           im.userData.local = new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld);
           im.castShadow = im.receiveShadow = shadows;
           im.name = `container${v}`;
+          im.frustumCulled = false;
           near.push(im); group.add(im);
         });
       }
@@ -117,29 +200,31 @@ class ContainerLOD {
       const far = new THREE.InstancedMesh(box, mat, idx.length);
       far.castShadow = far.receiveShadow = shadows;
       far.name = `container${v}-lejos`;
+      far.frustumCulled = false;
       group.add(far);
       this.sets.push({ near, far, items: idx });
     }
-    this.update(new THREE.Vector3(0, 0, 0), true);
   }
 
   private tmp = new THREE.Matrix4();
-  update(cam: THREE.Vector3, force = false) {
-    // solo se recalcula si la cámara se movió más de 1 m
-    if (!force && cam.distanceToSquared(this.lastCam) < 1) return;
-    this.lastCam.copy(cam);
+  private cam = new THREE.Vector3();
+  /** Cada fotograma (después de `culler.begin`): solo los contenedores a la vista; los cercanos, detallados. */
+  update(camera: THREE.Camera, culler: InstanceCuller) {
+    const cam = this.cam.setFromMatrixPosition(camera.matrixWorld);
     const n2 = ContainerLOD.NEAR * ContainerLOD.NEAR;
     for (const s of this.sets) {
       let nn = 0, nf = 0;
       for (const i of s.items) {
         const it = this.items[i];
+        if (!culler.visible(it.pos.x, it.pos.y, it.pos.z, it.r, culler.viewDistance(it.r * 2) + it.r)) continue;
         if (it.pos.distanceToSquared(cam) < n2) {
           for (const im of s.near) im.setMatrixAt(nn, this.tmp.multiplyMatrices(it.near, im.userData.local));
           nn++;
         } else s.far.setMatrixAt(nf++, it.far);
       }
-      for (const im of s.near) { im.count = nn; im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); }
-      s.far.count = nf; s.far.instanceMatrix.needsUpdate = true; s.far.computeBoundingSphere();
+      for (const im of s.near) { im.count = nn; im.visible = nn > 0; im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.addUpdateRange(0, Math.max(1, nn) * 16); im.instanceMatrix.needsUpdate = true; }
+      s.far.count = nf; s.far.visible = nf > 0;
+      s.far.instanceMatrix.clearUpdateRanges(); s.far.instanceMatrix.addUpdateRange(0, Math.max(1, nf) * 16); s.far.instanceMatrix.needsUpdate = true;
     }
   }
 }
@@ -256,8 +341,8 @@ export interface ExpansionVisuals {
   /** Materiales que brillan (focos): se ajusta su intensidad según la hora. */
   glows: THREE.MeshStandardMaterial[];
   /** Campo de fuerza animado del hangar. */
-  /** `cam`: posición de la cámara (para elegir el nivel de detalle de los contenedores). */
-  update(time: number, cam?: THREE.Vector3): void;
+  /** `camera`: para dibujar solo lo que se ve y elegir el nivel de detalle de los contenedores. */
+  update(time: number, camera?: THREE.Camera): void;
 }
 
 export async function buildExpansion(e: Expansion, quality: Quality, opts: { indoor: boolean }): Promise<ExpansionVisuals> {
@@ -591,9 +676,16 @@ export async function buildExpansion(e: Expansion, quality: Quality, opts: { ind
     }
   }
 
-  inst.build(group);
+  const culler = new InstanceCuller(quality, shadows ? 15 : 0.5);
+  inst.build(group, culler);
   lod.build(tpl.get("container") ?? null, group, shadows, tinted);
-  return { group, glows, update: (t, cam) => { for (const u of updaters) u(t); if (cam) lod.update(cam); } };
+  return {
+    group, glows,
+    update: (t, camera) => {
+      for (const u of updaters) u(t);
+      if (camera) { culler.update(camera); lod.update(camera, culler); }
+    },
+  };
 }
 
 // ---------- Fachadas de ladrillo con el kit modular ----------

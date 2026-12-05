@@ -8,6 +8,7 @@ import {
 import { EYE_HEIGHT } from "../../shared/src/constants";
 import type { MapDef } from "../../shared/src/maps";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { fixLoader } from "./gltffix";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { Environment, MOON_DIR } from "./environment";
 import { buildMap, buildPickups, type MapVisuals } from "./mapbuilder";
@@ -18,6 +19,7 @@ import { weaponAnchors, weaponObject } from "./weaponmodels";
 import { ArmsViewModel } from "./fparms";
 import { photoTexturesReady, softSprite } from "./textures";
 import { Tracers } from "./tracers";
+import { GlowBatch } from "./billboards";
 import { weaponFx, type WeaponFx } from "./fx";
 import type { Look } from "../../shared/src/gear";
 import { WEAPON_MODELS, weaponModel } from "../../shared/src/weapons";
@@ -45,11 +47,34 @@ class WeaponPass extends Pass {
   }
 }
 
+/** El navegador dibuja con el procesador: aceleración por hardware apagada o tarjeta bloqueada. */
+export const SOFTWARE_GPU = /swiftshader|llvmpipe|softpipe|software|basic render/i;
+/** Gráficos integrados en el procesador (Intel UHD/Iris, «Radeon Graphics» de los Ryzen, móviles). */
+export const INTEGRATED_GPU = /intel(?!.*\barc\b)|radeon\(tm\) graphics|radeon graphics|vega \d+ graphics|mali|adreno|powervr/i;
+
+/** Nombre de la tarjeta gráfica que usa WebGL en este navegador ("" si no se puede saber). */
+export function gpuName(gl: WebGLRenderingContext | WebGL2RenderingContext): string {
+  const info = gl.getExtension("WEBGL_debug_renderer_info");
+  return String((info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || "");
+}
+
+/**
+ * Calidad guardada; la primera vez se elige según la tarjeta gráfica: con gráficos integrados o sin
+ * aceleración por hardware se empieza en baja (en media iba a ~18 FPS en PCs normales).
+ */
 export function loadQuality(): Quality {
   try {
     const q = localStorage.getItem("arena.quality");
     if (q === "low" || q === "medium" || q === "high") return q;
   } catch { /* sin storage */ }
+  try {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    if (gl) {
+      const name = gpuName(gl);
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+      if (SOFTWARE_GPU.test(name) || INTEGRATED_GPU.test(name)) return "low";
+    }
+  } catch { /* sin WebGL: el juego avisará al crear el mundo */ }
   return "medium";
 }
 
@@ -78,13 +103,27 @@ export class World {
   private weaponScene = new THREE.Scene();
   private weaponCamera = new THREE.PerspectiveCamera(60, 1, 0.01, 20);
 
+  /** Nombre de la tarjeta gráfica que usa el navegador. */
+  readonly gpuName: string;
+  /** El navegador dibuja con el procesador (sin aceleración por hardware). */
+  readonly softwareGpu: boolean;
+  /** Gráficos integrados (en un portátil con tarjeta NVIDIA/AMD, el navegador puede estar usando estos). */
+  readonly integratedGpu: boolean;
+  private baseRatio: number;
+
   constructor(canvas: HTMLCanvasElement, readonly quality: Quality, readonly mapDef: MapDef) {
     const usePost = quality !== "low";
     this.renderer = new THREE.WebGLRenderer({
       canvas, antialias: !usePost, powerPreference: "high-performance", stencil: false,
     });
     const dpr = window.devicePixelRatio || 1;
-    this.renderer.setPixelRatio(quality === "high" ? Math.min(dpr, 1.5) : 1);
+    this.baseRatio = quality === "high" ? Math.min(dpr, 1.5) : 1;
+    this.renderer.setPixelRatio(this.baseRatio);
+    // Qué tarjeta gráfica dibuja el juego. Si el navegador tiene la aceleración por hardware apagada,
+    // dibuja el procesador (SwiftShader, «Microsoft Basic Render Driver»…) y todo va muy lento.
+    this.gpuName = gpuName(this.renderer.getContext());
+    this.softwareGpu = SOFTWARE_GPU.test(this.gpuName);
+    this.integratedGpu = !this.softwareGpu && INTEGRATED_GPU.test(this.gpuName);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     initKTX2(this.renderer);
     this.renderer.toneMapping = usePost ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
@@ -148,7 +187,9 @@ export class World {
     this.scene.add(this.camera);
     this.setupWeaponScene();
     this.effects = new ShotEffects(this.scene, quality === "low" ? 24 : 64);
-    this.scene.add(this.remoteFlash, this.projLight, this.boomLight);
+    // Destellos de disparos ajenos, proyectiles y explosiones. Aunque estén apagadas (intensidad 0), cada
+    // luz suma un cálculo de iluminación a CADA píxel de la escena: en calidad baja no se ponen.
+    if (quality !== "low") this.scene.add(this.remoteFlash, this.projLight, this.boomLight);
 
     if (usePost) {
       this.composer = new EffectComposer(this.renderer, { frameBufferType: THREE.HalfFloatType });
@@ -316,7 +357,7 @@ export class World {
   /** Escenario modelado (Sketchfab): escalado a metros reales y con la calle en y = 0. */
   private async loadMapModel() {
     const m = this.mapDef.model!;
-    const loader = new GLTFLoader();
+    const loader = fixLoader(new GLTFLoader());
     loader.setMeshoptDecoder(MeshoptDecoder);
     loader.setKTX2Loader(ktx2Loader);
     const g = await loader.loadAsync(`${import.meta.env.BASE_URL}assets/maps/${m.file}`);
@@ -359,20 +400,21 @@ export class World {
     const taken: THREE.Vector3[] = [];
     const glowTex = softSprite(this.mapDef.indoor ? "rgba(190,215,255,0.5)" : "rgba(255,200,130,0.65)");
     const max = this.quality === "high" ? 10 : this.quality === "medium" ? 6 : 0;
+    // todos los brillos en una sola llamada de dibujo (antes, un Sprite por foco)
+    const glows = new GlowBatch(glowTex);
     for (const [x, y, z, lamp] of lights) {
       const p = new THREE.Vector3(x, y - (lamp ? 0.4 : 0.1), z);
       if (taken.some((q) => q.distanceTo(p) < 1.5)) continue;
       taken.push(p);
-      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-      glow.position.copy(p);
-      glow.scale.setScalar(lamp ? 2.6 : 1.6);
-      this.scene.add(glow);
+      glows.add(p, lamp ? 2.6 : 1.6);
       if (taken.length <= max) {
         const l = new THREE.PointLight(this.mapDef.indoor ? 0xcfe0ff : 0xffb870, lamp ? 60 : this.mapDef.indoor ? 45 : 25, lamp ? 24 : 16, 2);
         l.position.copy(p);
         this.scene.add(l);
       }
     }
+    const batch = glows.build();
+    if (batch) this.scene.add(batch);
   }
 
   /**
@@ -465,13 +507,11 @@ export class World {
     const max = this.quality === "high" ? 10 : this.quality === "medium" ? 6 : 0;
     const glowTex = softSprite(this.mapDef.indoor ? "rgba(200,225,255,0.45)" : "rgba(255,214,150,0.6)");
     let n = 0;
+    const glows = new GlowBatch(glowTex);
     for (const [x, y, z, kind] of e.lights) {
       if (kind !== 2) {
         // al atardecer los focos recién se encienden: brillo suave
-        const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.4 }));
-        glow.position.set(x, y - 0.3, z);
-        glow.scale.setScalar(kind === 1 ? 2.6 : 1.4);
-        this.scene.add(glow);
+        glows.add(new THREE.Vector3(x, y - 0.3, z), kind === 1 ? 2.6 : 1.4, 0.4);
         continue;
       }
       if (n++ >= max) continue;
@@ -479,6 +519,8 @@ export class World {
       l.position.set(x, y - 1.2, z);
       this.scene.add(l);
     }
+    const batch = glows.build();
+    if (batch) this.scene.add(batch);
   }
 
   /** Carga y coloca en primera persona el arma principal y la pistola elegidas. */
@@ -546,6 +588,12 @@ export class World {
     const rim = new THREE.DirectionalLight(0x9fc0ff, 1.4);
     rim.position.set(1, 1, -2);
     this.weaponScene.add(key, fill, rim, new THREE.AmbientLight(0x404a60, 0.6));
+  }
+
+  /** Resolución interna (1 = la de la ventana): baja sola si el PC no llega (ver autores.ts). */
+  setRenderScale(scale: number) {
+    this.renderer.setPixelRatio(this.baseRatio * scale);
+    this.resize();
   }
 
   private resize() {
@@ -678,17 +726,25 @@ export class World {
     this.spawnNumber(pos, damage, headshot, kill);
   }
 
+  /** Texturas de los números de daño ya dibujados (se repiten mucho: 24, 48, 100…). */
+  private numberTex = new Map<string, THREE.CanvasTexture>();
   private spawnNumber(pos: THREE.Vector3, damage: number, headshot: boolean, kill: boolean) {
-    const c = document.createElement("canvas");
-    c.width = 128; c.height = 64;
-    const g = c.getContext("2d")!;
-    g.font = "800 46px 'Saira Condensed', sans-serif";
-    g.textAlign = "center"; g.textBaseline = "middle";
-    g.lineWidth = 6; g.strokeStyle = "rgba(0,0,0,0.85)";
-    g.fillStyle = kill ? "#ff5a4a" : headshot ? "#ffd84a" : "#ffffff";
-    g.strokeText(String(damage), 64, 34); g.fillText(String(damage), 64, 34);
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
+    const fill = kill ? "#ff5a4a" : headshot ? "#ffd84a" : "#ffffff";
+    const key = `${damage}|${fill}`;
+    let tex = this.numberTex.get(key);
+    if (!tex) {
+      const c = document.createElement("canvas");
+      c.width = 128; c.height = 64;
+      const g = c.getContext("2d")!;
+      g.font = "800 46px 'Saira Condensed', sans-serif";
+      g.textAlign = "center"; g.textBaseline = "middle";
+      g.lineWidth = 6; g.strokeStyle = "rgba(0,0,0,0.85)";
+      g.fillStyle = fill;
+      g.strokeText(String(damage), 64, 34); g.fillText(String(damage), 64, 34);
+      tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      if (this.numberTex.size < 200) this.numberTex.set(key, tex);
+    }
     const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, sizeAttenuation: false, fog: false });
     const sp = new THREE.Sprite(mat);
     const size = 0.05 + Math.min(0.035, damage / 2500) + (headshot ? 0.012 : 0);
@@ -751,7 +807,7 @@ export class World {
   render(dt: number, view: { speed: number; onGround: boolean; lookDX: number; lookDY: number; reloading: boolean; alive: boolean; aiming: boolean; ads?: boolean; sprinting?: boolean; reloadSeconds?: number }) {
     this.time += dt;
     this.env.update(dt, this.time, this.camera.position);
-    this.expansion?.update(this.time, this.camera.position);
+    this.expansion?.update(this.time, this.camera);
     if (this.shadowHalf > 0) {
       // la caja de sombra sigue a la cámara, alineada a la grilla de píxeles de la sombra (sin parpadeo)
       const texel = (this.shadowHalf * 2) / this.sun.shadow.mapSize.x;
@@ -778,7 +834,7 @@ export class World {
       n.sp.position.y += dt * 1.1;
       n.sp.position.x += n.vx * dt;
       n.mat.opacity = Math.min(1, n.life / 0.3);
-      if (n.life <= 0) { this.scene.remove(n.sp); n.mat.dispose(); n.tex.dispose(); this.numbers.splice(i, 1); }
+      if (n.life <= 0) { this.scene.remove(n.sp); n.mat.dispose(); if (![...this.numberTex.values()].some((t) => t === n.tex)) n.tex.dispose(); this.numbers.splice(i, 1); }
     }
     this.effects.update(dt);
     this.weapon.update(dt, { ...view, visible: view.alive });

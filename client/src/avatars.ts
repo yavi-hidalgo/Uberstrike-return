@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { ktx2Loader } from "./ktx";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
+import { fixLoader } from "./gltffix";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import { MAX_HP, PLAYER_HEIGHT } from "../../shared/src/constants";
 import { softSprite } from "./textures";
@@ -16,7 +17,7 @@ let template: GLTF | null = null;
 let templateScale = 1;
 
 export async function loadAvatarModel(url: string): Promise<void> {
-  template = await new GLTFLoader().loadAsync(url);
+  template = await fixLoader(new GLTFLoader()).loadAsync(url);
   const box = new THREE.Box3().setFromObject(template.scene);
   const h = box.max.y - box.min.y;
   templateScale = h > 0 ? (PLAYER_HEIGHT * 0.98) / h : 1;
@@ -29,7 +30,7 @@ const soldiers: (SoldierTemplate | undefined)[] = [];
 /** Carga los soldados. `hasGun`: el modelo ya trae su rifle en las manos. */
 export async function loadSoldierModels(list: { url: string; hasGun: boolean }[]): Promise<void> {
   const { MeshoptDecoder } = await import("three/addons/libs/meshopt_decoder.module.js");
-  const loader = new GLTFLoader();
+  const loader = fixLoader(new GLTFLoader());
   loader.setMeshoptDecoder(MeshoptDecoder);
   loader.setKTX2Loader(ktx2Loader);
   await Promise.all(list.map(async ({ url, hasGun }, index) => {

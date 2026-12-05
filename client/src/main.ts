@@ -14,6 +14,7 @@ import type {
   ShotMsg, SnapshotMsg, SwingMsg, WelcomeMsg,
 } from "../../shared/src/protocol";
 import { World, loadQuality, type Quality } from "./world";
+import { AutoResolution } from "./autores";
 import { DEFAULT_MAP, MAPS, PLAYABLE_MAPS, mapById } from "../../shared/src/maps";
 import { sfx } from "./audio";
 import { weaponFx } from "./fx";
@@ -43,6 +44,7 @@ try { savedMap = localStorage.getItem("arena.map"); } catch { /* sin storage */ 
 const mapDef = mapById(new URLSearchParams(location.search).get("map") ?? savedMap ?? DEFAULT_MAP);
 const boxes = mapDef.boxes;
 const world = new World(canvas, quality, mapDef);
+const autoRes = new AutoResolution((s) => world.setRenderScale(s));
 const worldReady = world.load();
 // Grabaciones de los disparos y eco del mapa (el audio en sí arranca con el primer clic)
 void sfx.preload(import.meta.env.BASE_URL);
@@ -130,6 +132,7 @@ let leaving = false;
 const menu = createMenu($("menu"), {
   mapId: mapDef.id,
   quality,
+  gpu: { name: world.gpuName, software: world.softwareGpu, integrated: world.integratedGpu },
   state: menuState,
   onMap(id) {
     try { localStorage.setItem("arena.map", id); } catch { /* sin storage */ }
@@ -769,9 +772,12 @@ function updateHud() {
   ping.classList.toggle("bad", fpsAvg < 30 || me.ping > 150);
   // un PC que no llega a 30 FPS durante un rato: se sugiere (una vez) bajar la calidad
   lowFpsFor = fpsAvg < 30 ? lowFpsFor + frameDt : 0;
-  if (lowFpsFor > 8 && !lowFpsHinted && quality !== "low") {
+  if (me.alive) autoRes.update(frameDt, fpsAvg, performance.now());
+  if (lowFpsFor > 8 && !lowFpsHinted && (quality !== "low" || world.softwareGpu || world.integratedGpu)) {
     lowFpsHinted = true;
-    toast("Va lento en este PC: baja la calidad gráfica en Ajustes (Esc)");
+    toast(world.softwareGpu ? "Tu navegador no usa la tarjeta gráfica: activa la aceleración por hardware (Esc → Ajustes)"
+      : quality !== "low" ? "Va lento en este PC: baja la calidad gráfica en Ajustes (Esc)"
+      : "Va lento: el navegador usa los gráficos integrados (Esc → Ajustes)");
   }
 
   const mine = roster.get(myId);
@@ -905,6 +911,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === "1") {
       fire(on: boolean) { mouseDown = on; },
       get corr() { return corrStats; },
       get renderer() { return world.renderer; },
+      get world() { return world; },
       music,
       get vis() { return vis; },
       key(code: string, on: boolean) { if (on) keysDown.add(code); else keysDown.delete(code); },

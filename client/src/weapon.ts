@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { bulletHoleSprite, flashSprite, softSprite } from "./textures";
+import { ParticlePool } from "./billboards";
 import type { ArmsViewModel } from "./fparms";
 import { meleeGeometry } from "./skins";
 
@@ -109,58 +110,46 @@ export function buildKestrel(): { group: THREE.Group; muzzle: THREE.Object3D; ej
   return { group: g, muzzle, ejector, reticle };
 }
 
-interface Shell { mesh: THREE.Mesh; vel: THREE.Vector3; spin: THREE.Vector3; life: number; floor: number }
-interface Particle { sprite: THREE.Sprite; vel: THREE.Vector3; life: number; max: number; grow: number; gravity: number; opacity: number }
-
 /** Efectos de disparo en el mundo: casquillos, agujeros de bala, chispas y polvo. */
+// Todo se dibuja en pocas llamadas: los agujeros y los casquillos son un InstancedMesh cada uno, y las
+// partículas, dos grupos (brillo aditivo y polvo/humo/sangre) en vez de un Sprite por chispa.
 export class ShotEffects {
-  private shells: Shell[] = [];
-  private decals: THREE.Mesh[] = [];
+  private shells: { pos: THREE.Vector3; rot: THREE.Euler; vel: THREE.Vector3; spin: THREE.Vector3; life: number; floor: number }[] = [];
+  private shellMesh: THREE.InstancedMesh;
+  private decalMesh: THREE.InstancedMesh;
   private decalIdx = 0;
-  private particles: Particle[] = [];
-  private shellGeo = new THREE.CylinderGeometry(0.0055, 0.0055, 0.025, 8);
-  private shellMat = brass();
-  private holeMat: THREE.MeshBasicMaterial;
-  private sparkMat: THREE.SpriteMaterial;
-  private dustTex = softSprite("rgba(255,255,255,0.8)");
-  private colorSparks = new Map<number, THREE.SpriteMaterial>();
-  /** Materiales compartidos entre partículas: no se desvanecen ni se liberan una a una. */
-  private shared = new Set<THREE.Material>();
+  private decalCount = 0;
+  private glow: ParticlePool;
+  private dust: ParticlePool;
+  private tmp = new THREE.Object3D();
+  private v = new THREE.Vector3();
 
-  constructor(private scene: THREE.Scene, private maxDecals = 60) {
-    this.holeMat = new THREE.MeshBasicMaterial({
+  constructor(scene: THREE.Scene, private maxDecals = 60) {
+    const holeMat = new THREE.MeshBasicMaterial({
       map: bulletHoleSprite(), transparent: true, depthWrite: false,
       polygonOffset: true, polygonOffsetFactor: -4,
     });
-    this.sparkMat = new THREE.SpriteMaterial({ map: softSprite("rgba(255,220,150,1)"), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
-    this.shared.add(this.sparkMat);
+    this.decalMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.09, 0.09), holeMat, maxDecals);
+    this.decalMesh.count = 0;
+    this.decalMesh.frustumCulled = false;
+    this.decalMesh.name = "agujeros";
+    scene.add(this.decalMesh);
+    this.shellMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.025, 8), brass(), 30);
+    this.shellMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.shellMesh.count = 0;
+    this.shellMesh.frustumCulled = false;
+    this.shellMesh.name = "casquillos";
+    scene.add(this.shellMesh);
+    const tex = softSprite("rgba(255,255,255,1)");
+    this.glow = new ParticlePool(tex, true, 320);
+    this.dust = new ParticlePool(tex, false, 240);
+    scene.add(this.glow.mesh, this.dust.mesh);
   }
 
   ejectShell(pos: THREE.Vector3, right: THREE.Vector3, up: THREE.Vector3, floor: number) {
-    const mesh = new THREE.Mesh(this.shellGeo, this.shellMat);
-    mesh.position.copy(pos);
-    mesh.castShadow = false;
-    this.scene.add(mesh);
+    if (this.shells.length >= 30) this.shells.shift();
     const vel = right.clone().multiplyScalar(1.6 + Math.random() * 0.8).add(up.clone().multiplyScalar(1.4 + Math.random() * 0.6));
-    this.shells.push({ mesh, vel, spin: new THREE.Vector3(Math.random() * 20, Math.random() * 20, Math.random() * 20), life: 2.5, floor });
-    if (this.shells.length > 30) this.removeShell(0);
-  }
-
-  private removeShell(i: number) {
-    this.scene.remove(this.shells[i].mesh);
-    this.shells.splice(i, 1);
-  }
-
-  /** Chispas de un color dado (material compartido por color). */
-  private sparksOf(color: number): THREE.SpriteMaterial {
-    let m = this.colorSparks.get(color);
-    if (!m) {
-      const c = new THREE.Color(color);
-      m = new THREE.SpriteMaterial({ map: softSprite(`rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},1)`), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
-      this.colorSparks.set(color, m);
-      this.shared.add(m);
-    }
-    return m;
+    this.shells.push({ pos: pos.clone(), rot: new THREE.Euler(), vel, spin: new THREE.Vector3(Math.random() * 20, Math.random() * 20, Math.random() * 20), life: 2.5, floor });
   }
 
   /**
@@ -172,27 +161,26 @@ export class ShotEffects {
     const energy = !!fx?.energy;
     // Marca en la superficie (no en el suelo abierto ni en personajes)
     if (kind && kind !== "ground" && kind !== "player") {
-      let d = this.decals[this.decalIdx];
-      if (!d) {
-        d = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 0.09), this.holeMat);
-        this.decals[this.decalIdx] = d;
-        this.scene.add(d);
-      }
+      const d = this.tmp;
       d.position.copy(point).addScaledVector(normal, 0.004);
-      d.lookAt(point.clone().add(normal));
+      d.rotation.set(0, 0, 0);
+      d.lookAt(this.v.copy(point).add(normal));
       d.rotateZ(Math.random() * Math.PI * 2);
       d.scale.setScalar((energy ? 1.8 : 1) * (0.7 + 0.5 * k));
+      d.updateMatrix();
+      this.decalMesh.setMatrixAt(this.decalIdx, d.matrix);
       this.decalIdx = (this.decalIdx + 1) % this.maxDecals;
+      this.decalCount = Math.min(this.maxDecals, this.decalCount + 1);
+      this.decalMesh.count = this.decalCount;
+      this.decalMesh.instanceMatrix.needsUpdate = true;
     }
+    const v = this.v;
     if (energy) {
       // Resplandor que se apaga y chispas del color del arma
-      const glow = new THREE.SpriteMaterial({ map: this.dustTex, color: fx!.color, transparent: true, depthWrite: false, opacity: 0.9, blending: THREE.AdditiveBlending });
-      this.spawn(glow, point.clone().addScaledVector(normal, 0.03), new THREE.Vector3(), 0.35 + 0.15 * k, 0.5 * k, -1.5, 0, 0.9);
-      const mat = this.sparksOf(fx!.color);
+      this.glow.spawn(v.copy(point).addScaledVector(normal, 0.03), ZERO, 0.35 + 0.15 * k, 0.5 * k, -1.5, 0, 0.9 * DUST_A, fx!.color);
       for (let i = 0; i < Math.round(7 * k); i++) {
-        const v = normal.clone().multiplyScalar(1.5 + Math.random() * 3)
-          .add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.3, Math.random() - 0.5).multiplyScalar(5));
-        this.spawn(mat, point, v, 0.18 + Math.random() * 0.2, 0.07, 0, 5);
+        v.copy(normal).multiplyScalar(1.5 + Math.random() * 3).add(rnd(-0.5, 0.5, -0.3, 0.7, -0.5, 0.5).multiplyScalar(5));
+        this.glow.spawn(point, v, 0.18 + Math.random() * 0.2, 0.07, 0, 5, 1, fx!.color, false);
       }
       return;
     }
@@ -200,107 +188,92 @@ export class ShotEffects {
     const isMetal = kind === "metal";
     const sparks = Math.round((isMetal ? 10 : 4) * Math.min(2, k));
     for (let i = 0; i < sparks; i++) {
-      const v = normal.clone().multiplyScalar(2 + Math.random() * 3)
-        .add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.2, Math.random() - 0.5).multiplyScalar(4));
-      this.spawn(this.sparkMat, point, v, 0.12 + Math.random() * 0.15, 0.06, 0, 9);
+      v.copy(normal).multiplyScalar(2 + Math.random() * 3).add(rnd(-0.5, 0.5, -0.2, 0.8, -0.5, 0.5).multiplyScalar(4));
+      this.glow.spawn(point, v, 0.12 + Math.random() * 0.15, 0.06, 0, 9, 1, SPARK, false);
     }
     const dustColor = kind === "ground" ? 0xb9b2a6 : kind === "wood" || kind === "crate" ? 0x8a6a48 : 0xb8b4ac;
-    const dust = new THREE.SpriteMaterial({ map: this.dustTex, color: dustColor, transparent: true, depthWrite: false, opacity: 0.55 });
     for (let i = 0; i < Math.round(3 * k); i++) {
-      const v = normal.clone().multiplyScalar((0.6 + Math.random()) * Math.sqrt(k)).add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.3, (Math.random() - 0.5) * 0.6));
-      this.spawn(dust, point, v, 0.5 + Math.random() * 0.4 * k, 0.18 * Math.sqrt(k), 0.9, 0.6);
+      v.copy(normal).multiplyScalar((0.6 + Math.random()) * Math.sqrt(k)).add(this.tmp.position.set((Math.random() - 0.5) * 0.6, 0.3, (Math.random() - 0.5) * 0.6));
+      this.dust.spawn(point, v, 0.5 + Math.random() * 0.4 * k, 0.18 * Math.sqrt(k), 0.9, 0.6, 0.6 * DUST_A, dustColor);
     }
   }
 
   /** Humo que sale del cañón después de un disparo potente. */
   muzzleSmoke(pos: THREE.Vector3, dir: THREE.Vector3, count: number) {
     for (let i = 0; i < count; i++) {
-      const smoke = new THREE.SpriteMaterial({ map: this.dustTex, color: 0xcfd2d6, transparent: true, depthWrite: false, opacity: 0.4 });
-      const v = dir.clone().multiplyScalar(1.5 + Math.random() * 2.5).add(new THREE.Vector3((Math.random() - 0.5) * 0.5, 0.25 + Math.random() * 0.3, (Math.random() - 0.5) * 0.5));
-      this.spawn(smoke, pos, v, 0.7 + Math.random() * 0.5, 0.12, 1.8, -0.2, 0.4);
+      const v = this.v.copy(dir).multiplyScalar(1.5 + Math.random() * 2.5).add(rnd(-0.25, 0.25, 0.25, 0.55, -0.25, 0.25));
+      this.dust.spawn(pos, v, 0.7 + Math.random() * 0.5, 0.12, 1.8, -0.2, 0.4 * DUST_A, 0xcfd2d6);
     }
   }
 
   /** Explosión de un proyectil: destello, bola de fuego o de plasma, chispas y humo. */
   explosion(point: THREE.Vector3, radius: number, fx: { energy: boolean; color: number }) {
     const hot = fx.energy ? fx.color : 0xffb060;
-    const flash = new THREE.SpriteMaterial({ map: this.dustTex, color: 0xffffff, transparent: true, depthWrite: false, opacity: 1, blending: THREE.AdditiveBlending });
-    this.spawn(flash, point, new THREE.Vector3(), 0.12, radius * 0.9, 6, 0, 1);
+    this.glow.spawn(point, ZERO, 0.12, radius * 0.9, 6, 0, DUST_A, 0xffffff);
     for (let i = 0; i < 7; i++) {
-      const fire = new THREE.SpriteMaterial({ map: this.dustTex, color: hot, transparent: true, depthWrite: false, opacity: 0.95, blending: THREE.AdditiveBlending });
-      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.8, Math.random() - 0.5).multiplyScalar(radius * 1.4);
-      this.spawn(fire, point, v, 0.3 + Math.random() * 0.25, radius * 0.45, 2.2, -1, 0.95);
+      const v = rnd(-0.5, 0.5, 0, 0.8, -0.5, 0.5).multiplyScalar(radius * 1.4);
+      this.glow.spawn(point, v, 0.3 + Math.random() * 0.25, radius * 0.45, 2.2, -1, 0.95 * DUST_A, hot);
     }
-    const mat = this.sparksOf(hot);
     for (let i = 0; i < 26; i++) {
-      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9, Math.random() - 0.5).normalize().multiplyScalar(radius * (2 + Math.random() * 4));
-      this.spawn(mat, point, v, 0.35 + Math.random() * 0.5, 0.09, 0, 9);
+      const v = rnd(-0.5, 0.5, 0, 0.9, -0.5, 0.5).normalize().multiplyScalar(radius * (2 + Math.random() * 4));
+      this.glow.spawn(point, v, 0.35 + Math.random() * 0.5, 0.09, 0, 9, 1, hot, false);
     }
     if (!fx.energy) for (let i = 0; i < 8; i++) {
-      const smoke = new THREE.SpriteMaterial({ map: this.dustTex, color: 0x3a3836, transparent: true, depthWrite: false, opacity: 0.6 });
-      const v = new THREE.Vector3(Math.random() - 0.5, 0.5 + Math.random(), Math.random() - 0.5).multiplyScalar(radius * 0.5);
-      this.spawn(smoke, point, v, 1.4 + Math.random() * 1.2, radius * 0.35, 0.9, -0.3, 0.6);
+      const v = rnd(-0.5, 0.5, 0.5, 1.5, -0.5, 0.5).multiplyScalar(radius * 0.5);
+      this.dust.spawn(point, v, 1.4 + Math.random() * 1.2, radius * 0.35, 0.9, -0.3, 0.6 * DUST_A, 0x3a3836);
     }
   }
 
   /** Estela de un proyectil en vuelo (humo del cohete o brillo del plasma). */
   trail(point: THREE.Vector3, fx: { energy: boolean; color: number }) {
-    const m = fx.energy
-      ? new THREE.SpriteMaterial({ map: this.dustTex, color: fx.color, transparent: true, depthWrite: false, opacity: 0.6, blending: THREE.AdditiveBlending })
-      : new THREE.SpriteMaterial({ map: this.dustTex, color: 0xb8b4ae, transparent: true, depthWrite: false, opacity: 0.45 });
-    this.spawn(m, point, new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.2, (Math.random() - 0.5) * 0.3), fx.energy ? 0.25 : 0.9, fx.energy ? 0.22 : 0.18, fx.energy ? -1 : 1.6, 0, fx.energy ? 0.6 : 0.45);
+    const v = rnd(-0.15, 0.15, 0.2, 0.2, -0.15, 0.15);
+    if (fx.energy) this.glow.spawn(point, v, 0.25, 0.22, -1, 0, 0.6 * DUST_A, fx.color);
+    else this.dust.spawn(point, v, 0.9, 0.18, 1.6, 0, 0.45 * DUST_A, 0xb8b4ae);
   }
 
   /** Salpicadura al acertarle a un jugador. */
   bodyHit(point: THREE.Vector3, headshot: boolean) {
-    const mat = new THREE.SpriteMaterial({ map: this.dustTex, color: headshot ? 0xff5a4a : 0xb02a22, transparent: true, depthWrite: false, opacity: 0.8 });
     for (let i = 0; i < (headshot ? 7 : 4); i++) {
-      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.8, Math.random() - 0.5).multiplyScalar(2.2);
-      this.spawn(mat.clone(), point, v, 0.3 + Math.random() * 0.2, 0.1, 1.2, 5, 0.8);
+      const v = rnd(-0.5, 0.5, 0, 0.8, -0.5, 0.5).multiplyScalar(2.2);
+      this.dust.spawn(point, v, 0.3 + Math.random() * 0.2, 0.1, 1.2, 5, 0.8 * DUST_A, headshot ? 0xff5a4a : 0xb02a22);
     }
-    mat.dispose();
-  }
-
-  private spawn(mat: THREE.SpriteMaterial, pos: THREE.Vector3, vel: THREE.Vector3, life: number, size: number, grow: number, gravity: number, opacity = 0.55) {
-    const s = new THREE.Sprite(mat);
-    s.position.copy(pos);
-    s.scale.setScalar(size);
-    this.scene.add(s);
-    this.particles.push({ sprite: s, vel, life, max: life, grow, gravity, opacity });
-    if (this.particles.length > 260) this.kill(0);
-  }
-
-  private kill(i: number) {
-    const p = this.particles[i];
-    this.scene.remove(p.sprite);
-    if (!this.shared.has(p.sprite.material)) p.sprite.material.dispose();
-    this.particles.splice(i, 1);
   }
 
   update(dt: number) {
+    const t = this.tmp;
     for (let i = this.shells.length - 1; i >= 0; i--) {
       const s = this.shells[i];
       s.life -= dt;
+      if (s.life <= 0) { this.shells.splice(i, 1); continue; }
       s.vel.y -= 9.8 * dt;
-      s.mesh.position.addScaledVector(s.vel, dt);
-      s.mesh.rotation.x += s.spin.x * dt; s.mesh.rotation.y += s.spin.y * dt; s.mesh.rotation.z += s.spin.z * dt;
-      if (s.mesh.position.y < s.floor + 0.006) {
-        s.mesh.position.y = s.floor + 0.006;
+      s.pos.addScaledVector(s.vel, dt);
+      s.rot.x += s.spin.x * dt; s.rot.y += s.spin.y * dt; s.rot.z += s.spin.z * dt;
+      if (s.pos.y < s.floor + 0.006) {
+        s.pos.y = s.floor + 0.006;
         s.vel.multiplyScalar(0.35); s.vel.y = Math.abs(s.vel.y) * 0.3; s.spin.multiplyScalar(0.5);
       }
-      if (s.life <= 0) this.removeShell(i);
     }
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i];
-      p.life -= dt;
-      p.vel.y -= p.gravity * dt;
-      p.sprite.position.addScaledVector(p.vel, dt);
-      p.sprite.scale.multiplyScalar(1 + p.grow * dt);
-      const mat = p.sprite.material;
-      if (!this.shared.has(mat)) mat.opacity = p.opacity * Math.max(0, p.life / p.max);
-      if (p.life <= 0) this.kill(i);
-    }
+    this.shells.forEach((s, i) => {
+      t.position.copy(s.pos); t.rotation.copy(s.rot); t.scale.setScalar(1); t.updateMatrix();
+      this.shellMesh.setMatrixAt(i, t.matrix);
+    });
+    this.shellMesh.count = this.shells.length;
+    this.shellMesh.visible = this.shells.length > 0;
+    if (this.shells.length) this.shellMesh.instanceMatrix.needsUpdate = true;
+    this.glow.update(dt);
+    this.dust.update(dt);
   }
+}
+
+const ZERO = new THREE.Vector3();
+/** Color de las chispas de las balas. */
+const SPARK = 0xffdc96;
+/** La textura de polvo de antes era blanca al 80 %: se mantiene el mismo aspecto. */
+const DUST_A = 0.8;
+const rndV = new THREE.Vector3();
+/** Vector al azar dentro de una caja (reutilizado: usarlo enseguida). */
+function rnd(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): THREE.Vector3 {
+  return rndV.set(x0 + Math.random() * (x1 - x0), y0 + Math.random() * (y1 - y0), z0 + Math.random() * (z1 - z0));
 }
 
 /**

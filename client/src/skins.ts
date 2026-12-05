@@ -7,12 +7,13 @@
 import * as THREE from "three";
 import { ktx2Loader } from "./ktx";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
+import { fixLoader } from "./gltffix";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import { PLAYER_HEIGHT } from "../../shared/src/constants";
 import { gearItem, type Look } from "../../shared/src/gear";
 
-const loader = new GLTFLoader();
+const loader = fixLoader(new GLTFLoader());
 loader.setMeshoptDecoder(MeshoptDecoder);
 loader.setKTX2Loader(ktx2Loader);
 

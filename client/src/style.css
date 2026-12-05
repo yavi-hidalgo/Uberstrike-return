@@ -42,6 +42,15 @@ canvas#game { display: block; width: 100vw; height: 100vh; }
 .m-logo { margin: 0; font-size: calc(30 * var(--u)); font-weight: 800; letter-spacing: calc(3 * var(--u)); line-height: 1; }
 .m-logo span { color: var(--accent); }
 .m-top-right { display: flex; align-items: center; gap: calc(10 * var(--u)); }
+/* aviso: el navegador dibuja sin tarjeta gráfica */
+.m-gpu-banner { position: absolute; left: 50%; transform: translateX(-50%); top: calc(84 * var(--u)); z-index: 3; width: min(92%, calc(760 * var(--u)));
+  padding: calc(10 * var(--u)) calc(14 * var(--u)); border: 1px solid var(--danger); border-radius: calc(8 * var(--u));
+  background: rgba(40, 6, 12, 0.92); color: #ffd6dc; font-size: calc(15 * var(--u)); line-height: 1.35; }
+.m-gpu { font-size: calc(13 * var(--u)); color: var(--muted); overflow-wrap: anywhere; }
+.m-gpu b { color: var(--text, #e6eefb); font-weight: 600; }
+.m-gpu.bad b { color: var(--danger); }
+.m-gpu p { margin: calc(6 * var(--u)) 0 0; color: #ffd6dc; line-height: 1.35; }
+.m-gpu p.m-gpu-tip { color: var(--muted); }
 .m-chipbtn, .m-iconbtn {
   font: 500 calc(15 * var(--u)) var(--font); color: var(--muted); background: var(--panel); border: 1px solid var(--line);
   border-radius: calc(6 * var(--u)); padding: calc(8 * var(--u)) calc(12 * var(--u)); cursor: pointer; display: inline-flex; align-items: center; gap: calc(6 * var(--u));

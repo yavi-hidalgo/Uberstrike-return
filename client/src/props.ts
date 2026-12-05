@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { ktx2Loader } from "./ktx";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { fixLoader } from "./gltffix";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { MAP_BOXES, MAP_FEATURES, PROPS, SCENERY, type Prop } from "../../shared/src/map";
 import { softSprite } from "./textures";
@@ -15,7 +16,7 @@ const MODEL_FILES = [
 const models = new Map<string, THREE.Object3D>();
 
 export async function loadPropModels(): Promise<void> {
-  const loader = new GLTFLoader();
+  const loader = fixLoader(new GLTFLoader());
   loader.setMeshoptDecoder(MeshoptDecoder);
   loader.setKTX2Loader(ktx2Loader);
   await Promise.all(MODEL_FILES.map(async (name) => {

@@ -8,10 +8,9 @@ import * as THREE from "three";
 import type { WeaponFx } from "./fx";
 
 interface Tracer {
-  mesh: THREE.Mesh;
-  mat: THREE.MeshBasicMaterial;
   from: THREE.Vector3;
   dir: THREE.Vector3;
+  quat: THREE.Quaternion;
   dist: number;
   /** Largo del destello; 0 = rayo completo fijo. */
   streak: number;
@@ -21,20 +20,39 @@ interface Tracer {
   max: number;
   width: number;
   opacity: number;
+  color: THREE.Color;
   onArrive?: () => void;
 }
 
 const UP = new THREE.Vector3(0, 0, 1);
+const MAX = 96;
 
+/**
+ * Todas las trazadoras se dibujan en una sola llamada (un InstancedMesh). Son aditivas: la opacidad se
+ * aplica multiplicando el color de cada copia, que da exactamente el mismo resultado.
+ */
 export class Tracers {
   private list: Tracer[] = [];
-  private geo: THREE.CylinderGeometry;
+  private mesh: THREE.InstancedMesh;
+  private m = new THREE.Matrix4();
+  private s = new THREE.Vector3();
+  private p = new THREE.Vector3();
+  private c = new THREE.Color();
 
-  constructor(private scene: THREE.Scene) {
+  constructor(scene: THREE.Scene) {
     // cilindro unitario a lo largo de +Z, con la base en el origen
-    this.geo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);
-    this.geo.rotateX(Math.PI / 2);
-    this.geo.translate(0, 0, 0.5);
+    const geo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);
+    geo.rotateX(Math.PI / 2);
+    geo.translate(0, 0, 0.5);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    this.mesh = new THREE.InstancedMesh(geo, mat, MAX);
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.setColorAt(0, this.c.setRGB(0, 0, 0)); // crea el búfer de colores por copia
+    this.mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.count = 0;
+    this.mesh.frustumCulled = false;
+    this.mesh.name = "trazadoras";
+    scene.add(this.mesh);
   }
 
   /** `onArrive` se llama cuando el proyectil llega al impacto (enseguida si el rayo es instantáneo). */
@@ -72,36 +90,16 @@ export class Tracers {
   }
 
   private push(o: { from: THREE.Vector3; dir: THREE.Vector3; dist: number; streak: number; speed: number; width: number; opacity: number; color: number; life: number; onArrive?: () => void }) {
-    const mat = new THREE.MeshBasicMaterial({ color: o.color, transparent: true, opacity: o.opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
-    const mesh = new THREE.Mesh(this.geo, mat);
-    mesh.quaternion.setFromUnitVectors(UP, o.dir);
-    mesh.frustumCulled = false;
-    this.scene.add(mesh);
-    const t: Tracer = { mesh, mat, from: o.from.clone(), dir: o.dir, dist: o.dist, streak: o.streak, speed: o.speed, travelled: 0, life: o.life, max: o.life, width: o.width, opacity: o.opacity, onArrive: o.onArrive };
-    this.place(t);
-    this.list.push(t);
-    if (this.list.length > 90) this.remove(0);
-  }
-
-  private place(t: Tracer) {
-    if (t.streak > 0) {
-      const head = Math.min(t.dist, t.travelled + t.streak);
-      const tail = Math.max(0, head - t.streak);
-      t.mesh.position.copy(t.from).addScaledVector(t.dir, tail);
-      t.mesh.scale.set(t.width, t.width, Math.max(0.01, head - tail));
-    } else {
-      const k = t.life / t.max;
-      t.mesh.position.copy(t.from);
-      t.mesh.scale.set(t.width * (0.35 + 0.65 * k), t.width * (0.35 + 0.65 * k), t.dist);
-      t.mat.opacity = t.opacity * k;
-    }
+    if (this.list.length >= MAX) this.remove(0);
+    this.list.push({
+      from: o.from.clone(), dir: o.dir.clone(), quat: new THREE.Quaternion().setFromUnitVectors(UP, o.dir), dist: o.dist,
+      streak: o.streak, speed: o.speed, travelled: 0, life: o.life, max: o.life, width: o.width, opacity: o.opacity,
+      color: new THREE.Color(o.color), onArrive: o.onArrive,
+    });
   }
 
   private remove(i: number) {
-    const t = this.list[i];
-    t.onArrive?.();
-    this.scene.remove(t.mesh);
-    t.mat.dispose();
+    this.list[i].onArrive?.();
     this.list.splice(i, 1);
   }
 
@@ -114,7 +112,28 @@ export class Tracers {
         if (t.travelled + t.streak >= t.dist && t.onArrive) { const f = t.onArrive; t.onArrive = undefined; f(); }
         if (t.travelled >= t.dist) { this.remove(i); continue; }
       } else if (t.life <= 0) { this.remove(i); continue; }
-      this.place(t);
+    }
+    this.list.forEach((t, i) => {
+      let opacity = t.opacity;
+      if (t.streak > 0) {
+        const head = Math.min(t.dist, t.travelled + t.streak);
+        const tail = Math.max(0, head - t.streak);
+        this.p.copy(t.from).addScaledVector(t.dir, tail);
+        this.s.set(t.width, t.width, Math.max(0.01, head - tail));
+      } else {
+        const k = t.life / t.max;
+        this.p.copy(t.from);
+        this.s.set(t.width * (0.35 + 0.65 * k), t.width * (0.35 + 0.65 * k), t.dist);
+        opacity *= k;
+      }
+      this.mesh.setMatrixAt(i, this.m.compose(this.p, t.quat, this.s));
+      this.mesh.setColorAt(i, this.c.copy(t.color).multiplyScalar(opacity));
+    });
+    this.mesh.count = this.list.length;
+    this.mesh.visible = this.list.length > 0;
+    if (this.list.length) {
+      this.mesh.instanceMatrix.needsUpdate = true;
+      this.mesh.instanceColor!.needsUpdate = true;
     }
   }
 }
