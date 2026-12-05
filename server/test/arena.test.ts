@@ -510,3 +510,27 @@ test("fin de partida: estadísticas en la lista y «Jugar otra vez» empieza la 
   await a.room.leave();
   await b.room.leave();
 });
+
+test("deslizarse: el servidor lo acepta y los demás lo ven", async () => {
+  const a = await join("Corre");
+  const b = await join("Mira", a.room.roomId);
+  const pa = serverPlayer(a), pb = serverPlayer(b);
+  Object.assign(pa.move, { x: -27, y: 0, z: -12, vy: 0, vx: 0, vz: 0, onGround: true });
+  Object.assign(pb.move, { x: -24, y: 0, z: -6, vy: 0, vx: 0, vz: 0, onGround: true });
+  let seq = 0;
+  const send = (keys: number) => a.room.send("input", { seq: ++seq, keys, yaw: Math.PI, pitch: 0 });
+  for (let i = 0; i < 15; i++) { send(KEY.FORWARD | KEY.SPRINT); await sleep(DT * 1000); }
+  let sawSelf = false, sawOther = false, maxSlide = 0;
+  for (let i = 0; i < 12; i++) {
+    send(KEY.FORWARD | KEY.SPRINT | KEY.SLIDE);
+    await sleep(DT * 1000);
+    maxSlide = Math.max(maxSlide, pa.move.slide ?? 0);
+    if ((a.last?.you.sl ?? 0) > 0) sawSelf = true;
+    if (b.last?.others.some((o) => o[0] === a.id && o[9] === 1)) sawOther = true;
+  }
+  assert.ok(maxSlide > 0, "el servidor desliza al jugador");
+  assert.ok(sawSelf, "el propio jugador recibe su estado de deslizamiento");
+  assert.ok(sawOther, "los demás ven que se desliza");
+  await a.room.leave();
+  await b.room.leave();
+});
