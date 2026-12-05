@@ -45,6 +45,9 @@ const MODEL_FIX: Record<string, { flip?: boolean; roll?: boolean; upright?: bool
   "eb154eac33": { roll: true }, // Cañón de riel: la culata de armazón iba arriba
   "9b3ee25dad": { roll: true }, // Cañón de riel 02: el hueco de la culata y las luces iban al revés
   "77918335d5": { roll: true }, // Lanzacohetes: gatillo y mira arriba (el rótulo se leía de cabeza)
+  "76590a6aab": { roll: true }, // Mk-1: empuñadura, gatillo y cargador arriba y la mira debajo
+  "3cc4cac6aa": { roll: true }, // Minigun futurista: empuñadura trasera y gatillo por encima del cañón
+  "6db0ad4764": { roll: true }, // Remington 870: guardamonte arriba y corredera en el tubo de arriba
   // Honey Badger: boca abajo, a escala de juguete y con un rayo láser de medio metro pegado al cañón
   "0328770df6": { roll: true, hide: ["laser_light"], length: 0.78 },
 };
