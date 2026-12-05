@@ -240,6 +240,8 @@ async function connect(name: string) {
     for (const id of world.avatarIds()) world.removeAvatar(id);
     document.exitPointerLock?.();
     showPause(false);
+    hideMatchEnd();
+    $("click-to-play").classList.add("hidden");
     $("hud").classList.add("hidden");
     menu.show();
     music.setMode("menu");
@@ -309,6 +311,8 @@ function onRoster(r: RosterMsg) {
   for (const p of r.players) roster.set(p.id, p);
   for (const id of world.avatarIds()) if (!roster.has(id)) world.removeAvatar(id);
   renderScoreboard();
+  if (r.winner && r.intermission > 0) showMatchEnd(r);
+  else if (matchEndShown) hideMatchEnd();
   prepareRivals();
   rosterSeenResolve();
 }
@@ -479,7 +483,7 @@ document.addEventListener("pointerlockchange", () => {
   // Al soltar el ratón (Esc) durante la partida se abre la pausa
   const locked = document.pointerLockElement === canvas;
   $("click-to-play").classList.add("hidden");
-  if (room) showPause(!locked);
+  if (room) showPause(!locked && !matchEndShown);
   if (document.pointerLockElement !== canvas) mouseDown = false;
 });
 document.addEventListener("mousemove", (e) => {
@@ -502,7 +506,7 @@ document.addEventListener("mouseup", (e) => {
   if (e.button === 0) mouseDown = false;
 });
 window.addEventListener("keydown", (e) => {
-  if (!room) return;
+  if (!room || matchEndShown) return; // en la pantalla final las teclas no mueven al personaje
   if (e.code === "Tab") {
     e.preventDefault();
     $("scoreboard").classList.remove("hidden");
@@ -791,11 +795,10 @@ function updateHud() {
   $("score-left").textContent = `Faltan ${Math.max(0, limit - best)} bajas`;
 
   const death = $("death");
-  if (rosterInfo?.winner) {
-    death.classList.remove("hidden");
-    $("death-title").textContent = `${rosterInfo.winner} gana la ronda`;
-    $("death-sub").textContent = "La siguiente ronda empieza en unos segundos";
-    $("scoreboard").classList.remove("hidden");
+  if (matchEndShown) {
+    death.classList.add("hidden");
+    $("scoreboard").classList.add("hidden");
+    updateMatchEndStatus();
   } else if (!me.alive) {
     death.classList.remove("hidden");
     $("death-title").textContent = "Eliminado";
@@ -806,6 +809,97 @@ function updateHud() {
     if (!keysDown.has("Tab")) $("scoreboard").classList.add("hidden");
   }
 }
+
+// ---------- Fin de la partida ----------
+let matchEndShown = false;
+/** Momento (performance.now) en que empieza la siguiente partida. */
+let matchEndAt = 0;
+let rematchSent = false;
+
+function showMatchEnd(r: RosterMsg) {
+  matchEndAt = performance.now() + r.intermission;
+  if (!matchEndShown) {
+    matchEndShown = true;
+    rematchSent = false;
+    mouseDown = false;
+    aiming = false;
+    keysDown.clear();
+    showPause(false);
+    $("click-to-play").classList.add("hidden");
+    $("matchend").classList.remove("hidden");
+    document.exitPointerLock?.(); // el ratón vuelve a la pantalla para elegir
+  }
+  renderMatchEnd(r);
+}
+
+function hideMatchEnd() {
+  matchEndShown = false;
+  $("matchend").classList.add("hidden");
+  // empieza la siguiente partida: un clic para volver a capturar el ratón
+  if (room && document.pointerLockElement !== canvas) $("click-to-play").classList.remove("hidden");
+}
+
+function renderMatchEnd(r: RosterMsg) {
+  const players = [...r.players].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths || b.damage - a.damage);
+  const pos = players.findIndex((p) => p.id === myId) + 1;
+  const won = r.winnerId === myId;
+  const title = $("matchend-title");
+  title.textContent = won ? "¡Ganaste la partida!" : `${r.winner} gana la partida`;
+  title.classList.toggle("won", won);
+  const mine = players[pos - 1];
+  $("matchend-sub").textContent = mine
+    ? `Quedaste ${pos}.º de ${players.length} · ${mine.kills} ${mine.kills === 1 ? "baja" : "bajas"} · ${mine.deaths} ${mine.deaths === 1 ? "muerte" : "muertes"}`
+    : "";
+  const body = $("matchend-body");
+  body.replaceChildren();
+  players.forEach((p, i) => {
+    const tr = document.createElement("tr");
+    if (p.id === r.winnerId) tr.classList.add("win");
+    if (p.id === myId) tr.classList.add("me");
+    const kd = p.deaths ? (p.kills / p.deaths).toFixed(2) : p.kills.toFixed(2);
+    const acc = p.shots ? `${Math.round((p.hits / p.shots) * 100)} %` : "—";
+    const cells = [String(i + 1), p.name, String(p.kills), String(p.deaths), kd, String(p.headshots), String(p.damage), acc, String(p.bestStreak)];
+    cells.forEach((v, k) => {
+      const td = document.createElement("td");
+      td.textContent = v;
+      if (k === 1) {
+        const tag = (text: string, cls = "") => { const t = document.createElement("span"); t.className = `tag ${cls}`; t.textContent = text; td.append(t); };
+        if (p.id === myId) tag("tú");
+        if (p.bot) tag("bot");
+        else if (p.rematch) tag("listo", "ready");
+      }
+      tr.append(td);
+    });
+    body.append(tr);
+  });
+  const again = $<HTMLButtonElement>("matchend-again");
+  again.disabled = rematchSent;
+  again.textContent = rematchSent ? "Listo ✓" : "Jugar otra vez";
+  updateMatchEndStatus();
+}
+
+/** Cuenta atrás y cuántas personas ya pidieron jugar otra vez (se actualiza en cada fotograma). */
+function updateMatchEndStatus() {
+  const left = Math.max(0, Math.ceil((matchEndAt - performance.now()) / 1000));
+  const humans = [...roster.values()].filter((p) => !p.bot);
+  const ready = humans.filter((p) => p.rematch).length;
+  const text = `La siguiente partida empieza en ${left} s` +
+    (humans.length > 1 ? ` · ${ready} de ${humans.length} listos para jugar otra vez` : "");
+  const st = $("matchend-status");
+  if (st.textContent !== text) st.textContent = text;
+}
+
+$("matchend-again").addEventListener("click", () => {
+  if (!room || rematchSent) return;
+  rematchSent = true;
+  room.send("rematch");
+  if (rosterInfo) renderMatchEnd(rosterInfo);
+});
+$("matchend-menu").addEventListener("click", () => {
+  leaving = true;
+  hideMatchEnd();
+  void room?.leave();
+});
 
 function renderScoreboard() {
   const body = $("scoreboard-body");

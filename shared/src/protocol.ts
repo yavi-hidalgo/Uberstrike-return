@@ -44,6 +44,20 @@ export interface RosterEntry {
   loadout: [string, string, string]; // ids de arma principal, pistola y arma blanca
   look: Look; // skin y equipo
   maxHp: number;
+  /** Jugador controlado por el servidor (no cuenta para «Jugar otra vez»). */
+  bot: boolean;
+  // Estadísticas de la partida en curso (o de la que acaba de terminar, durante la pantalla final)
+  /** Bajas con disparo a la cabeza. */
+  headshots: number;
+  /** Daño causado a otros jugadores. */
+  damage: number;
+  /** Disparos (armas de fuego y cañones) y cuántos alcanzaron a alguien. */
+  shots: number;
+  hits: number;
+  /** Mayor número de bajas seguidas sin morir. */
+  bestStreak: number;
+  /** Pidió «Jugar otra vez» en la pantalla final. */
+  rematch: boolean;
 }
 
 export interface RosterMsg {
@@ -52,6 +66,7 @@ export interface RosterMsg {
   /** ms restantes de la pantalla de fin de ronda, 0 si se está jugando */
   intermission: number;
   winner: string | null;
+  winnerId: number | null;
 }
 
 export interface WelcomeMsg {

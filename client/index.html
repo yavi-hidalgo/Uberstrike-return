@@ -69,6 +69,31 @@
       </div>
     </div>
 
+    <div id="matchend" class="hidden" role="dialog" aria-labelledby="matchend-title">
+      <div class="me-card">
+        <div class="me-eyebrow">Fin de la partida</div>
+        <h2 id="matchend-title"></h2>
+        <div id="matchend-sub"></div>
+        <div class="me-table">
+          <table>
+            <thead><tr>
+              <th>#</th><th>Jugador</th><th>Bajas</th><th>Muertes</th><th title="Bajas por cada muerte">K/D</th>
+              <th title="Bajas con disparo a la cabeza">A la cabeza</th><th title="Daño causado a los rivales">Daño</th>
+              <th title="Disparos que alcanzaron a alguien">Precisión</th><th title="Más bajas seguidas sin morir">Mejor racha</th>
+            </tr></thead>
+            <tbody id="matchend-body"></tbody>
+          </table>
+        </div>
+        <div class="me-foot">
+          <div id="matchend-status" aria-live="polite"></div>
+          <div class="me-actions">
+            <button type="button" id="matchend-menu" class="ghost">Volver al menú</button>
+            <button type="button" id="matchend-again">Jugar otra vez</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

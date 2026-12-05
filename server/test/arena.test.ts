@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { Server, matchMaker } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { Client, type Room } from "colyseus.js";
-import { ArenaRoom } from "../src/ArenaRoom";
+import { ArenaRoom, FRAG_LIMIT, INTERMISSION_MS, REMATCH_DELAY_MS } from "../src/ArenaRoom";
 import { DT, KEY, MOVE_SPEED, SWITCH_TICKS, VISIBILITY_GRACE_MS } from "../../shared/src/constants";
 import { DEFAULT_PRIMARY, DEFAULT_SECONDARY, weaponStats } from "../../shared/src/weapons";
 const WEAPON = weaponStats(DEFAULT_PRIMARY);
@@ -450,4 +450,57 @@ test("bots: aparecen al pedirlos, se mueven, disparan y se van cuando no queda n
   await a.room.leave();
   await sleep(150);
   assert.equal(bots().length, 0, "sin personas no quedan bots");
+});
+
+test("fin de partida: estadísticas en la lista y «Jugar otra vez» empieza la siguiente", async () => {
+  const a = await join("Ganador");
+  const b = await join("Perdedor", a.room.roomId);
+  const pa = serverPlayer(a), pb = serverPlayer(b);
+  Object.assign(pa.move, { x: -27, y: 0, z: -12, vy: 0, onGround: true });
+  Object.assign(pb.move, { x: -27, y: 0, z: -2, vy: 0, onGround: true });
+  pa.kills = FRAG_LIMIT - 1; // le falta una baja para ganar
+  await sleep(500);
+
+  let seq = 1;
+  for (let i = 0; i < Math.ceil(100 / WEAPON.damage) * WEAPON.fireIntervalTicks + 2; i++) {
+    if (a.events.some((e) => e.type === "kill")) break;
+    a.room.send("input", { seq: seq++, keys: KEY.FIRE, yaw: Math.PI, pitch: -0.02 });
+    await sleep(DT * 1000);
+  }
+  await sleep(200);
+  const rosters = () => a.events.filter((e) => e.type === "roster").map((e) => e.msg);
+  const end = rosters().at(-1);
+  assert.equal(end.winnerId, a.id, "gana quien llega al límite de bajas");
+  assert.ok(end.intermission > INTERMISSION_MS - 2000, "la pantalla final dura lo previsto");
+  const ra = end.players.find((p: any) => p.id === a.id), rb = end.players.find((p: any) => p.id === b.id);
+  assert.equal(ra.kills, FRAG_LIMIT);
+  assert.equal(ra.bestStreak, 1);
+  assert.equal(ra.damage, 100, "daño causado = la vida que le quitó");
+  assert.ok(ra.shots >= ra.hits && ra.hits >= 1);
+  assert.equal(rb.deaths, 1);
+  assert.equal(rb.damage, 0);
+  assert.equal(ra.bot, false);
+
+  // Uno pide la revancha: todavía falta el otro, la pantalla sigue
+  a.room.send("rematch");
+  await sleep(200);
+  assert.ok(rosters().at(-1).players.find((p: any) => p.id === a.id).rematch);
+  assert.ok(rosters().at(-1).intermission > REMATCH_DELAY_MS + 1000);
+  // Los dos: la siguiente empieza en unos segundos, con todo a cero
+  b.room.send("rematch");
+  await sleep(200);
+  assert.ok(rosters().at(-1).intermission <= REMATCH_DELAY_MS);
+  await sleep(REMATCH_DELAY_MS + 300);
+  const next = rosters().at(-1);
+  assert.equal(next.winner, null);
+  assert.equal(next.intermission, 0);
+  for (const p of next.players) {
+    assert.equal(p.kills, 0); assert.equal(p.deaths, 0); assert.equal(p.damage, 0); assert.equal(p.shots, 0); assert.equal(p.rematch, false);
+  }
+  // Fuera de la pantalla final, «rematch» no hace nada (ni expulsa)
+  a.room.send("rematch");
+  await sleep(150);
+  assert.equal(serverRoom(a).intermissionUntil, 0);
+  await a.room.leave();
+  await b.room.leave();
 });

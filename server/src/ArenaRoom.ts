@@ -19,7 +19,10 @@ import type {
 } from "../../shared/src/protocol";
 
 export const FRAG_LIMIT = 20;
-export const INTERMISSION_MS = 8000;
+/** Pantalla de fin de partida (estadísticas): se acorta si todas las personas piden jugar otra vez. */
+export const INTERMISSION_MS = 30000;
+/** Espera tras el último «Jugar otra vez», para que se vea que todos están listos. */
+export const REMATCH_DELAY_MS = 3000;
 /** Retraso con el que el cliente dibuja a los demás jugadores (interpolación). */
 export const CLIENT_INTERP_MS = 100;
 const HISTORY_TICKS = 15; // 0.5 s de historial para compensar la latencia
@@ -54,6 +57,16 @@ class Player {
 
   kills = 0;
   deaths = 0;
+  // Estadísticas de la partida (se reinician al empezar la siguiente)
+  headshots = 0;
+  damageDealt = 0;
+  /** Disparos con armas de fuego y cañones, y cuántos dieron a alguien. */
+  shots = 0;
+  hits = 0;
+  streak = 0;
+  bestStreak = 0;
+  /** Pidió «Jugar otra vez» en la pantalla de fin de partida. */
+  rematch = false;
 
   msgCount = 0;
   msgWindowStart = Date.now();
@@ -116,6 +129,7 @@ export class ArenaRoom extends Room {
   private tick = 0;
   private intermissionUntil = 0;
   private winner: string | null = null;
+  private winnerId: number | null = null;
   /** id del botiquín -> momento (ms) en que vuelve a aparecer; 0 = disponible */
   private map: MapDef = mapById(undefined);
   private pickupRespawn = new Map<number, number>();
@@ -147,6 +161,15 @@ export class ArenaRoom extends Room {
       if (rtt >= 0 && rtt < 5000) p.rttMs = p.rttMs * 0.7 + rtt * 0.3;
     });
 
+    // «Jugar otra vez» en la pantalla de fin de partida
+    this.onMessage("rematch", (client) => {
+      const p = this.players.get(client.sessionId);
+      if (!p || !this.countMessage(p) || !this.intermissionUntil || p.rematch) return;
+      p.rematch = true;
+      this.checkRematch();
+      this.sendRoster();
+    });
+
     this.onMessage("*", (client) => {
       const p = this.players.get(client.sessionId);
       if (p) this.strike(p, "tipo de mensaje desconocido");
@@ -175,6 +198,7 @@ export class ArenaRoom extends Room {
   onLeave(client: Client) {
     this.players.delete(client.sessionId);
     this.syncBots();
+    if (this.intermissionUntil) this.checkRematch(); // quizá solo faltaba el que se fue
     this.sendRoster();
   }
 
@@ -385,6 +409,7 @@ export class ArenaRoom extends Room {
 
   private fire(p: Player, aiming: boolean) {
     const ox = p.move.x, oy = p.move.y + EYE_HEIGHT, oz = p.move.z;
+    if (!this.intermissionUntil) p.shots++;
     const [adx, ady, adz] = aimDirection(p.yaw, p.pitch);
     const w = p.stats[p.weapon];
 
@@ -434,6 +459,7 @@ export class ArenaRoom extends Room {
       }
     }
 
+    if (damageTo.size) p.hits++;
     for (const [victim, { damage, headshot }] of damageTo) this.applyDamage(p, victim, damage, headshot);
   }
 
@@ -441,6 +467,7 @@ export class ArenaRoom extends Room {
   private applyDamage(p: Player, victim: Player, rawDamage: number, headshot: boolean) {
     if (!victim.alive || this.intermissionUntil) return;
     const damage = Math.max(1, Math.round(rawDamage));
+    if (victim !== p) p.damageDealt += Math.min(victim.hp, damage);
     victim.hp = Math.max(0, victim.hp - damage);
     const killed = victim.hp === 0;
     if (victim !== p) {
@@ -455,9 +482,15 @@ export class ArenaRoom extends Room {
       victim.alive = false;
       victim.deaths++;
       victim.respawnAt = Date.now() + RESPAWN_MS;
+      victim.streak = 0;
       // Matarse con el propio cohete resta una baja
       if (victim === p) p.kills = Math.max(0, p.kills - 1);
-      else p.kills++;
+      else {
+        p.kills++;
+        p.streak++;
+        p.bestStreak = Math.max(p.bestStreak, p.streak);
+        if (headshot) p.headshots++;
+      }
       this.broadcast("kill", { killer: p.id, victim: victim.id, headshot } satisfies KillMsg);
       if (p.kills >= FRAG_LIMIT) this.endRound(p);
       this.sendRoster();
@@ -502,6 +535,7 @@ export class ArenaRoom extends Room {
   /** Lanza un proyectil desde los ojos del jugador. */
   private launch(p: Player) {
     const w = p.stats[p.weapon];
+    if (!this.intermissionUntil) p.shots++;
     const pr = w.projectile!;
     const [dx, dy, dz] = aimDirection(p.yaw, p.pitch);
     const proj = {
@@ -553,9 +587,10 @@ export class ArenaRoom extends Room {
     this.broadcast("boom", { id: pr.id, owner: pr.owner.id, slot: pr.slot, pos: [x, y, z], radius: cfg.radius } satisfies BoomMsg);
     // el punto de la explosión se separa un poco de la pared para comprobar la línea de visión
     const ex = x + bx * 0.15, ey = y + by * 0.15, ez = z + bz * 0.15;
+    let hit = false; // alcanzó a alguien que no es el tirador (cuenta como acierto)
     for (const q of [...this.players.values()]) {
       if (!q.alive) continue;
-      if (q === direct) { this.applyDamage(pr.owner, q, pr.w.damage, false); continue; }
+      if (q === direct) { this.applyDamage(pr.owner, q, pr.w.damage, false); hit ||= q !== pr.owner; continue; }
       const cy = q.move.y + 0.9;
       const d = Math.hypot(q.move.x - ex, cy - ey, q.move.z - ez);
       if (d > cfg.radius) continue;
@@ -564,7 +599,9 @@ export class ArenaRoom extends Room {
       const k = 1 - 0.8 * (d / cfg.radius);
       // el propio tirador recibe la mitad
       this.applyDamage(pr.owner, q, cfg.splash * k * (q === pr.owner ? 0.5 : 1), false);
+      hit ||= q !== pr.owner;
     }
+    if (hit && !this.intermissionUntil) pr.owner.hits++;
   }
 
   // ---------- Botiquines ----------
@@ -631,16 +668,34 @@ export class ArenaRoom extends Room {
 
   private endRound(winner: Player) {
     this.winner = winner.name;
+    this.winnerId = winner.id;
     this.intermissionUntil = Date.now() + INTERMISSION_MS;
+    for (const p of this.players.values()) p.rematch = false;
+  }
+
+  /** Si todas las personas (no los bots) pidieron jugar otra vez, la siguiente partida empieza ya. */
+  private checkRematch() {
+    const humans = [...this.players.values()].filter((p) => !p.bot);
+    if (humans.length && humans.every((p) => p.rematch)) {
+      this.intermissionUntil = Math.min(this.intermissionUntil, Date.now() + REMATCH_DELAY_MS);
+    }
   }
 
   private startRound() {
     this.projectiles = [];
     this.intermissionUntil = 0;
     this.winner = null;
+    this.winnerId = null;
     for (const p of this.players.values()) {
       p.kills = 0;
       p.deaths = 0;
+      p.headshots = 0;
+      p.damageDealt = 0;
+      p.shots = 0;
+      p.hits = 0;
+      p.streak = 0;
+      p.bestStreak = 0;
+      p.rematch = false;
       this.respawn(p);
     }
     this.sendRoster();
@@ -652,10 +707,12 @@ export class ArenaRoom extends Room {
     const msg: RosterMsg = {
       players: [...this.players.values()].map((p) => ({
         id: p.id, name: p.name, kills: p.kills, deaths: p.deaths, alive: p.alive, loadout: p.loadout, look: p.look, maxHp: p.maxHp,
+        bot: !!p.bot, headshots: p.headshots, damage: p.damageDealt, shots: p.shots, hits: p.hits, bestStreak: p.bestStreak, rematch: p.rematch,
       })),
       fragLimit: FRAG_LIMIT,
       intermission: this.intermissionUntil ? Math.max(0, this.intermissionUntil - Date.now()) : 0,
       winner: this.winner,
+      winnerId: this.winnerId,
     };
     this.broadcast("roster", msg);
   }
