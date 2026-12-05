@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import {
-  CATEGORY_NAMES, WEAPON_MODELS, validLoadout, weaponModel, weaponStats, type Category, type Loadout, type WeaponStats,
+  CATEGORY_NAMES, MELEE_STYLES, WEAPON_MODELS, validLoadout, weaponModel, weaponStats, type Category, type Loadout, type WeaponStats,
 } from "../../shared/src/weapons";
 import { validLook, type Look } from "../../shared/src/gear";
 import { MAX_HP } from "../../shared/src/constants";
@@ -61,7 +61,7 @@ function describe(id: string): string {
   if (!m) return "";
   const st = weaponStats(id);
   const rate = Math.round(30 / st.fireIntervalTicks * 10) / 10;
-  if (st.meleeRange > 0) return `Arma blanca ${m.melee === "light" ? "ligera" : m.melee === "heavy" ? "pesada" : "media"}. Daño ${st.damage}, ${rate} golpes por segundo, alcance ${st.meleeRange} m. Corres un ${Math.round((st.speedK - 1) * 100)} % más rápido con ella en la mano.`;
+  if (st.meleeRange > 0) return `Arma blanca ${m.melee === "light" ? "ligera" : m.melee === "heavy" ? "pesada" : "media"}${m.meleeStyle ? `: ataca con ${MELEE_STYLES[m.meleeStyle].name}` : ""}. Daño ${st.damage}, ${rate} golpes por segundo, alcance ${st.meleeRange} m. Corres un ${Math.round((st.speedK - 1) * 100)} % más rápido con ella en la mano.`;
   if (st.projectile) return `Cañón de ${m.cannon === "plasma" ? "plasma" : "cohetes"}. Impacto directo ${st.damage}; la explosión hace hasta ${st.projectile.splash} en ${st.projectile.radius} m (también a ti). Cargador ${st.magazine}.`;
   if (m.cannon === "minigun") return `Minigun. Daño ${st.damage} por bala, ${rate} disparos por segundo, cargador ${st.magazine}. Te vuelve un ${Math.round((1 - st.speedK) * 100)} % más lento.`;
   if (m.cannon === "rail") return `Cañón de riel. Rayo instantáneo de ${st.damage} de daño (${st.headshotDamage} a la cabeza). Cargador ${st.magazine}, recarga lenta.`;

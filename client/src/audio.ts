@@ -121,9 +121,10 @@ const SAMPLES = [
   "sniper_mosin_a", "sniper_mosin_b", "sniper_mosin_c", "e_rifle_a", "e_rifle_b", "e_shotgun", "e_sniper",
   "rocket", "plasma_a", "plasma_b", "explode_big", "explode_small", "pump", "bolt",
   "reload_rifle", "reload_pistol", "reload_shotgun", "click_switch", "click_empty",
-  "swing_a", "swing_b", "swing_c", "swing_d", "melee_hit", "melee_clash",
-  "slice_a", "slice_b", "slice_c", "flesh_a", "flesh_b", "flesh_c", "thud_heavy",
+  "melee_hit", "slice_a", "slice_b", "slice_c", "flesh_a", "flesh_b", "flesh_c", "thud_heavy",
   "wood_a", "wood_b", "wood_c", "metal_a", "metal_b", "metal_c",
+  "air_fast_a", "air_fast_b", "air_fast_c", "air_mid_a", "air_mid_b", "air_mid_c", "air_heavy_a", "air_heavy_b", "air_heavy_c",
+  "crack_a", "crack_b", "crack_c", "bong_a", "bong_b", "bong_c", "clank_a", "clank_b", "clank_c",
 ] as const;
 type SampleName = (typeof SAMPLES)[number];
 
@@ -351,17 +352,151 @@ function recipeFor(fx: { category: string; energy: boolean; cannon?: string }): 
   return RECIPES[(fx.energy ? "e_" : "") + fx.category] ?? RECIPES[fx.category] ?? RECIPES.rifle;
 }
 
-/** Material de la parte que golpea un arma blanca, y su peso (1 = media; >1 pesada y más grave). */
-export type MeleeKind = "blade" | "wood" | "metal" | "energy";
-const SWINGS = ["swing_a", "swing_b", "swing_c", "swing_d"] as const;
-const FLESH = ["flesh_a", "flesh_b", "flesh_c"] as const;
+// ---------- Armas blancas: cada una con su voz ----------
 
-/** Zumbido de una hoja de energía al moverse. */
-function energyHum(heft: number, gain: number) {
-  tone(95 / heft, 0.34, 0.22 * gain, "sawtooth", 150 / heft);
-  tone(190 / heft, 0.3, 0.1 * gain, "square", 120 / heft, 0.04);
-  noise(0.25, "bandpass", 2400, 0.08 * gain, 1.4, 3);
+/** Material de la parte que golpea un arma blanca. */
+export type MeleeKind = "blade" | "wood" | "metal" | "energy";
+type AirPool = "fast" | "mid" | "heavy";
+const AIR: Record<AirPool, readonly SampleName[]> = {
+  fast: ["air_fast_a", "air_fast_b", "air_fast_c"],
+  mid: ["air_mid_a", "air_mid_b", "air_mid_c"],
+  heavy: ["air_heavy_a", "air_heavy_b", "air_heavy_c"],
+};
+const FLESH = ["flesh_a", "flesh_b", "flesh_c"] as const;
+const SLICE = ["slice_a", "slice_b", "slice_c"] as const;
+
+/** Cómo suena al acertar. */
+type HitKind = "slice" | "chop" | "crack" | "nails" | "clank" | "bong" | "zap" | "drain" | "pierce";
+
+/**
+ * La voz de un arma blanca:
+ *  - `air`: el golpe de aire (grabaciones de una vara cortando el aire), más agudo y corto en hojas
+ *    ligeras, grave y largo en bates y palas (`rate` < 1, `lowpass` apaga los agudos);
+ *  - `whistle`: silbido fino de la hoja o de una barra redonda (frecuencia, nitidez, volumen);
+ *  - `hum`: zumbido de las hojas de energía (frecuencia, forma de onda, cuánto sube con el movimiento,
+ *    volumen, y `buzz`: vibración rápida);
+ *  - `chirp`: pitido de mecanismo de las hojas futuristas;
+ *  - `hit`: el impacto, con `hitRate` (tono) y `ring` (frecuencia del metal que queda sonando).
+ */
+interface MeleeVoice {
+  air: AirPool; rate: number; airGain?: number; lowpass?: number;
+  whistle?: [number, number, number];
+  hum?: { f: number; wave: OscillatorType; bend: number; gain: number; buzz?: number; dark?: boolean };
+  chirp?: [number, number];
+  hit: HitKind; hitRate?: number; ring?: number;
 }
+
+const VOICES: Record<string, MeleeVoice> = {
+  // Katana Oni Koroshi: tajo limpio y rápido; la hoja canta fino
+  "778d3dfe4c": { air: "fast", rate: 1.12, whistle: [3300, 9, 0.16], hit: "slice" },
+  // Machete: más corto y grueso, golpe seco de hachazo
+  "340a3bed23": { air: "fast", rate: 0.94, lowpass: 5200, hit: "chop", hitRate: 0.92 },
+  // Katana No Name: muy rápida, con un brillo metálico agudo
+  "80d9caaa1f": { air: "fast", rate: 1.28, whistle: [4600, 14, 0.11], chirp: [5200, 0.04], hit: "slice", hitRate: 1.12 },
+  // Espadón futurista: hoja ancha, aire grave y largo
+  "d0c12e5781": { air: "heavy", rate: 0.86, whistle: [1700, 6, 0.12], hit: "slice", hitRate: 0.8 },
+  // Katana futurista: servo que se dispara en cada corte
+  "23975f3cbb": { air: "fast", rate: 1.2, chirp: [1100, 0.07], hit: "slice", hitRate: 1.05 },
+  // Khopesh: hoja curva, silbido ondulado y gancho metálico al acertar
+  "b60ea3fea9": { air: "mid", rate: 1.04, whistle: [2400, 5, 0.15], hit: "slice", hitRate: 0.95, ring: 2600 },
+  // Soulsucker: gruñido oscuro y grave que absorbe al acertar
+  "6b27a5a86d": { air: "heavy", rate: 0.72, airGain: 0.45, hum: { f: 46, wave: "sawtooth", bend: 1.6, gain: 0.32, buzz: 9, dark: true }, hit: "drain" },
+  // Levitron: espadón de energía, zumbido grave y potente
+  "b91d507622": { air: "heavy", rate: 0.8, airGain: 0.5, hum: { f: 74, wave: "sawtooth", bend: 1.35, gain: 0.26 }, hit: "zap", hitRate: 0.8 },
+  // Neon Blade: zumbido agudo y eléctrico, vibrante
+  "e3caffae38": { air: "fast", rate: 1.1, airGain: 0.45, hum: { f: 150, wave: "square", bend: 1.5, gain: 0.12, buzz: 31 }, hit: "zap", hitRate: 1.25 },
+  // Espada futurista: zumbido suave y limpio; la estocada pincha con un chispazo agudo
+  "0c15905a8d": { air: "mid", rate: 1.2, airGain: 0.5, hum: { f: 112, wave: "triangle", bend: 1.25, gain: 0.26 }, hit: "pierce" },
+  // Bate: "vuuum" grave de madera y chasquido seco al dar
+  "48095b439e": { air: "heavy", rate: 0.8, lowpass: 2300, hit: "crack" },
+  // Bate con clavos: más pesado, y al dar se oyen los clavos
+  "425e6efd8d": { air: "heavy", rate: 0.74, lowpass: 2000, hit: "nails" },
+  // Palanca: barra redonda que silba al cortar el aire y suena a hierro al golpear
+  "75ba882dd7": { air: "mid", rate: 0.95, whistle: [1150, 16, 0.2], hit: "clank", ring: 1900 },
+  // Pala vieja: hoja ancha y plana, el clásico "bong"
+  "5ea945cb4d": { air: "heavy", rate: 0.7, lowpass: 1800, hit: "bong", hitRate: 0.9 },
+  // Pala: estocada con la punta, "bong" más agudo
+  "a402ec2c06": { air: "mid", rate: 0.85, lowpass: 2600, hit: "bong", hitRate: 1.12 },
+};
+
+const KIND_VOICE: Record<MeleeKind, MeleeVoice> = {
+  blade: { air: "fast", rate: 1.1, whistle: [3000, 8, 0.12], hit: "slice" },
+  wood: { air: "heavy", rate: 0.8, lowpass: 2300, hit: "crack" },
+  metal: { air: "mid", rate: 0.9, hit: "clank", ring: 1700 },
+  energy: { air: "mid", rate: 1, airGain: 0.5, hum: { f: 95, wave: "sawtooth", bend: 1.4, gain: 0.22 }, hit: "zap" },
+};
+
+function voiceOf(id: string, kind: MeleeKind): MeleeVoice { return VOICES[id] ?? KIND_VOICE[kind]; }
+
+/** Ruido filtrado cuya frecuencia sube y baja como al pasar algo junto al oído. */
+function sweepNoise(dur: number, f: number, q: number, gain: number, delay = 0) {
+  const a = ac();
+  if (!a || !dryBus) return;
+  const t = a.currentTime + delay + synthDelay;
+  const src = a.createBufferSource();
+  src.buffer = noiseBuffer(a, dur);
+  const flt = a.createBiquadFilter();
+  flt.type = "bandpass"; flt.Q.value = q;
+  flt.frequency.setValueAtTime(f * 0.75 * rate, t);
+  flt.frequency.linearRampToValueAtTime(f * 1.2 * rate, t + dur * 0.4);
+  flt.frequency.linearRampToValueAtTime(f * 0.85 * rate, t + dur);
+  const g = a.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(gain * vol, t + dur * 0.4);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  route(a, src.connect(flt).connect(g), 0.1);
+  src.start(t);
+  src.stop(t + dur + 0.02);
+}
+
+/** Zumbido de una hoja de energía: sube de tono y de brillo al cortar y vuelve a bajar. */
+function hum(h: NonNullable<MeleeVoice["hum"]>, dur: number, delay = 0) {
+  const a = ac();
+  if (!a || !dryBus) return;
+  const t = a.currentTime + delay + synthDelay;
+  const g = a.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(h.gain * vol, t + dur * 0.35);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  const flt = a.createBiquadFilter();
+  flt.type = "lowpass"; flt.Q.value = h.dark ? 4 : 1.5;
+  const lo = h.dark ? 260 : 700, hi = h.dark ? 900 : 2600;
+  flt.frequency.setValueAtTime(lo, t);
+  flt.frequency.exponentialRampToValueAtTime(hi, t + dur * 0.35);
+  flt.frequency.exponentialRampToValueAtTime(lo, t + dur);
+  let out: AudioNode = flt.connect(g);
+  if (h.buzz) {
+    // vibración: el volumen tiembla muy rápido
+    const trem = a.createGain();
+    trem.gain.value = 0.6;
+    const lfo = a.createOscillator(), depth = a.createGain();
+    lfo.frequency.value = h.buzz; depth.gain.value = 0.4;
+    lfo.connect(depth).connect(trem.gain);
+    lfo.start(t); lfo.stop(t + dur + 0.05);
+    out = g.connect(trem);
+  }
+  route(a, out, 0.2);
+  for (const [k, gk] of [[1, 1], [1.006, 0.7], [2, 0.25]] as const) {
+    const o = a.createOscillator();
+    o.type = h.wave;
+    const f = h.f * k * rate;
+    o.frequency.setValueAtTime(f, t);
+    o.frequency.exponentialRampToValueAtTime(f * h.bend, t + dur * 0.35);
+    o.frequency.exponentialRampToValueAtTime(f * 0.92, t + dur);
+    const og = a.createGain();
+    og.gain.value = gk;
+    o.connect(og).connect(flt);
+    o.start(t); o.stop(t + dur + 0.05);
+  }
+}
+
+/** Metal que queda vibrando tras el golpe (parciales inarmónicos que se apagan). */
+function ring(f: number, gain: number, delay = 0) {
+  for (const [k, gk, d] of [[1, 1, 0.5], [2.76, 0.5, 0.3], [5.4, 0.25, 0.18]] as const) tone(f * k, d, gain * gk, "sine", f * k * 0.995, delay, 0.25);
+}
+
+/** Dónde suena: distancia y dirección (las de otro jugador) o, sin nada, en la cabeza. */
+const nearOf = (where?: Where) => (where ? Math.max(0.1, 1 - where.distance / 25) : 1);
 
 /** Dónde suena un disparo de otro: distancia (m) y dirección (-1 izquierda … 1 derecha). */
 export interface Where { distance: number; pan: number }
@@ -413,49 +548,85 @@ export const sfx = {
     rate = 1; vol = 1; synthPan = 0; synthDelay = 0;
   },
   /**
-   * Arma blanca cortando el aire, según su material: las hojas silban agudo, los bates y palas
-   * hacen un "vuuum" grave y las de energía zumban. `heft` > 1 = más pesada (más lenta y grave).
+   * Arma blanca cortando el aire. Cada arma (`id`) tiene su voz: golpe de aire, silbido de la hoja,
+   * zumbido de energía o pitido de mecanismo. `cuts` son los momentos (segundos desde ahora) en los
+   * que la hoja corta el aire: un golpe normal tiene uno; el doble corte, dos.
    */
-  meleeSwing: (kind: MeleeKind, heft = 1, where?: Where) => {
-    const d = where?.distance ?? 0, near = where ? Math.max(0.1, 1 - d / 25) : 1, pan = where?.pan ?? 0;
-    const name = pick(SWINGS);
-    if (kind === "blade") play(name, { rate: (1.02 + Math.random() * 0.14) / heft, gain: 0.8 * near, pan, wet: 0.08 });
-    else if (kind === "energy") { play(name, { rate: (0.95 + Math.random() * 0.1) / heft, gain: 0.55 * near, pan, wet: 0.12 }); vol = near; synthPan = pan; energyHum(heft, 1); vol = 1; synthPan = 0; }
-    else play(name, { rate: (0.7 + Math.random() * 0.08) / heft, gain: 0.95 * near, pan, wet: 0.06, lowpass: kind === "wood" ? 1800 : 2600 });
+  meleeSwing: (id: string, kind: MeleeKind, cuts: number[] = [0], where?: Where) => {
+    const v = voiceOf(id, kind), near = nearOf(where), pan = where?.pan ?? 0;
+    const far = where ? Math.min(1, where.distance / 25) : 0;
+    vol = near; synthPan = pan;
+    for (const d of cuts) {
+      const delay = Math.max(0, d - 0.04); // el aire suena justo antes de que la hoja cruce
+      const r = v.rate * (0.96 + Math.random() * 0.08);
+      play(pick(AIR[v.air]), { rate: r, gain: (v.airGain ?? 0.62) * near, pan, delay, wet: 0.08, lowpass: Math.min(v.lowpass ?? 20000, 20000 - far * 16000) });
+      if (v.whistle && far < 0.7) sweepNoise(v.air === "heavy" ? 0.34 : 0.24, v.whistle[0] * r, v.whistle[1], v.whistle[2], delay);
+      if (v.hum) hum(v.hum, v.air === "heavy" ? 0.5 : 0.36, Math.max(0, delay - 0.05));
+      if (v.chirp && far < 0.6) tone(v.chirp[0], 0.06, v.chirp[1], "square", v.chirp[0] * 2.2, delay, 0.1);
+    }
+    vol = 1; synthPan = 0;
   },
   /**
-   * Golpe que acierta: el sonido del objeto (corte metálico, madera, metal, chispazo) sobre el golpe
-   * en el cuerpo; las armas pesadas suman un golpe grave.
+   * Golpe que acierta, con el sonido propio del arma: corte, hachazo, chasquido de bate, clavos,
+   * hierro, "bong" de pala, chispazo o la descarga oscura del Soulsucker. `delay` en segundos.
    */
-  meleeImpact: (kind: MeleeKind, heft = 1, where?: Where) => {
-    const d = where?.distance ?? 0, near = where ? Math.max(0.1, 1 - d / 25) : 1, pan = where?.pan ?? 0;
-    const r = () => (0.92 + Math.random() * 0.14) / Math.sqrt(heft);
-    let ok = play(pick(FLESH), { rate: r(), gain: (kind === "blade" ? 0.75 : 0.65) * near, pan, wet: 0.1 });
-    if (kind === "blade") ok = play(pick(["slice_a", "slice_b", "slice_c"] as const), { rate: r(), gain: 0.8 * near, pan, wet: 0.14 }) || ok;
-    else if (kind === "wood") ok = play(pick(["wood_a", "wood_b", "wood_c"] as const), { rate: r(), gain: 1 * near, pan, wet: 0.12 }) || ok;
-    else if (kind === "metal") ok = play(pick(["metal_a", "metal_b", "metal_c"] as const), { rate: r() * 0.9, gain: 0.85 * near, pan, wet: 0.18 }) || ok;
-    else {
-      play(pick(["slice_a", "slice_b", "slice_c"] as const), { rate: 0.75, gain: 0.4 * near, pan, wet: 0.2 });
-      vol = near; synthPan = pan;
-      noise(0.14, "highpass", 2800, 0.25, 2, 2); tone(880, 0.16, 0.12, "sawtooth", 140); tone(60, 0.18, 0.3, "sine", 35);
-      vol = 1; synthPan = 0;
+  meleeImpact: (id: string, kind: MeleeKind, where?: Where, delay = 0) => {
+    const v = voiceOf(id, kind), near = nearOf(where), pan = where?.pan ?? 0;
+    const hr = v.hitRate ?? 1;
+    const r = () => hr * (0.94 + Math.random() * 0.12);
+    const o = (gain: number, extra: Partial<PlayOpts> = {}): PlayOpts => ({ rate: r(), gain: gain * near, pan, delay, wet: 0.12, ...extra });
+    vol = near; synthPan = pan;
+    let ok = play(pick(FLESH), o(v.hit === "nails" ? 0.85 : 0.6));
+    switch (v.hit) {
+      case "slice": ok = play(pick(SLICE), o(0.8, { wet: 0.14 })) || ok; break;
+      case "chop":
+        ok = play(pick(SLICE), o(0.6, { rate: 0.8 * hr })) || ok;
+        play(pick(["wood_a", "wood_b", "wood_c"] as const), o(0.45, { rate: 1.3 * hr, lowpass: 3500 }));
+        break;
+      case "crack":
+        ok = play(pick(["crack_a", "crack_b", "crack_c"] as const), o(0.75)) || ok;
+        play(pick(["wood_a", "wood_b", "wood_c"] as const), o(0.6, { rate: 0.85 }));
+        play("thud_heavy", o(0.4, { rate: 1.1 }));
+        break;
+      case "nails":
+        ok = play(pick(["wood_a", "wood_b", "wood_c"] as const), o(0.8, { rate: 0.8 })) || ok;
+        play(pick(FLESH), o(0.55, { rate: 0.75, delay: delay + 0.03 }));
+        play("clank_b", o(0.22, { rate: 1.9, lowpass: 9000 }));
+        play("thud_heavy", o(0.45));
+        break;
+      case "clank":
+        ok = play(pick(["clank_a", "clank_b", "clank_c"] as const), o(0.75, { wet: 0.2 })) || ok;
+        play(pick(["metal_a", "metal_b", "metal_c"] as const), o(0.35));
+        break;
+      case "bong":
+        ok = play(pick(["bong_a", "bong_b", "bong_c"] as const), o(0.85, { wet: 0.25 })) || ok;
+        play("thud_heavy", o(0.5, { rate: 0.9 }));
+        break;
+      case "zap":
+        play(pick(SLICE), o(0.35, { rate: 0.75 * hr, wet: 0.2 }));
+        noise(0.14, "highpass", 2800 * hr, 0.25, 2, 2, delay); tone(880 * hr, 0.16, 0.12, "sawtooth", 140 * hr, delay); tone(60 * hr, 0.18, 0.3, "sine", 35, delay);
+        break;
+      case "pierce":
+        play(pick(SLICE), o(0.5, { rate: 1.15, wet: 0.16 }));
+        tone(1800, 0.12, 0.1, "sawtooth", 3600, delay); noise(0.08, "highpass", 4200, 0.2, 2, 2, delay); tone(90, 0.12, 0.25, "sine", 45, delay);
+        break;
+      case "drain":
+        // descarga oscura: un rugido grave que cae, como si la hoja se tragara el golpe
+        play(pick(SLICE), o(0.3, { rate: 0.6, wet: 0.3 }));
+        tone(240, 0.42, 0.22, "sawtooth", 48, delay, 0.3); tone(120, 0.5, 0.3, "sine", 32, delay);
+        noise(0.4, "lowpass", 500, 0.3, 1.2, 1, delay, 0.3);
+        break;
     }
-    if (heft > 1.05 || kind === "wood" || kind === "metal") play("thud_heavy", { rate: 1 / heft, gain: (heft > 1.05 ? 0.55 : 0.35) * near, pan, wet: 0.08 });
-    if (!ok) { vol = near; noise(0.1, "lowpass", 600, 0.5, 2); tone(95, 0.12, 0.4, "sine", 50); vol = 1; }
+    if (v.ring) ring(v.ring * hr, 0.08, delay);
+    if (kind === "energy" || v.hit === "bong" || (kind === "blade" && v.air === "heavy")) play("thud_heavy", o(0.4, { rate: 0.85 }));
+    if (!ok) { noise(0.1, "lowpass", 600, 0.5, 2, 0.7, delay); tone(95, 0.12, 0.4, "sine", 50, delay); }
+    vol = 1; synthPan = 0;
   },
-  /** Arma blanca cortando el aire (`heavy` > 1 = arma más pesada, suena más grave). */
+  /** Arma blanca cortando el aire, sin saber cuál (respaldo). */
   swing: (where?: Where, heavy = 1) => {
-    const d = where?.distance ?? 0, near = where ? Math.max(0.1, 1 - d / 25) : 1;
-    if (play(pick(["swing_a", "swing_b", "swing_c", "swing_d"] as const), { rate: (0.92 + Math.random() * 0.16) / heavy, gain: 0.75 * near, pan: where?.pan ?? 0, wet: 0.08 })) return;
-    vol = near; noise(0.18, "bandpass", 900, 0.22, 1.6, 1.4); noise(0.12, "highpass", 2500, 0.08, 2, 1, 0.04); vol = 1;
-  },
-  /** Golpe de arma blanca que acierta. */
-  thud: (where?: Where) => {
-    const d = where?.distance ?? 0, near = where ? Math.max(0.1, 1 - d / 25) : 1;
-    vol = near;
-    if (!play("melee_hit", { rate: 0.9 + Math.random() * 0.15, gain: 0.95 * near, pan: where?.pan ?? 0, wet: 0.12 })) noise(0.1, "lowpass", 600, 0.5, 2);
-    tone(95, 0.12, 0.35, "sine", 50);
-    vol = 1;
+    const near = nearOf(where);
+    if (play(pick(AIR.mid), { rate: (0.92 + Math.random() * 0.16) / heavy, gain: 0.6 * near, pan: where?.pan ?? 0, wet: 0.08 })) return;
+    vol = near; noise(0.18, "bandpass", 900, 0.22, 1.6, 1.4); vol = 1;
   },
   /** Explosión: más fuerte cuanto más cerca (volume 0..1). */
   explosion: (volume: number, big: boolean, pan = 0) => {

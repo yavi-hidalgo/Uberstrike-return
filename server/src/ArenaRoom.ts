@@ -530,9 +530,9 @@ export class ArenaRoom extends Room {
       const vx = past.x - ox, vy = ty - oy, vz = past.z - oz;
       const d = Math.hypot(vx, vy, vz);
       if (d > w.meleeRange + 0.45 || d >= bestD) continue;
-      // dentro de un cono de ~40° (más abierto si está pegado)
+      // dentro del cono del golpe (según la forma de atacar del arma; más abierto si está pegado)
       const cos = d > 0.01 ? (vx * dx + vy * dy + vz * dz) / d : 1;
-      if (cos < (d < 1.2 ? 0.3 : 0.76)) continue;
+      if (cos < (d < 1.2 ? 0.3 : w.meleeCone || 0.76)) continue;
       if (!lineOfSight(ox, oy, oz, past.x, ty, past.z, this.map.boxes)) continue;
       best = q; bestD = d;
     }

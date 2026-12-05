@@ -13,6 +13,8 @@ import { Ragdoll, type RagdollPush } from "./ragdoll";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import { PLAYER_HEIGHT } from "../../shared/src/constants";
 import { gearItem, type Look } from "../../shared/src/gear";
+import type { MeleeStyle } from "../../shared/src/weapons";
+import { motionAt, styleOf, type MotionKey } from "./meleestyles";
 
 const loader = fixLoader(new GLTFLoader());
 loader.setMeshoptDecoder(MeshoptDecoder);
@@ -141,6 +143,8 @@ export interface Character {
   holdWeapon(o: THREE.Object3D | null, kind: WeaponHold): void;
   /** Pasa a la postura de tiro durante unos segundos (por ejemplo, al disparar). */
   aim(seconds?: number): void;
+  /** Golpe con el arma blanca en la mano: su forma de atacar, cuánto dura y qué variante (golpe, revés...). */
+  swing(style: MeleeStyle | undefined, seconds: number, variant: number): void;
   /** Al morir: el cuerpo cae por física y el arma se suelta. `false` si este esqueleto no lo permite. */
   ragdoll(push: RagdollPush): boolean;
   /** Avanza la caída. */
@@ -651,11 +655,19 @@ export function buildCharacter(skinId: string): Character | null {
   };
 
   /** Coloca el arma y resuelve brazos, manos, dedos, torso y cabeza para una postura. */
-  const solvePose = (o: THREE.Object3D, g: THREE.Group, pts: ReturnType<typeof gripPoints>, kind: WeaponHold, mode: "carry" | "aim"): PoseSnap => {
+  const solvePose = (o: THREE.Object3D, g: THREE.Group, pts: ReturnType<typeof gripPoints>, kind: WeaponHold, mode: "carry" | "aim", key?: MotionKey): PoseSnap => {
     resetPose();
     const carry = mode === "carry";
-    // torso de perfil al apuntar con rifle (el hombro izquierdo adelante); de frente al llevarla
-    const twist = carry ? (kind === "rifle" ? -0.08 : 0) : kind === "rifle" ? -0.3 : kind === "melee" ? -0.15 : 0;
+    // pose de un golpe de arma blanca (de meleestyles.ts, en el espacio de la cámara: X derecha, -Z al
+    // frente) pasada al espacio del modelo (X izquierda, Z al frente)
+    // la punta del arma va adonde se ve en primera persona; el brazo se estira hacia ella
+    const tipCam = key ? key.p.clone().addScaledVector(key.b, 0.9) : null;
+    let kb = tipCam ? new THREE.Vector3(-tipCam.x, tipCam.y, -tipCam.z).normalize() : null;
+    const kc = key ? new THREE.Vector3(-key.cut.x, key.cut.y, -key.cut.z) : null;
+    // torso de perfil al apuntar con rifle (el hombro izquierdo adelante); de frente al llevarla; en un
+    // golpe, el torso acompaña a la hoja (gira a la derecha al armar y a la izquierda al cortar)
+    const twist = kb ? THREE.MathUtils.clamp(kb.x * 0.42, -0.42, 0.42)
+      : carry ? (kind === "rifle" ? -0.08 : 0) : kind === "rifle" ? -0.3 : kind === "melee" ? -0.15 : 0;
     turnBone(chest, Y, twist);
     const shoulder = upR ? wp(upR) : new THREE.Vector3(-0.19, 1.42, 0);
     if (kind === "rifle" && carry) {
@@ -671,6 +683,29 @@ export function buildCharacter(skinId: string): Character | null {
       o.position.copy(pts.grip).negate();
       if (carry) { g.position.set(-0.06, shoulder.y - 0.4, 0.3); g.quaternion.setFromEuler(new THREE.Euler(0.55, 0.12, 0, "YXZ")); }
       else { g.position.set(-0.05, shoulder.y - 0.25, 0.42); g.quaternion.setFromEuler(new THREE.Euler(0.12, 0.05, 0, "YXZ")); }
+    } else if (key && kb) {
+      // golpe: la mano donde la pone la pose (desde los ojos, sin pasar del largo del brazo) y la hoja
+      // hacia donde apunta la pose
+      o.position.copy(pts.grip).negate();
+      const eye = new THREE.Vector3(0, shoulder.y + 0.22, 0.08);
+      const tip = eye.add(new THREE.Vector3(-tipCam!.x, tipCam!.y, -tipCam!.z));
+      const arm = lenR[0] + lenR[1] > 0 ? lenR[0] + lenR[1] : 0.55;
+      g.position.copy(shoulder).add(tip.clone().sub(shoulder).setLength(arm * 0.72));
+      kb = tip.sub(g.position).normalize();
+      const upHint = Math.abs(kb.y) > 0.9 ? Z : Y;
+      g.quaternion.copy(weaponQuat(kb, upHint));
+      if (meleeEdge) {
+        // el filo hacia donde corre la hoja
+        const full = g.quaternion.clone().multiply(new THREE.Quaternion().setFromAxisAngle(Y, Math.PI));
+        const blade = new THREE.Vector3(0, 0, -1).applyQuaternion(full);
+        const e = meleeEdge.clone().applyQuaternion(full);
+        e.addScaledVector(blade, -e.dot(blade)).normalize();
+        const want = kc!.clone().addScaledVector(blade, -blade.dot(kc!));
+        if (want.lengthSq() < 1e-4) want.copy(Y).addScaledVector(blade, -blade.y);
+        want.normalize();
+        const ang = Math.atan2(blade.dot(e.clone().cross(want)), e.dot(want));
+        g.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(blade, ang));
+      }
     } else {
       o.position.copy(pts.grip).negate();
       g.position.set(-0.17, shoulder.y - 0.42, 0.27);
@@ -741,25 +776,51 @@ export function buildCharacter(skinId: string): Character | null {
     }
     // la cabeza sigue mirando al frente aunque el torso gire; al apuntar baja hacia la mira
     turnBone(head, Y, -twist);
-    turnBone(head, X, carry ? 0.04 : kind === "rifle" ? 0.13 : 0.08);
+    turnBone(head, X, carry ? 0.04 : kind === "rifle" ? 0.13 : key ? 0.04 : 0.08);
     if (!carry && kind === "rifle") turnBone(head, Z, 0.07);
     return { q: new Map(posed.map((b) => [b, b.quaternion.clone()])), gp: g.position.clone(), gq: g.quaternion.clone() };
   };
 
-  const applyBlend = (t: number) => {
-    if (!snaps || !held) return;
-    const { carry, aim } = snaps;
+  /** Mezcla dos posturas (`t` = 0 la primera, 1 la segunda). */
+  const blendSnaps = (from: PoseSnap, to: PoseSnap, t: number) => {
+    if (!held) return;
     for (const b of posed) {
-      const a = carry.q.get(b), c = aim.q.get(b);
+      const a = from.q.get(b), c = to.q.get(b);
       if (a && c) b.quaternion.slerpQuaternions(a, c, t);
     }
-    held.position.lerpVectors(carry.gp, aim.gp, t);
-    held.quaternion.slerpQuaternions(carry.gq, aim.gq, t);
+    held.position.lerpVectors(from.gp, to.gp, t);
+    held.quaternion.slerpQuaternions(from.gq, to.gq, t);
+  };
+  const applyBlend = (t: number) => { if (snaps) blendSnaps(snaps.carry, snaps.aim, t); };
+
+  // ---- Golpes de arma blanca: las poses de cada golpe se calculan la primera vez que hacen falta ----
+  let meleeHold: { o: THREE.Object3D; g: THREE.Group; pts: ReturnType<typeof gripPoints> } | null = null;
+  let swingSnaps = new WeakMap<MotionKey, PoseSnap>();
+  let swingKeys: MotionKey[] | null = null, swingStart = 0, swingDur = 0.4;
+  const snapFor = (k: MotionKey): PoseSnap => {
+    if (!snaps || !meleeHold || k.t <= 0 || k.t >= 1) return snaps!.aim; // reposo = postura de guardia
+    let sn = swingSnaps.get(k);
+    if (!sn) {
+      const keepO = meleeHold.o.position.clone();
+      sn = solvePose(meleeHold.o, meleeHold.g, meleeHold.pts, "melee", "aim", k);
+      meleeHold.o.position.copy(keepO);
+      swingSnaps.set(k, sn);
+    }
+    return sn;
+  };
+  const swing = (style: MeleeStyle | undefined, seconds: number, variant: number) => {
+    if (!snaps || !meleeHold || animMode) return;
+    const m = styleOf(style);
+    swingKeys = m.variants[variant % m.variants.length];
+    swingStart = clock; swingDur = Math.max(0.2, seconds);
+    for (const k of swingKeys) snapFor(k);
+    aimUntil = clock + seconds + 1.2;
   };
 
   const holdWeapon = (o: THREE.Object3D | null, kind: WeaponHold) => {
     held?.removeFromParent();
     held = null; snaps = null; animMode = false;
+    meleeHold = null; swingKeys = null; swingSnaps = new WeakMap();
     if (action) { action.stop(); restoreBind(); }
     resetPose();
     if (!o) { defaultArms(); return; }
@@ -804,6 +865,7 @@ export function buildCharacter(skinId: string): Character | null {
       aimSnap.gp.add(shift);
     }
     o.position.copy(oCarry);
+    if (kind === "melee") meleeHold = { o, g, pts };
     aimT = 0;
     applyBlend(0);
   };
@@ -831,7 +893,12 @@ export function buildCharacter(skinId: string): Character | null {
     lean.rotation.x = -0.7 * slide;
     lean.position.set(0, -0.36 * slide, 0.58 * slide);
     if (animMode && mixer) mixer.update(dt);
-    if (snaps) {
+    if (snaps && swingKeys) {
+      // golpe en curso: de pose en pose según la forma de atacar del arma
+      const ph = (clock - swingStart) / swingDur;
+      if (ph >= 1) { swingKeys = null; aimT = 1; applyBlend(1); }
+      else { const { a, b, t } = motionAt(swingKeys, ph); blendSnaps(snapFor(a), snapFor(b), t); }
+    } else if (snaps) {
       const target = clock < aimUntil ? 1 : 0;
       if (Math.abs(target - aimT) > 1e-3) {
         aimT += (target - aimT) * Math.min(1, dt * (target > aimT ? 12 : 4));
@@ -1046,7 +1113,7 @@ export function buildCharacter(skinId: string): Character | null {
     body.updateMatrixWorld(true);
   };
 
-  return { body, update, setGear, holdWeapon, aim: aimFor, ragdoll, ragdollUpdate: (dt: number) => rag?.update(dt), ragdollEnd };
+  return { body, update, setGear, holdWeapon, aim: aimFor, swing, ragdoll, ragdollUpdate: (dt: number) => rag?.update(dt), ragdollEnd };
 }
 
 /** Lugar del rifle original de un soldado animado, en el espacio de su nodo: empuñadura y orientación. */

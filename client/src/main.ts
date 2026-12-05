@@ -23,6 +23,7 @@ import { createMenu, loadState, type Settings } from "./menu";
 import { music } from "./music";
 import { Reticles } from "./reticles";
 import { setRagdollWorld } from "./ragdoll";
+import { styleOf, swingSeconds } from "./meleestyles";
 
 // Dirección del servidor de juego. En producción se define con VITE_SERVER_URL; si no, se usa la
 // misma dirección de la página bajo /colyseus (Vite la reenvía al servidor del puerto 2567).
@@ -227,8 +228,20 @@ async function connect(name: string) {
   room.onMessage("swing", (m: SwingMsg) => {
     const o = remoteBuffer.length ? remoteBuffer[remoteBuffer.length - 1].others.get(m.id) : undefined;
     const where = o ? soundAt(o[1], o[3]) : { distance: 20, pan: 0 };
-    const mel = meleeOf(roster.get(m.id)?.loadout?.[2]);
-    if (where.distance < 25) { if (m.hit) sfx.meleeImpact(mel.kind, mel.heft, where); else sfx.meleeSwing(mel.kind, mel.heft, where); }
+    const id = roster.get(m.id)?.loadout?.[2] ?? "";
+    // cada rival alterna sus variantes de golpe (golpe y revés...) igual que se ve en primera persona
+    const n = (remoteSwings.get(m.id) ?? 0) + 1;
+    remoteSwings.set(m.id, n);
+    const style = weaponModel(id)?.meleeStyle;
+    const dur = swingSeconds(weaponStats(id).fireIntervalTicks * DT, style);
+    const whoosh = styleOf(style).whoosh;
+    const cuts = whoosh[n % whoosh.length].map((t) => t * dur);
+    world.getAvatar(m.id)?.meleeSwing(style, dur, n);
+    if (where.distance < 25) {
+      const kind = meleeKind(id);
+      sfx.meleeSwing(id, kind, cuts, where);
+      if (m.hit) sfx.meleeImpact(id, kind, where, cuts[cuts.length - 1] + 0.07);
+    }
   });
   room.onMessage("kill", onKill);
   room.onMessage("hit", onHit);
@@ -350,11 +363,10 @@ function prepareRivals() {
   warming = (warming ?? Promise.resolve()).then(() => job).catch(() => {});
 }
 
-/** Material y peso de un arma blanca (para su sonido). */
-function meleeOf(id: string | undefined) {
-  const m = weaponModel(id ?? "");
-  return { kind: m?.meleeKind ?? "blade", heft: m?.melee === "heavy" ? 1.18 : m?.melee === "light" ? 0.88 : 1 };
-}
+/** Material de un arma blanca (para su sonido si no tiene voz propia). */
+const meleeKind = (id: string | undefined) => weaponModel(id ?? "")?.meleeKind ?? "blade";
+/** Cuántos golpes lleva cada rival (para alternar sus variantes de golpe). */
+const remoteSwings = new Map<number, number>();
 
 /** Distancia y dirección (izquierda/derecha) de un sonido respecto a donde miro. */
 function soundAt(x: number, z: number) {
@@ -442,7 +454,7 @@ function onHit(h: HitMsg) {
   hm.classList.toggle("head", h.headshot);
   flash("hitmarker", 110);
   // golpe de arma blanca: se oye el objeto contra el cuerpo (hoja, madera, metal o energía)
-  if (slotStats[me.weapon]?.meleeRange > 0) { const mel = meleeOf(loadout[me.weapon]); sfx.meleeImpact(mel.kind, mel.heft); }
+  if (slotStats[me.weapon]?.meleeRange > 0) sfx.meleeImpact(loadout[me.weapon], meleeKind(loadout[me.weapon]));
   if (h.kill) sfx.kill();
   else sfx.hit(h.headshot, h.damage);
   world.damageNumber(h.victim, h.damage, h.headshot, h.kill);
@@ -662,9 +674,8 @@ function predictLocalFire(keys: number) {
   if (w.meleeRange > 0) {
     if (!trigger || localFireCooldown > 0 || me.switching) return;
     localFireCooldown = w.fireIntervalTicks;
-    world.swing(w.fireIntervalTicks * DT);
-    const mel = meleeOf(loadout[me.weapon]);
-    sfx.meleeSwing(mel.kind, mel.heft);
+    const cuts = world.swing(w.fireIntervalTicks * DT);
+    sfx.meleeSwing(loadout[me.weapon], meleeKind(loadout[me.weapon]), cuts);
     shake = Math.min(0.05, shake + 0.006);
     return;
   }

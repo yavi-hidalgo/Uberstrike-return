@@ -6,7 +6,7 @@ import { WebSocketTransport } from "@colyseus/ws-transport";
 import { Client, type Room } from "colyseus.js";
 import { ArenaRoom, FRAG_LIMIT, INTERMISSION_MS, REMATCH_DELAY_MS } from "../src/ArenaRoom";
 import { DT, KEY, MOVE_SPEED, SWITCH_TICKS, VISIBILITY_GRACE_MS } from "../../shared/src/constants";
-import { DEFAULT_PRIMARY, DEFAULT_SECONDARY, weaponStats } from "../../shared/src/weapons";
+import { DEFAULT_PRIMARY, DEFAULT_SECONDARY, WEAPON_MODELS, weaponStats } from "../../shared/src/weapons";
 const WEAPON = weaponStats(DEFAULT_PRIMARY);
 const PISTOL = weaponStats(DEFAULT_SECONDARY);
 import type { SnapshotMsg } from "../../shared/src/protocol";
@@ -360,6 +360,15 @@ test("contenedores abiertos: se entra por la hoja abierta y el fondo detiene las
   // desde dentro, un disparo hacia el fondo choca con la pared trasera
   const t = rayMap(s.x, s.y + 1.6, s.z, 0, 0, 1, 50, m.boxes);
   assert.ok(Math.abs((s.z + t) - (c.z + c.d / 2 - 0.14)) < 0.05);
+});
+
+test("armas blancas: cada una con su forma de atacar (alcance y ancho del golpe)", () => {
+  const melee = WEAPON_MODELS.filter((m) => m.category === "melee");
+  assert.ok(melee.every((m) => m.meleeStyle), "todas las armas blancas tienen forma de atacar");
+  const slash = weaponStats("778d3dfe4c"), thrust = weaponStats("0c15905a8d"), sweep = weaponStats("48095b439e");
+  // la estocada llega más lejos pero es estrecha; el barrido es más ancho (coseno más bajo)
+  assert.ok(thrust.meleeRange > slash.meleeRange && thrust.meleeCone > slash.meleeCone);
+  assert.ok(sweep.meleeCone < slash.meleeCone && sweep.meleeRange === slash.meleeRange);
 });
 
 test("arma blanca: ranura 3, golpea de cerca, no gasta munición y da más velocidad", async () => {

@@ -4,6 +4,11 @@
 export type Category = "rifle" | "smg" | "shotgun" | "sniper" | "pistol" | "melee" | "cannon";
 export type MeleeClass = "light" | "medium" | "heavy";
 export type MeleeKind = "blade" | "wood" | "metal" | "energy";
+/**
+ * Forma de atacar de un arma blanca: tajo en diagonal, hachazo corto, barrido horizontal, golpe desde
+ * arriba, estocada, tajo pesado de arriba abajo, doble corte en X o gancho de revés.
+ */
+export type MeleeStyle = "slash" | "chop" | "sweep" | "smash" | "thrust" | "cleave" | "flurry" | "hook";
 export type CannonKind = "rocket" | "plasma" | "rail" | "minigun";
 
 export interface WeaponModel {
@@ -17,6 +22,8 @@ export interface WeaponModel {
   melee?: MeleeClass;
   /** Arma blanca: de qué es la parte que golpea (cambia el sonido): hoja, madera, metal o energía. */
   meleeKind?: MeleeKind;
+  /** Arma blanca: cómo ataca (cambia la animación, el alcance y lo ancho del golpe). */
+  meleeStyle?: MeleeStyle;
   /** Cañón: cohete o plasma (proyectil con explosión), riel (rayo) o minigun. */
   cannon?: CannonKind;
   /** Pack de brazos animados en primera persona (los demás jugadores ven `thirdPerson`). */
@@ -47,6 +54,8 @@ export interface WeaponStats {
   speedK: number;
   /** Arma blanca: alcance del golpe en metros (0 = no es arma blanca). */
   meleeRange: number;
+  /** Arma blanca: coseno del medio ángulo del golpe (más bajo = golpe más ancho). */
+  meleeCone: number;
   /** Proyectil con explosión (cañones de cohete y plasma). */
   projectile: { speed: number; radius: number; gravity: number; splash: number } | null;
 }
@@ -54,7 +63,7 @@ export interface WeaponStats {
 /** Reglas base de cada tipo de arma. */
 const base = (o: Partial<WeaponStats> & Pick<WeaponStats, "damage" | "headshotDamage" | "fireIntervalTicks" | "range" | "magazine" | "reloadTicks">): WeaponStats => ({
   semiAuto: false, pellets: 1, spread: 0.005, hipK: 2, bloom: 0.1, bloomK: 2, moveSpread: 0.01, zoomFov: 55, scope: false,
-  falloffStart: 30, falloffEnd: 80, falloffMin: 0.6, energy: false, speedK: 1, meleeRange: 0, projectile: null, ...o,
+  falloffStart: 30, falloffEnd: 80, falloffMin: 0.6, energy: false, speedK: 1, meleeRange: 0, meleeCone: 0, projectile: null, ...o,
 });
 export const CATEGORY_STATS: Record<Category, WeaponStats> = {
   // Rifle: preciso apuntando, se descontrola en ráfagas largas, buen alcance
@@ -68,7 +77,7 @@ export const CATEGORY_STATS: Record<Category, WeaponStats> = {
   // Pistola: precisa tiro a tiro, se abre si se dispara muy rápido
   pistol: base({ damage: 26, headshotDamage: 52, fireIntervalTicks: 5, semiAuto: true, range: 80, magazine: 12, reloadTicks: 33, spread: 0.006, hipK: 1.8, bloom: 0.22, bloomK: 2.5, moveSpread: 0.008, zoomFov: 56, falloffStart: 18, falloffEnd: 50, falloffMin: 0.5 }),
   // Arma blanca (valores de la clase media; ver MELEE_CLASS)
-  melee: base({ damage: 65, headshotDamage: 65, fireIntervalTicks: 15, semiAuto: false, range: 2.6, magazine: 0, reloadTicks: 0, spread: 0, hipK: 1, bloom: 0, bloomK: 0, moveSpread: 0, zoomFov: 0, falloffStart: 99, falloffEnd: 100, falloffMin: 1, speedK: 1.1, meleeRange: 2.6 }),
+  melee: base({ damage: 65, headshotDamage: 65, fireIntervalTicks: 15, semiAuto: false, range: 2.6, magazine: 0, reloadTicks: 0, spread: 0, hipK: 1, bloom: 0, bloomK: 0, moveSpread: 0, zoomFov: 0, falloffStart: 99, falloffEnd: 100, falloffMin: 1, speedK: 1.1, meleeRange: 2.6, meleeCone: 0.76 }),
   // Cañón (valores del lanzacohetes; ver CANNON_KIND)
   cannon: base({ damage: 110, headshotDamage: 110, fireIntervalTicks: 36, semiAuto: true, range: 150, magazine: 4, reloadTicks: 80, spread: 0, hipK: 1, bloom: 0, bloomK: 0, moveSpread: 0.004, zoomFov: 50, falloffStart: 999, falloffEnd: 1000, falloffMin: 1, speedK: 0.92, projectile: { speed: 38, radius: 5, gravity: 0, splash: 95 } }),
 };
@@ -78,6 +87,22 @@ export const MELEE_CLASS: Record<MeleeClass, Partial<WeaponStats>> = {
   light: { damage: 45, headshotDamage: 45, fireIntervalTicks: 10, meleeRange: 2.3, range: 2.3, speedK: 1.14 },
   medium: { damage: 65, headshotDamage: 65, fireIntervalTicks: 15, meleeRange: 2.6, range: 2.6, speedK: 1.1 },
   heavy: { damage: 90, headshotDamage: 90, fireIntervalTicks: 23, meleeRange: 2.9, range: 2.9, speedK: 1.06 },
+};
+
+/**
+ * Formas de atacar: `reach` suma al alcance y `cone` es lo ancho del golpe (coseno del medio ángulo:
+ * 0.76 ≈ 40°, 0.6 ≈ 53°, 0.9 ≈ 26°). Los barridos alcanzan a quien está de lado; las estocadas llegan
+ * más lejos pero hay que apuntar bien.
+ */
+export const MELEE_STYLES: Record<MeleeStyle, { name: string; reach: number; cone: number }> = {
+  slash: { name: "tajos en diagonal", reach: 0, cone: 0.76 },
+  chop: { name: "hachazos cortos", reach: -0.1, cone: 0.8 },
+  sweep: { name: "barridos horizontales", reach: 0, cone: 0.6 },
+  smash: { name: "golpes desde arriba", reach: 0.15, cone: 0.84 },
+  thrust: { name: "estocadas", reach: 0.45, cone: 0.9 },
+  cleave: { name: "tajos pesados", reach: 0.1, cone: 0.66 },
+  flurry: { name: "doble corte en X", reach: -0.05, cone: 0.72 },
+  hook: { name: "ganchos de revés", reach: 0, cone: 0.62 },
 };
 
 /** Tipos de cañón. `damage` es el impacto directo; `splash` el daño máximo de la explosión. */
@@ -142,21 +167,21 @@ export const WEAPON_MODELS: WeaponModel[] = [
   { id: "a2f03e4836", name: "Bullpup Revolver", author: "igor.tesV", category: "pistol", futuristic: false, source: "https://sketchfab.com/3d-models/none-a2f03e4836124c82a69098dd09fa726c" },
   { id: "c254bb8ee0", name: "Revólver Navy Colt 1851", author: "Johan Pindeville", category: "pistol", futuristic: false, source: "https://sketchfab.com/3d-models/none-c254bb8ee01a4d9db9e6bbdc652d6c11" },
   { id: "6e62a5c020", name: "Revólver", author: "Mik Santos", category: "pistol", futuristic: false, source: "https://sketchfab.com/3d-models/none-6e62a5c020024d47aac3782910e40d13" },
-  { id: "778d3dfe4c", name: "Katana Oni Koroshi", author: "Sky_Hunter", category: "melee", futuristic: false, source: "https://sketchfab.com/3d-models/none-778d3dfe4cc549dd93c9bdc5ad78a420", melee: "medium", meleeKind: "blade" },
-  { id: "6b27a5a86d", name: "Soulsucker", author: "tuomaspaul", category: "melee", futuristic: true, source: "https://sketchfab.com/3d-models/none-6b27a5a86dad4d13a6ff02ab5a1dcbce", melee: "heavy", meleeKind: "energy" },
-  { id: "425e6efd8d", name: "Bate con clavos", author: "_", category: "melee", futuristic: false, source: "https://sketchfab.com/3d-models/none-425e6efd8d81408fa63ff2c2962840d1", melee: "medium", meleeKind: "wood" },
-  { id: "75ba882dd7", name: "Palanca", author: "Superior", category: "melee", futuristic: false, source: "https://sketchfab.com/3d-models/none-75ba882dd7114eca8d58b73e303cd269", melee: "medium", meleeKind: "metal" },
-  { id: "b91d507622", name: "Levitron, espadón", author: "Wawann", category: "melee", futuristic: true, source: "https://sketchfab.com/3d-models/none-b91d50762282401cacbdbf8e563f8a4c", melee: "heavy", meleeKind: "energy" },
-  { id: "48095b439e", name: "Bate", author: "Pablo88", category: "melee", futuristic: false, source: "https://sketchfab.com/3d-models/none-48095b439ec5464db93337b2c3457fcc", melee: "medium", meleeKind: "wood" },
-  { id: "340a3bed23", name: "Machete", author: "Belonosoff", category: "melee", futuristic: false, source: "https://sketchfab.com/3d-models/none-340a3bed238f48b0aa169c38e1e75066", melee: "light", meleeKind: "blade" },
-  { id: "80d9caaa1f", name: "Katana No Name", author: "Wawann", category: "melee", futuristic: true, source: "https://sketchfab.com/3d-models/none-80d9caaa1fa04502af666135196456e1", melee: "light", meleeKind: "blade" },
-  { id: "d0c12e5781", name: "Espadón futurista", author: "Kai Xiang", category: "melee", futuristic: true, source: "https://sketchfab.com/3d-models/none-d0c12e5781b7400fb8268452cde79533", melee: "heavy", meleeKind: "blade" },
-  { id: "e3caffae38", name: "Neon Blade", author: "Wawann", category: "melee", futuristic: true, source: "https://sketchfab.com/3d-models/none-e3caffae38ff43aea3476cea700b6a00", melee: "medium", meleeKind: "energy" },
-  { id: "5ea945cb4d", name: "Pala vieja", author: "Oliver Triplett", category: "melee", futuristic: false, source: "https://sketchfab.com/3d-models/none-5ea945cb4d9a4bd387fb9d6ed74527f1", melee: "heavy", meleeKind: "metal" },
-  { id: "0c15905a8d", name: "Espada futurista", author: "mazazaker", category: "melee", futuristic: true, source: "https://sketchfab.com/3d-models/none-0c15905a8d51444b91a20ba2c311fbc2", melee: "medium", meleeKind: "energy" },
-  { id: "23975f3cbb", name: "Katana futurista", author: "SkillingBlack21", category: "melee", futuristic: true, source: "https://sketchfab.com/3d-models/none-23975f3cbb484a91b8c699a5bae9f1f8", melee: "light", meleeKind: "blade" },
-  { id: "a402ec2c06", name: "Pala", author: "MaX3Dd", category: "melee", futuristic: false, source: "https://sketchfab.com/3d-models/none-a402ec2c06d04bd09b301c2a76d2f630", melee: "heavy", meleeKind: "metal" },
-  { id: "b60ea3fea9", name: "Khopesh futurista", author: "valterjherson1", category: "melee", futuristic: true, source: "https://sketchfab.com/3d-models/none-b60ea3fea9fa4cecbbdb47b37db64f25", melee: "medium", meleeKind: "blade" },
+  { id: "778d3dfe4c", name: "Katana Oni Koroshi", author: "Sky_Hunter", category: "melee", futuristic: false, source: "https://sketchfab.com/3d-models/none-778d3dfe4cc549dd93c9bdc5ad78a420", melee: "medium", meleeKind: "blade", meleeStyle: "slash" },
+  { id: "6b27a5a86d", name: "Soulsucker", author: "tuomaspaul", category: "melee", futuristic: true, source: "https://sketchfab.com/3d-models/none-6b27a5a86dad4d13a6ff02ab5a1dcbce", melee: "heavy", meleeKind: "energy", meleeStyle: "cleave" },
+  { id: "425e6efd8d", name: "Bate con clavos", author: "_", category: "melee", futuristic: false, source: "https://sketchfab.com/3d-models/none-425e6efd8d81408fa63ff2c2962840d1", melee: "medium", meleeKind: "wood", meleeStyle: "smash" },
+  { id: "75ba882dd7", name: "Palanca", author: "Superior", category: "melee", futuristic: false, source: "https://sketchfab.com/3d-models/none-75ba882dd7114eca8d58b73e303cd269", melee: "medium", meleeKind: "metal", meleeStyle: "chop" },
+  { id: "b91d507622", name: "Levitron, espadón", author: "Wawann", category: "melee", futuristic: true, source: "https://sketchfab.com/3d-models/none-b91d50762282401cacbdbf8e563f8a4c", melee: "heavy", meleeKind: "energy", meleeStyle: "sweep" },
+  { id: "48095b439e", name: "Bate", author: "Pablo88", category: "melee", futuristic: false, source: "https://sketchfab.com/3d-models/none-48095b439ec5464db93337b2c3457fcc", melee: "medium", meleeKind: "wood", meleeStyle: "sweep" },
+  { id: "340a3bed23", name: "Machete", author: "Belonosoff", category: "melee", futuristic: false, source: "https://sketchfab.com/3d-models/none-340a3bed238f48b0aa169c38e1e75066", melee: "light", meleeKind: "blade", meleeStyle: "chop" },
+  { id: "80d9caaa1f", name: "Katana No Name", author: "Wawann", category: "melee", futuristic: true, source: "https://sketchfab.com/3d-models/none-80d9caaa1fa04502af666135196456e1", melee: "light", meleeKind: "blade", meleeStyle: "flurry" },
+  { id: "d0c12e5781", name: "Espadón futurista", author: "Kai Xiang", category: "melee", futuristic: true, source: "https://sketchfab.com/3d-models/none-d0c12e5781b7400fb8268452cde79533", melee: "heavy", meleeKind: "blade", meleeStyle: "cleave" },
+  { id: "e3caffae38", name: "Neon Blade", author: "Wawann", category: "melee", futuristic: true, source: "https://sketchfab.com/3d-models/none-e3caffae38ff43aea3476cea700b6a00", melee: "medium", meleeKind: "energy", meleeStyle: "slash" },
+  { id: "5ea945cb4d", name: "Pala vieja", author: "Oliver Triplett", category: "melee", futuristic: false, source: "https://sketchfab.com/3d-models/none-5ea945cb4d9a4bd387fb9d6ed74527f1", melee: "heavy", meleeKind: "metal", meleeStyle: "smash" },
+  { id: "0c15905a8d", name: "Espada futurista", author: "mazazaker", category: "melee", futuristic: true, source: "https://sketchfab.com/3d-models/none-0c15905a8d51444b91a20ba2c311fbc2", melee: "medium", meleeKind: "energy", meleeStyle: "thrust" },
+  { id: "23975f3cbb", name: "Katana futurista", author: "SkillingBlack21", category: "melee", futuristic: true, source: "https://sketchfab.com/3d-models/none-23975f3cbb484a91b8c699a5bae9f1f8", melee: "light", meleeKind: "blade", meleeStyle: "flurry" },
+  { id: "a402ec2c06", name: "Pala", author: "MaX3Dd", category: "melee", futuristic: false, source: "https://sketchfab.com/3d-models/none-a402ec2c06d04bd09b301c2a76d2f630", melee: "heavy", meleeKind: "metal", meleeStyle: "thrust" },
+  { id: "b60ea3fea9", name: "Khopesh futurista", author: "valterjherson1", category: "melee", futuristic: true, source: "https://sketchfab.com/3d-models/none-b60ea3fea9fa4cecbbdb47b37db64f25", melee: "medium", meleeKind: "blade", meleeStyle: "hook" },
   { id: "e2c072b894", name: "Lightgun improvisado", author: "Christian Rudorff", category: "cannon", futuristic: true, source: "https://sketchfab.com/3d-models/none-e2c072b89454484bace2b7675f7577a2", cannon: "plasma" },
   { id: "8f008c3e18", name: "Minigun M134", author: "Alexander_Borisevich", category: "cannon", futuristic: false, source: "https://sketchfab.com/3d-models/none-8f008c3e18934707a834cde8c72364f5", cannon: "minigun" },
   { id: "3cc4cac6aa", name: "Minigun futurista", author: "Andy B", category: "cannon", futuristic: true, source: "https://sketchfab.com/3d-models/none-3cc4cac6aa614f0fbe4a0c46db2a2c8e", cannon: "minigun" },
@@ -191,8 +216,11 @@ export function weaponStats(id: string): WeaponStats {
   // Armas blancas y cañones: sus reglas salen de su clase; solo varía un poco el daño
   if (m.category === "melee" || m.category === "cannon") {
     const k = 0.95 + v * 0.1;
+    const style = m.meleeStyle ? MELEE_STYLES[m.meleeStyle] : null;
+    const reach = style ? Math.round((base.meleeRange + style.reach) * 100) / 100 : base.meleeRange;
     return {
       ...base,
+      ...(style ? { meleeRange: reach, range: reach, meleeCone: style.cone } : {}),
       damage: Math.round(base.damage * k),
       headshotDamage: Math.round(base.headshotDamage * k),
       energy: m.futuristic,

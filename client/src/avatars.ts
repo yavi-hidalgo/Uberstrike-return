@@ -9,7 +9,7 @@ import { MAX_HP, PLAYER_HEIGHT, RESPAWN_MS } from "../../shared/src/constants";
 import type { RagdollPush } from "./ragdoll";
 import { softSprite } from "./textures";
 import { validLook, type Look } from "../../shared/src/gear";
-import { weaponModel } from "../../shared/src/weapons";
+import { weaponModel, type MeleeStyle } from "../../shared/src/weapons";
 import { buildCharacter, loadSkin, shareSkeletons, type Character, type WeaponHold } from "./skins";
 
 const PLAYER_COLORS = [0xd94b3b, 0x3b7dd9, 0x3fae5a, 0xe0a83a, 0x9a5ad9, 0x2fb8b0, 0xd95aa8, 0xe8e8e8];
@@ -268,6 +268,8 @@ export class Avatar {
 
   /** Disparó: pasa un momento a la postura de tiro (culata al hombro). */
   aimPulse() { this.char?.aim(1.8); }
+  /** Golpe con el arma blanca (los demás ven su forma de atacar). */
+  meleeSwing(style: MeleeStyle | undefined, seconds: number, variant: number) { this.char?.swing(style, seconds, variant); }
 
   setName(name: string) {
     if (name === this.name) return;

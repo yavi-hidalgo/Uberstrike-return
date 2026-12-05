@@ -209,7 +209,9 @@ según el mapa.
 | `e_shotgun` | [Futuristic Shotgun](https://opengameart.org/content/futuristic-shotgun) | Michael Klier | CC BY-SA 3.0 |
 | `e_sniper` | [Futuristic Sniper Rifle](https://opengameart.org/content/futuristic-sniper-rifle) | Michael Klier | CC BY-SA 3.0 |
 | `reload_rifle`, `reload_pistol`, `reload_shotgun` | [Gun reload sounds](https://opengameart.org/content/gun-reload-sounds) | SpringySpringo | CC0 |
-| `swing_*`, `melee_clash` | [20 Sword Sound Effects](https://opengameart.org/content/20-sword-sound-effects-attacks-and-clashes) | StarNinjas | CC0 |
+| `air_*` (golpes de aire de las armas blancas) | [Swish - bamboo stick weapon swhoshes](https://opengameart.org/content/swish-bamboo-stick-weapon-swhoshes) | qubodup (Iwan Gabovitch) | CC0 |
+| `crack_*` | [35 wooden cracks/hits/destructions](https://opengameart.org/content/35-wooden-crackshitsdestructions) | Independent.nu | CC0 |
+| `bong_*`, `clank_*` | [27 Metal Audio Samples SFX](https://opengameart.org/content/27-metal-audio-samples-sfx) | blacklodgegames | CC0 |
 | `melee_hit` | [3 Melee sounds](https://opengameart.org/content/3-melee-sounds) | qubodup, editado por remaxim | CC0 |
 | `slice_*` | [80 CC0 RPG SFX](https://opengameart.org/content/80-cc0-rpg-sfx) | rubberduck | CC0 |
 | `wood_*`, `metal_*` | [100 CC0 metal and wood SFX](https://opengameart.org/content/100-cc0-metal-and-wood-sfx) | rubberduck | CC0 |

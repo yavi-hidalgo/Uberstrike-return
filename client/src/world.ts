@@ -550,7 +550,7 @@ export class World {
         if (arms) { this.weapon.setSlotArms(slot, arms); return; }
       }
       const o = await weaponObject(id);
-      if (o) this.weapon.setSlotModel(slot, o, weaponAnchors(o), { melee: def?.category === "melee" });
+      if (o) this.weapon.setSlotModel(slot, o, weaponAnchors(o), { melee: def?.category === "melee", style: def?.meleeStyle });
     }));
   }
 
@@ -733,7 +733,8 @@ export class World {
   }
 
   /** Golpe del arma blanca en primera persona. */
-  swing(seconds: number) { this.weapon.swing(seconds); }
+  /** Golpe propio con el arma blanca; devuelve cuándo corta el aire la hoja (segundos). */
+  swing(interval: number) { return this.weapon.swing(interval); }
 
   /** Número de daño flotando sobre el jugador al que se acertó, y salpicadura. */
   damageNumber(victimId: number, damage: number, headshot: boolean, kill: boolean) {
