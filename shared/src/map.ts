@@ -9,7 +9,7 @@
 // porque una pieza decorativa ya las representa.
 // El suelo es el plano y = 0.
 
-export type Material = "concrete" | "rock" | "wood" | "metal" | "crate" | "invisible";
+export type Material = "concrete" | "rock" | "wood" | "metal" | "crate" | "ground" | "invisible";
 
 export interface Box {
   min: [number, number, number];
@@ -22,6 +22,8 @@ export interface SpawnPoint {
   x: number;
   z: number;
   yaw: number;
+  /** Altura del suelo (si no está, 0). */
+  y?: number;
 }
 
 export type Feature =

@@ -1008,11 +1008,12 @@ function frame(now: number) {
     const a = now / 20000;
     const b = mapDef.bounds;
     const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
-    const rad = Math.max(b.maxX - b.minX, b.maxZ - b.minZ) * (mapDef.model ? 0.55 : 0.37);
-    const h = mapDef.model ? 18 : 4.5;
+    const high = !!(mapDef.model || mapDef.voxel);
+    const rad = Math.max(b.maxX - b.minX, b.maxZ - b.minZ) * (mapDef.model ? 0.55 : mapDef.voxel ? 0.42 : 0.37);
+    const h = mapDef.model ? 18 : mapDef.voxel ? 13 : 4.5;
     // En interiores la cámara gira dentro del hangar (desde afuera no se ve nada)
     if (mapDef.indoor) world.setView(40, 5.5, 21, a * 2, -0.12);
-    else world.setView(cx + Math.sin(a) * rad, h, cz + Math.cos(a) * rad, a, mapDef.model ? -0.38 : -0.12);
+    else world.setView(cx + Math.sin(a) * rad, h, cz + Math.cos(a) * rad, a, high ? -0.38 : -0.12);
   }
 
   updateRemotes(now);

@@ -6,6 +6,7 @@ import {
 import factoryData from "./maps/factory.json";
 import stationData from "./maps/station.json";
 import { expansionBoxes, factoryExpansion, HANGAR, stationHangar, type Expansion } from "./layout";
+import { CUBES } from "./maps/cubes";
 
 export interface MapDef {
   id: string;
@@ -22,6 +23,12 @@ export interface MapDef {
   model?: { file: string; scale: number; groundOffset: number; credit: string; source: string; hide?: string[] };
   /** Ampliación construida por código alrededor del escenario modelado. */
   expansion?: Expansion;
+  /** Mapa de bloques (estilo voxel), de día: el cliente lo dibuja desde la rejilla de shared/src/maps/cubes.ts. */
+  voxel?: boolean;
+  /** Altura del suelo infinito (por defecto 0). -Infinity: mapa en el vacío, sin suelo (caer mata). */
+  groundY?: number;
+  /** Por debajo de esta altura el jugador muere (caída al vacío). */
+  fallKillY?: number;
 }
 
 /** ¿El punto (x, z) tiene espacio libre para un jugador? */
@@ -157,9 +164,19 @@ const station: MapDef = {
   expansion: hangarExp,
 };
 
-export const MAPS: Record<string, MapDef> = { factory, station, observatory };
+const cubes: MapDef = {
+  id: "cubes",
+  name: "Valle Cúbico",
+  boxes: CUBES.boxes,
+  spawns: CUBES.spawns,
+  pickups: CUBES.pickups,
+  bounds: CUBES.bounds,
+  voxel: true,
+};
+
+export const MAPS: Record<string, MapDef> = { factory, station, cubes, observatory };
 /** Mapas que se pueden elegir en el menú. */
-export const PLAYABLE_MAPS = ["factory", "station"];
+export const PLAYABLE_MAPS = ["factory", "station", "cubes"];
 export const DEFAULT_MAP = "factory";
 
 export function mapById(id: unknown): MapDef {

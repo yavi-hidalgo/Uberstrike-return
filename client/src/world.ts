@@ -27,6 +27,9 @@ import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { N8AOPostPass } from "n8ao";
 import { buildExpansion, type ExpansionVisuals } from "./expansion";
+import { buildVoxels, type VoxelVisuals } from "./voxels";
+import { DaySky, DAY_HORIZON, DAY_SUN_DIR } from "./daysky";
+import { CUBES } from "../../shared/src/maps/cubes";
 
 export type Quality = "low" | "medium" | "high";
 
@@ -118,6 +121,8 @@ export class World {
   private sunDir = MOON_DIR.clone();
   private shadowHalf = 0;
   private expansion: ExpansionVisuals | null = null;
+  private voxels: VoxelVisuals | null = null;
+  private daySky: DaySky | null = null;
   private weaponScene = new THREE.Scene();
   private weaponCamera = new THREE.PerspectiveCamera(60, 1, 0.01, 20);
 
@@ -187,7 +192,7 @@ export class World {
     this.scene.add(moon);
     this.sun = moon;
     // Mapas grandes: la sombra cubre un cuadrado alrededor del jugador (más nítida que cubrir todo el mapa)
-    if (mapDef.model && quality !== "low") {
+    if ((mapDef.model || mapDef.voxel) && quality !== "low") {
       this.shadowHalf = quality === "high" ? 48 : 40;
       sc.left = sc.bottom = -this.shadowHalf;
       sc.right = sc.top = this.shadowHalf;
@@ -197,7 +202,7 @@ export class World {
     }
 
     // Mapa: construido por código (observatorio) o escenario modelado (se carga en load())
-    this.map = mapDef.model ? buildPickups(quality, mapDef.pickups) : buildMap(quality);
+    this.map = mapDef.model || mapDef.voxel ? buildPickups(quality, mapDef.pickups) : buildMap(quality);
     this.scene.add(this.map.group);
 
     // Arma en primera persona
@@ -332,6 +337,7 @@ export class World {
 
   private async loadContent() {
     const base = import.meta.env.BASE_URL;
+    if (this.mapDef.voxel) { this.loadVoxelMap(); return; }
     await Promise.all([
       // los objetos sueltos (barriles, rocas, pinos…) solo los usa el mapa hecho por código
       this.mapDef.model ? Promise.resolve() : loadPropModels(),
@@ -370,6 +376,31 @@ export class World {
       if (replaceLamps && o.userData.proceduralLampHead) o.visible = false;
       if (replaceLamps && o.userData.lampPole) { o.scale.y = 3.1 / 3.6; o.position.y = 3.1 / 2; }
     });
+  }
+
+  /** Mapa de bloques, de día: bloques, cielo azul con nubes, sol alto y niebla clara. */
+  private loadVoxelMap() {
+    this.voxels = buildVoxels(CUBES.grid, this.quality);
+    this.scene.add(this.voxels.group);
+    this.env.group.visible = false;
+    this.daySky = new DaySky();
+    this.scene.add(this.daySky.group);
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(this.daySky.skyOnlyScene(), 0.02).texture;
+    pmrem.dispose();
+    this.scene.environmentIntensity = 0.95;
+    this.scene.background = DAY_HORIZON.clone();
+    this.scene.fog = new THREE.FogExp2(DAY_HORIZON.clone(), 0.0085);
+    this.renderer.toneMappingExposure = 1.0;
+    this.sunDir.copy(DAY_SUN_DIR);
+    this.sun.color.set(0xfff0d8);
+    this.sun.intensity = 3.1;
+    const b = this.mapDef.bounds;
+    if (this.shadowHalf === 0) this.sun.position.copy(this.sunDir).multiplyScalar(60).add(new THREE.Vector3((b.minX + b.maxX) / 2, 0, (b.minZ + b.maxZ) / 2));
+    // luz de cielo clara y poco azul, para que las caras a la sombra no se vean frías y oscuras
+    this.hemi.color.set(0xe2ecff);
+    this.hemi.groundColor.set(0x8f7d5c);
+    this.hemi.intensity = 1.45;
   }
 
   /** Escenario modelado (Sketchfab): escalado a metros reales y con la calle en y = 0. */
@@ -826,6 +857,8 @@ export class World {
   render(dt: number, view: { speed: number; onGround: boolean; lookDX: number; lookDY: number; reloading: boolean; alive: boolean; aiming: boolean; ads?: boolean; sprinting?: boolean; sliding?: number; reloadSeconds?: number }) {
     this.time += dt;
     this.env.update(dt, this.time, this.camera.position);
+    this.daySky?.update(this.time, this.camera.position);
+    this.voxels?.update(this.time);
     this.expansion?.update(this.time, this.camera);
     if (this.shadowHalf > 0) {
       // la caja de sombra sigue a la cámara, alineada a la grilla de píxeles de la sombra (sin parpadeo)

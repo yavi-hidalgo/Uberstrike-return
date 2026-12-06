@@ -10,6 +10,15 @@ import type { Box } from "./map";
 import { MAPS, DEFAULT_MAP } from "./maps";
 const MAP_BOXES: Box[] = MAPS[DEFAULT_MAP].boxes;
 
+// Altura del suelo infinito de cada mapa (y = 0 si el mapa no dice otra cosa). Los mapas en el vacío
+// (islas flotantes) no tienen suelo: se cae hasta morir.
+const groundOf = new WeakMap<Box[], number>();
+for (const m of Object.values(MAPS)) if (m.groundY !== undefined) groundOf.set(m.boxes, m.groundY);
+/** Altura del suelo infinito del mapa al que pertenecen estas cajas (-Infinity: no hay suelo). */
+export function groundLevel(boxes: Box[]): number {
+  return groundOf.get(boxes) ?? 0;
+}
+
 export interface MoveState {
   x: number;
   y: number; // pies
@@ -252,8 +261,9 @@ export function stepMove(s: MoveState, keys: number, yaw: number, dt: number, bo
       s.vy = 0;
     }
   }
-  if (s.y <= 0) {
-    s.y = 0;
+  const ground = groundLevel(boxes);
+  if (s.y <= ground) {
+    s.y = ground;
     s.vy = 0;
     s.onGround = true;
   }
@@ -261,7 +271,7 @@ export function stepMove(s: MoveState, keys: number, yaw: number, dt: number, bo
   // y ahora no toca nada, se pega al suelo que haya justo debajo (hasta la altura de un escalón).
   // Más alto que eso (el techo de un contenedor) sí es una caída.
   if (wasGround && !s.onGround && s.vy <= 0) {
-    let floor = s.y - STEP_UP <= 0 ? 0 : -Infinity;
+    let floor = s.y - STEP_UP <= ground ? ground : -Infinity;
     for (const b of cand) {
       const top = b.max[1];
       if (top > s.y + EPS || top < s.y - STEP_UP || top <= floor) continue;
@@ -342,7 +352,7 @@ export function rayMap(
   });
   // suelo
   if (dy < 0) {
-    const t = -oy / dy;
+    const t = (groundLevel(boxes) - oy) / dy;
     if (t >= 0 && t < best) best = t;
   }
   return best;
@@ -365,7 +375,7 @@ export function rayMapHit(
   let normal: [number, number, number] = [0, 0, 0];
   let kind: string | null = hitBox ? hitBox.kind : null;
   if (dy < 0) {
-    const t = -oy / dy;
+    const t = (groundLevel(boxes) - oy) / dy;
     if (t >= 0 && t < best) { best = t; hitBox = null; normal = [0, 1, 0]; kind = "ground"; }
   }
   if (hitBox) {

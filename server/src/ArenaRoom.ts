@@ -669,7 +669,7 @@ export class ArenaRoom extends Room {
         bestSpawn = s;
       }
     }
-    Object.assign(p.move, { x: bestSpawn.x, y: 0, z: bestSpawn.z, vy: 0, onGround: true, stamina: STAMINA_MAX, staminaCd: 0, sprinting: false, sprintLock: false });
+    Object.assign(p.move, { x: bestSpawn.x, y: bestSpawn.y ?? 0, z: bestSpawn.z, vy: 0, onGround: true, stamina: STAMINA_MAX, staminaCd: 0, sprinting: false, sprintLock: false });
     p.yaw = bestSpawn.yaw;
     p.pitch = 0;
     p.hp = p.maxHp;
