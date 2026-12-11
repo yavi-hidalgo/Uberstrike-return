@@ -669,7 +669,7 @@ export class ArenaRoom extends Room {
         bestSpawn = s;
       }
     }
-    Object.assign(p.move, { x: bestSpawn.x, y: 0, z: bestSpawn.z, vy: 0, onGround: true, stamina: STAMINA_MAX, staminaCd: 0, sprinting: false, sprintLock: false });
+    Object.assign(p.move, { x: bestSpawn.x, y: bestSpawn.y ?? 0, z: bestSpawn.z, vy: 0, onGround: true, stamina: STAMINA_MAX, staminaCd: 0, sprinting: false, sprintLock: false, slide: 0, pad: 0 });
     p.yaw = bestSpawn.yaw;
     p.pitch = 0;
     p.hp = p.maxHp;
@@ -790,7 +790,7 @@ export class ArenaRoom extends Room {
           x: r.move.x, y: r.move.y, z: r.move.z, vy: r.move.vy, g: r.move.onGround,
           vx: r.move.vx ?? 0, vz: r.move.vz ?? 0,
           sl: r.move.slide ?? 0, sc: r.move.slideCd ?? 0, sk: !!r.move.slideKey,
-          st: r.move.stamina ?? STAMINA_MAX, stc: r.move.staminaCd ?? 0, sp: !!r.move.sprinting, spl: !!r.move.sprintLock,
+          st: r.move.stamina ?? STAMINA_MAX, stc: r.move.staminaCd ?? 0, sp: !!r.move.sprinting, spl: !!r.move.sprintLock, pd: r.move.pad ?? 0,
           yaw: r.yaw,
           seq: r.lastSeq,
           hp: r.hp,

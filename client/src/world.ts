@@ -27,6 +27,7 @@ import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { N8AOPostPass } from "n8ao";
 import { buildExpansion, type ExpansionVisuals } from "./expansion";
+import { buildHipercubo, ROOM_FOG, type CubeRoomVisuals } from "./hipercubo";
 
 export type Quality = "low" | "medium" | "high";
 
@@ -118,6 +119,8 @@ export class World {
   private sunDir = MOON_DIR.clone();
   private shadowHalf = 0;
   private expansion: ExpansionVisuals | null = null;
+  /** Sala del Hipercubo (cubos, paredes, trampolines). */
+  private room: CubeRoomVisuals | null = null;
   private weaponScene = new THREE.Scene();
   private weaponCamera = new THREE.PerspectiveCamera(60, 1, 0.01, 20);
 
@@ -196,8 +199,24 @@ export class World {
       moon.shadow.normalBias = 0.04;
     }
 
-    // Mapa: construido por código (observatorio) o escenario modelado (se carga en load())
-    this.map = mapDef.model ? buildPickups(quality, mapDef.pickups) : buildMap(quality);
+    // Sala cerrada (Hipercubo): luz desde el techo, casi vertical, y la sombra cubre toda la sala
+    if (mapDef.cubeRoom) {
+      this.sunDir.set(20, 95, 30).normalize();
+      moon.position.copy(this.sunDir).multiplyScalar(100);
+      moon.target.position.set(0, 0, 0);
+      sc.left = sc.bottom = -62;
+      sc.right = sc.top = 62;
+      sc.near = 30;
+      sc.far = 170;
+      moon.color.set(0xffffff);
+    }
+
+    // Mapa: construido por código (observatorio y Hipercubo) o escenario modelado (se carga en load())
+    if (mapDef.cubeRoom) {
+      this.room = buildHipercubo(quality, this.renderer.capabilities.getMaxAnisotropy());
+      this.scene.add(this.room.group);
+    }
+    this.map = mapDef.model || mapDef.cubeRoom ? buildPickups(quality, mapDef.pickups) : buildMap(quality);
     this.scene.add(this.map.group);
 
     // Arma en primera persona
@@ -332,6 +351,7 @@ export class World {
 
   private async loadContent() {
     const base = import.meta.env.BASE_URL;
+    if (this.mapDef.cubeRoom) { this.lightRoom(); return; }
     await Promise.all([
       // los objetos sueltos (barriles, rocas, pinos…) solo los usa el mapa hecho por código
       this.mapDef.model ? Promise.resolve() : loadPropModels(),
@@ -371,6 +391,30 @@ export class World {
       if (replaceLamps && o.userData.lampPole) { o.scale.y = 3.1 / 3.6; o.position.y = 3.1 / 2; }
     });
   }
+
+  /**
+   * Hipercubo: sala cerrada sin cielo. Luz blanca fría desde el techo, bruma azul clara y reflejos
+   * sacados de una foto de la propia sala desde el centro.
+   */
+  private lightRoom() {
+    this.env.group.visible = false;
+    this.scene.background = new THREE.Color(0x04070f);
+    this.hemi.color.set(0xeef3ff);
+    this.hemi.groundColor.set(0x5e7bc8);
+    this.hemi.intensity = 2.3;
+    this.sun.intensity = this.quality === "low" ? 3.6 : 4.4;
+    this.renderer.toneMappingExposure = 1.0;
+    this.scene.fog = null;
+    this.scene.environment = null;
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(this.scene, 0.02, 0.5, 260, { position: new THREE.Vector3(0, 18, 0) }).texture;
+    this.scene.environmentIntensity = 1.0;
+    pmrem.dispose();
+    this.scene.fog = new THREE.FogExp2(ROOM_FOG, 0.0045);
+  }
+
+  /** Destello del trampolín `i` al lanzar a alguien. */
+  padPulse(i: number) { this.room?.pulse(i); }
 
   /** Escenario modelado (Sketchfab): escalado a metros reales y con la calle en y = 0. */
   private async loadMapModel() {
@@ -827,6 +871,7 @@ export class World {
     this.time += dt;
     this.env.update(dt, this.time, this.camera.position);
     this.expansion?.update(this.time, this.camera);
+    this.room?.update(this.time, this.camera);
     if (this.shadowHalf > 0) {
       // la caja de sombra sigue a la cámara, alineada a la grilla de píxeles de la sombra (sin parpadeo)
       const texel = (this.shadowHalf * 2) / this.sun.shadow.mapSize.x;

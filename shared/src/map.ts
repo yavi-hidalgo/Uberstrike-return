@@ -20,6 +20,8 @@ export interface Box {
 
 export interface SpawnPoint {
   x: number;
+  /** Altura de los pies (ausente: el piso). */
+  y?: number;
   z: number;
   yaw: number;
 }

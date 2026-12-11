@@ -16,6 +16,7 @@ import type {
 import { World, loadQuality, type Quality } from "./world";
 import { AutoResolution } from "./autores";
 import { DEFAULT_MAP, MAPS, PLAYABLE_MAPS, mapById } from "../../shared/src/maps";
+import { PAD_RADIUS } from "../../shared/src/hipercubo";
 import { sfx } from "./audio";
 import { weaponFx } from "./fx";
 import { validLook, type Look } from "../../shared/src/gear";
@@ -289,7 +290,7 @@ function onSnapshot(s: SnapshotMsg) {
   // servidor aún no ha procesado. Si alguien hace trampa en su navegador,
   // aquí es donde el servidor lo "devuelve" a la posición real.
   const before = new THREE.Vector3(pred.x, pred.y, pred.z);
-  Object.assign(pred, { x: y.x, y: y.y, z: y.z, vy: y.vy, onGround: y.g, vx: y.vx ?? 0, vz: y.vz ?? 0, slide: y.sl ?? 0, slideCd: y.sc ?? 0, slideKey: !!y.sk, stamina: y.st ?? STAMINA_MAX, staminaCd: y.stc ?? 0, sprinting: !!y.sp, sprintLock: !!y.spl });
+  Object.assign(pred, { x: y.x, y: y.y, z: y.z, vy: y.vy, onGround: y.g, vx: y.vx ?? 0, vz: y.vz ?? 0, slide: y.sl ?? 0, slideCd: y.sc ?? 0, slideKey: !!y.sk, stamina: y.st ?? STAMINA_MAX, staminaCd: y.stc ?? 0, sprinting: !!y.sp, sprintLock: !!y.spl, pad: y.pd ?? 0 });
   pending = pending.filter((c) => c.seq > y.seq);
   if (y.alive) {
     // se repiten los inputs pendientes con el arma que el servidor tendrá en cada uno
@@ -321,6 +322,17 @@ function onSnapshot(s: SnapshotMsg) {
     pitch = 0;
     recoilPitch = recoilYaw = bloom = 0;
     lastKiller = null;
+  }
+
+  // Otros lanzados por un trampolín: estaban en el suelo junto a uno y de golpe suben muy rápido
+  const prevSnap = remoteBuffer[remoteBuffer.length - 1];
+  if (mapDef.pads && prevSnap) {
+    for (const o of s.others) {
+      const q = prevSnap.others.get(o[0]);
+      if (!q || q[8] !== 1 || o[8] === 1 || o[2] < q[2] + 0.6) continue;
+      const i = mapDef.pads.findIndex((p) => Math.abs(q[2] - p.y) < 0.1 && Math.hypot(q[1] - p.x, q[3] - p.z) < PAD_RADIUS + 0.7);
+      if (i >= 0) { world.padPulse(i); sfx.jumpPad(soundAt(o[1], o[3])); }
+    }
   }
 
   remoteBuffer.push({ t: serverMs, others: new Map(s.others.map((o) => [o[0], o])) });
@@ -625,9 +637,10 @@ function fixedTick() {
     pending.push(cmd);
     const bx = pred.x, bz = pred.z;
     lastVy = pred.vy;
-    const wasSliding = !!pred.slide;
+    const wasSliding = !!pred.slide, padBefore = pred.pad ?? 0;
     stepMove(pred, keys, cmd.yaw, DT, boxes, cmd.k);
     if (pred.slide && !wasSliding) sfx.slide();
+    if (pred.pad && pred.pad !== padBefore) { sfx.jumpPad(); world.padPulse(pred.pad - 1); }
     // corre de verdad solo si le queda energía (ver stepMove)
     sprinting = !!pred.sprinting && pred.onGround && !pred.slide;
     bloom = Math.max(0, bloom - BLOOM_RECOVERY);
@@ -646,7 +659,7 @@ function footsteps(keys: number) {
   if (pred.onGround && horizSpeed > 1) {
     stepTimer -= DT;
     if (stepTimer <= 0) {
-      sfx.step(pred.y < 0.05);
+      sfx.step(pred.y < 0.05 && !mapDef.cubeRoom); // en el Hipercubo el piso es de paneles, no nieve
       stepTimer = sprinting ? 0.27 : 0.36;
     }
   } else {
@@ -1012,6 +1025,8 @@ function frame(now: number) {
     const h = mapDef.model ? 18 : 4.5;
     // En interiores la cámara gira dentro del hangar (desde afuera no se ve nada)
     if (mapDef.indoor) world.setView(40, 5.5, 21, a * 2, -0.12);
+    // Hipercubo: dentro de la sala, por encima de los cubos del piso, mirando hacia la espiral central
+    else if (mapDef.cubeRoom) world.setView(Math.sin(a * 1.5) * 36, 24, Math.cos(a * 1.5) * 36, a * 1.5, -0.2);
     else world.setView(cx + Math.sin(a) * rad, h, cz + Math.cos(a) * rad, a, mapDef.model ? -0.38 : -0.12);
   }
 

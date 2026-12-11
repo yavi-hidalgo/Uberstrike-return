@@ -6,6 +6,7 @@ import {
 import factoryData from "./maps/factory.json";
 import stationData from "./maps/station.json";
 import { expansionBoxes, factoryExpansion, HANGAR, stationHangar, type Expansion } from "./layout";
+import * as HC from "./hipercubo";
 
 export interface MapDef {
   id: string;
@@ -22,6 +23,10 @@ export interface MapDef {
   model?: { file: string; scale: number; groundOffset: number; credit: string; source: string; hide?: string[] };
   /** Ampliación construida por código alrededor del escenario modelado. */
   expansion?: Expansion;
+  /** Sala cerrada construida por código (Hipercubo): sin cielo ni montañas. */
+  cubeRoom?: boolean;
+  /** Trampolines que lanzan por el aire. */
+  pads?: HC.Pad[];
 }
 
 /** ¿El punto (x, z) tiene espacio libre para un jugador? */
@@ -157,9 +162,20 @@ const station: MapDef = {
   expansion: hangarExp,
 };
 
-export const MAPS: Record<string, MapDef> = { factory, station, observatory };
+const hipercubo: MapDef = {
+  id: "hipercubo",
+  name: "Hipercubo",
+  boxes: HC.BOXES,
+  spawns: HC.SPAWNS,
+  pickups: HC.PICKUPS,
+  bounds: { minX: -HC.HALF, maxX: HC.HALF, minZ: -HC.HALF, maxZ: HC.HALF },
+  cubeRoom: true,
+  pads: HC.PADS,
+};
+
+export const MAPS: Record<string, MapDef> = { factory, station, hipercubo, observatory };
 /** Mapas que se pueden elegir en el menú. */
-export const PLAYABLE_MAPS = ["factory", "station"];
+export const PLAYABLE_MAPS = ["factory", "station", "hipercubo"];
 export const DEFAULT_MAP = "factory";
 
 export function mapById(id: unknown): MapDef {

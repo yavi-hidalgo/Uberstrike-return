@@ -8,7 +8,11 @@ import {
 } from "./constants";
 import type { Box } from "./map";
 import { MAPS, DEFAULT_MAP } from "./maps";
+import { PAD_RADIUS, type Pad } from "./hipercubo";
 const MAP_BOXES: Box[] = MAPS[DEFAULT_MAP].boxes;
+/** Trampolines de cada mapa, por su lista de cajas (stepMove solo recibe las cajas). */
+const padsOf = new WeakMap<Box[], Pad[]>();
+for (const m of Object.values(MAPS)) if (m.pads?.length) padsOf.set(m.boxes, m.pads);
 
 export interface MoveState {
   x: number;
@@ -33,6 +37,8 @@ export interface MoveState {
   sprinting?: boolean;
   /** Se quedó sin energía corriendo: no vuelve a correr hasta soltar la tecla (evita tirones a ratos). */
   sprintLock?: boolean;
+  /** Vuela lanzado por un trampolín (número del trampolín + 1; 0 o ausente: no). Las teclas no lo desvían hasta aterrizar. */
+  pad?: number;
 }
 
 /** Energía para correr que le queda (0..1). */
@@ -192,6 +198,8 @@ export function stepMove(s: MoveState, keys: number, yaw: number, dt: number, bo
   const dvx = tx - cvx, dvz = tz - cvz;
   const dv = Math.hypot(dvx, dvz);
   if (sliding) { /* la velocidad ya la decidió el deslizamiento */ }
+  // lanzado por un trampolín: sigue la parábola hasta aterrizar
+  else if (s.pad && !wasGround) { vx = cvx; vz = cvz; }
   // en el aire, sin teclas, se conserva el impulso
   else if (!wasGround && len === 0) { vx = cvx; vz = cvz; }
   else if (dv <= rate) { vx = tx; vz = tz; }
@@ -222,11 +230,13 @@ export function stepMove(s: MoveState, keys: number, yaw: number, dt: number, bo
 
   // Eje X
   const posX = vx > 0, posZ = vz > 0;
+  let bumped = false;
   s.x += vx * dt;
   for (const b of cand) {
     if (overlaps(s, b) && !tryStep(b)) {
       s.x = posX ? b.min[0] - PLAYER_RADIUS - EPS : b.max[0] + PLAYER_RADIUS + EPS;
       vx = 0;
+      bumped = true;
     }
   }
   // Eje Z
@@ -235,6 +245,7 @@ export function stepMove(s: MoveState, keys: number, yaw: number, dt: number, bo
     if (overlaps(s, b) && !tryStep(b)) {
       s.z = posZ ? b.min[2] - PLAYER_RADIUS - EPS : b.max[2] + PLAYER_RADIUS + EPS;
       vz = 0;
+      bumped = true;
     }
   }
   s.vx = vx;
@@ -248,6 +259,7 @@ export function stepMove(s: MoveState, keys: number, yaw: number, dt: number, bo
         s.onGround = true;
       } else {
         s.y = b.min[1] - PLAYER_HEIGHT - EPS;
+        bumped = true;
       }
       s.vy = 0;
     }
@@ -272,6 +284,24 @@ export function stepMove(s: MoveState, keys: number, yaw: number, dt: number, bo
       s.y = floor;
       s.vy = 0;
       s.onGround = true;
+    }
+  }
+  // El vuelo del trampolín acaba al aterrizar o al chocar con algo; desde ahí, control normal.
+  if (s.pad && (s.onGround || bumped)) s.pad = 0;
+  // Trampolines: al pisar uno, sale lanzado hacia su destino (desde donde esté, para caer justo ahí).
+  const pads = s.onGround ? padsOf.get(boxes) : undefined;
+  if (pads) {
+    for (let i = 0; i < pads.length; i++) {
+      const p = pads[i];
+      if (Math.abs(s.y - p.y) > 0.05 || Math.hypot(s.x - p.x, s.z - p.z) > PAD_RADIUS) continue;
+      const t = p.n * dt;
+      s.vx = (p.tx - s.x) / t;
+      s.vz = (p.tz - s.z) / t;
+      s.vy = p.vy;
+      s.onGround = false;
+      s.slide = 0;
+      s.pad = i + 1;
+      break;
     }
   }
 }

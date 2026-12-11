@@ -76,6 +76,8 @@ const ACOUSTICS: Record<string, Acoustics> = {
   station: { decay: 1.4, pre: 0.006, bright: 0.8, damp: 2.6, echoes: [[0.028, 0.42], [0.052, 0.32], [0.085, 0.26], [0.13, 0.16]], wet: 0.36 },
   // montaña abierta: eco largo que vuelve desde las laderas
   observatory: { decay: 2.8, pre: 0.02, bright: 0.32, damp: 1.0, echoes: [[0.38, 0.34], [0.72, 0.2], [1.12, 0.11]], wet: 0.26 },
+  // sala cerrada enorme de paneles: rebotes lejanos de pared a pared y cola larga
+  hipercubo: { decay: 2.6, pre: 0.018, bright: 0.62, damp: 1.5, echoes: [[0.16, 0.38], [0.29, 0.28], [0.45, 0.2], [0.62, 0.12]], wet: 0.34 },
   menu: { decay: 1.2, pre: 0.01, bright: 0.5, damp: 2, echoes: [], wet: 0.12 },
 };
 let acoustics = ACOUSTICS.menu;
@@ -671,4 +673,13 @@ export const sfx = {
   /** Arrastre al deslizarse por el suelo. */
   slide: () => { noise(0.6, "bandpass", 900, 0.16, 1.2, 0.8); noise(0.45, "highpass", 2600, 0.05, 1.5); },
   pickup: () => { tone(660, 0.08, 0.1, "sine"); tone(990, 0.14, 0.1, "sine", undefined, 0.08); },
+  /** Trampolín: golpe grave con rebote y un silbido que sube. Con `where`, el de otro jugador. */
+  jumpPad: (where?: Where) => {
+    vol = nearOf(where); synthPan = where?.pan ?? 0;
+    thump(150, 52, 0.24, 0.5);
+    tone(200, 0.5, 0.14, "triangle", 820, 0.02, 0.18);
+    tone(300, 0.42, 0.07, "sine", 1240, 0.06, 0.18);
+    noise(0.8, "bandpass", 1300, 0.12, 1.1, 1.4, 0.04, 0.22);
+    vol = 1; synthPan = 0;
+  },
 };
