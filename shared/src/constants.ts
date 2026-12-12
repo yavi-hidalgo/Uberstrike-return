@@ -27,6 +27,18 @@ export const AIR_ACCEL = 14; // m/s²: poco control en el aire
 export const JUMP_VELOCITY = 8;
 export const GRAVITY = 24;
 
+// Agua (Tres Islas): con el pecho bajo el agua se nada en la dirección en que se mira; Espacio sube y
+// Ctrl/C baja. Sin teclas se flota despacio hacia arriba hasta asomar la cabeza.
+export const SWIM_DEPTH = 1.1; // m: con los pies a más de esto bajo la superficie se nada
+export const FLOAT_DEPTH = 1.45; // m: pies bajo la superficie al flotar (los ojos asoman 15 cm)
+export const SWIM_SPEED = 4.4; // m/s nadando
+export const SWIM_RISE = 0.9; // m/s: sube solo hacia la superficie si no se nada hacia abajo
+export const SWIM_DRAG = 3.5; // 1/s: el agua frena (la velocidad se acerca a la deseada con esta rapidez)
+export const WADE_K = 0.78; // con el agua por las rodillas se camina más lento
+export const AIR_MAX = 15; // s de aire bajo el agua
+export const AIR_REFILL = 1.5; // s para llenar el aire al sacar la cabeza
+export const DROWN_DAMAGE = 10; // vida por segundo sin aire
+
 export const PLAYER_RADIUS = 0.4;
 export const PLAYER_HEIGHT = 1.8;
 export const EYE_HEIGHT = 1.6;

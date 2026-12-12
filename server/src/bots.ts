@@ -26,7 +26,7 @@ export interface BotSelf {
   hp: number;
   yaw: number;
   pitch: number;
-  move: { x: number; y: number; z: number };
+  move: { x: number; y: number; z: number; air?: number; swim?: boolean };
   ammo: number[];
   weapon: number;
 }
@@ -142,6 +142,12 @@ export class BotBrain {
       this.stuckCheckAt = now + 1000;
     }
     if (now < this.jumpUntil) keys |= KEY.JUMP;
+    // Nadando: con poco aire sube a respirar (Espacio) mirando hacia arriba
+    if (me.move.swim && (me.move.air ?? 99) < 7) {
+      keys |= KEY.JUMP;
+      keys &= ~KEY.FIRE;
+      pitch = Math.max(pitch, 0.5);
+    }
     if (me.weapon !== 0) keys |= KEY.WEAPON1;
 
     return { seq: this.seq, keys, yaw: wrap(yaw), pitch };

@@ -18,6 +18,23 @@ export interface Box {
   hidden?: boolean;
 }
 
+/**
+ * Relieve que choca (Tres Islas): suelo con alturas, techos (túneles) y agua. Sin relieve, el suelo es y = 0.
+ * `floor` y `ceil` dependen de la altura de los pies: dentro de un túnel el piso es el del túnel, no la isla de arriba.
+ */
+export interface Terrain {
+  /** Nivel del agua (se nada por debajo). */
+  water: number;
+  floor(x: number, z: number, y: number): number;
+  /** Techo sobre (x, z) para pies a la altura y (Infinity: cielo abierto). */
+  ceil(x: number, z: number, y: number): number;
+  /** ¿Hay roca o arena en el punto? (para los rayos). */
+  solid(x: number, y: number, z: number): boolean;
+  normal(x: number, z: number): [number, number, number];
+  /** Rejilla gruesa con la altura máxima de cada celda (los rayos se saltan las celdas que pasan por encima). */
+  coarse: { x0: number; z0: number; cell: number; nx: number; nz: number; max: Float32Array };
+}
+
 export interface SpawnPoint {
   x: number;
   /** Altura de los pies (ausente: el piso). */

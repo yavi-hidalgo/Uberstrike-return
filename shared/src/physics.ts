@@ -6,13 +6,21 @@ import {
   PLAYER_HEIGHT, PLAYER_RADIUS, SLIDE_COOLDOWN, SLIDE_EYE_HEIGHT, SLIDE_FRICTION, SLIDE_HEIGHT, SLIDE_SPEED, SLIDE_TIME,
   SLIDE_STAMINA, STAMINA_DELAY, STAMINA_MAX, STAMINA_MIN, STAMINA_RECHARGE,
 } from "./constants";
-import type { Box } from "./map";
+import {
+  AIR_MAX, AIR_REFILL, FLOAT_DEPTH, SWIM_DEPTH, SWIM_DRAG, SWIM_RISE, SWIM_SPEED, WADE_K,
+} from "./constants";
+import type { Box, Terrain } from "./map";
 import { MAPS, DEFAULT_MAP } from "./maps";
 import { PAD_RADIUS, type Pad } from "./hipercubo";
 const MAP_BOXES: Box[] = MAPS[DEFAULT_MAP].boxes;
 /** Trampolines de cada mapa, por su lista de cajas (stepMove solo recibe las cajas). */
 const padsOf = new WeakMap<Box[], Pad[]>();
 for (const m of Object.values(MAPS)) if (m.pads?.length) padsOf.set(m.boxes, m.pads);
+/** Relieve (con agua y túneles) de cada mapa, por su lista de cajas. Sin relieve el suelo es y = 0. */
+const terrainOf = new WeakMap<Box[], Terrain>();
+for (const m of Object.values(MAPS)) if (m.terrain) terrainOf.set(m.boxes, m.terrain);
+/** Relieve del mapa de estas cajas (o nada). */
+export function terrainFor(boxes: Box[]): Terrain | undefined { return terrainOf.get(boxes); }
 
 export interface MoveState {
   x: number;
@@ -39,6 +47,23 @@ export interface MoveState {
   sprintLock?: boolean;
   /** Vuela lanzado por un trampolín (número del trampolín + 1; 0 o ausente: no). Las teclas no lo desvían hasta aterrizar. */
   pad?: number;
+  /** Segundos de aire que le quedan bajo el agua (ausente: lleno). */
+  air?: number;
+  /** Nada (tiene el pecho bajo el agua). */
+  swim?: boolean;
+  /** Trepa desde el agua a un borde a esta altura: sube recto y, al pasarla, avanza (0 o ausente: no). */
+  climb?: number;
+}
+
+/** Aire que le queda (0..1). */
+export function airFrac(s: MoveState): number {
+  return Math.max(0, Math.min(1, (s.air ?? AIR_MAX) / AIR_MAX));
+}
+
+/** ¿Tiene los ojos bajo el agua? */
+export function eyesUnderwater(s: MoveState, boxes: Box[]): boolean {
+  const T = terrainOf.get(boxes);
+  return !!T && s.y + eyeHeight(s) < T.water;
 }
 
 /** Energía para correr que le queda (0..1). */
@@ -124,10 +149,56 @@ export function boxesNear(boxes: Box[], minX: number, maxX: number, minZ: number
 }
 
 const near: Box[] = [];
+const ledgeNear: Box[] = [];
+
+// Muestras de la huella del jugador sobre el relieve: centro, esquinas y medios de cada lado
+const FOOT: [number, number][] = [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]];
+/** Suelo más alto bajo la huella del jugador. */
+function footFloor(T: Terrain, x: number, z: number, y: number): number {
+  let f = -Infinity;
+  for (const [a, b] of FOOT) { const v = T.floor(x + a * PLAYER_RADIUS, z + b * PLAYER_RADIUS, y); if (v > f) f = v; }
+  return f;
+}
+/** Techo más bajo sobre la huella del jugador. */
+function footCeil(T: Terrain, x: number, z: number, y: number): number {
+  let c = Infinity;
+  for (const [a, b] of FOOT) { const v = T.ceil(x + a * PLAYER_RADIUS, z + b * PLAYER_RADIUS, y); if (v < c) c = v; }
+  return c;
+}
+/** Pendiente más empinada que se sube caminando (altura por metro recorrido, ~51°). */
+const MAX_SLOPE = 1.25;
+
+/**
+ * Nadando en la superficie: ¿hay delante un borde al que subirse (muelle, cubierta, roca baja)?
+ * Devuelve la altura del borde o null. Hace falta sitio libre encima de la cabeza hasta arriba del borde.
+ */
+function ledgeAhead(s: MoveState, fwdX: number, fwdZ: number, boxes: Box[], T: Terrain): number | null {
+  const lo = T.water - 0.6, hi = T.water + 1.5;
+  const px = s.x + fwdX * 0.75, pz = s.z + fwdZ * 0.75, q = 0.3;
+  let top = -Infinity;
+  const tf = T.floor(px, pz, hi);
+  if (tf >= lo && tf <= hi) top = tf;
+  for (const b of boxesNear(boxes, px - q, px + q, pz - q, pz + q, ledgeNear)) {
+    if (b.kind === "invisible" || b.max[1] < lo || b.max[1] > hi || b.max[1] <= top) continue;
+    if (px + q > b.min[0] && px - q < b.max[0] && pz + q > b.min[2] && pz - q < b.max[2]) top = b.max[1];
+  }
+  if (top === -Infinity || top <= s.y + 0.6) return null;
+  const r = PLAYER_RADIUS;
+  for (const b of boxesNear(boxes, s.x - r, s.x + r, s.z - r, s.z + r, ledgeNear)) {
+    if (b.min[1] < s.y + PLAYER_HEIGHT - 0.05 || b.min[1] > top + PLAYER_HEIGHT) continue;
+    if (s.x + r > b.min[0] && s.x - r < b.max[0] && s.z + r > b.min[2] && s.z - r < b.max[2]) return null;
+  }
+  if (footCeil(T, s.x, s.z, s.y) < top + PLAYER_HEIGHT) return null;
+  return top;
+}
 
 /** Avanza un tick de simulación. Modifica `s` en el lugar. */
 /** `speedK` multiplica la velocidad según el arma en la mano (arma blanca: más rápido; minigun: más lento). */
-export function stepMove(s: MoveState, keys: number, yaw: number, dt: number, boxes: Box[] = MAP_BOXES, speedK = 1): void {
+/** `pitch` (hacia dónde mira, arriba o abajo) solo cuenta nadando: se nada en la dirección de la mirada. */
+export function stepMove(s: MoveState, keys: number, yaw: number, dt: number, boxes: Box[] = MAP_BOXES, speedK = 1, pitch = 0): void {
+  const T = terrainOf.get(boxes);
+  // con el pecho bajo el agua se nada (trepando a un borde, no)
+  const swim = !!T && s.y + SWIM_DEPTH < T.water && !(s.climb && s.vy > 0);
   let fx = 0, fz = 0;
   if (keys & KEY.FORWARD) fz += 1;
   if (keys & KEY.BACK) fz -= 1;
@@ -140,75 +211,122 @@ export function stepMove(s: MoveState, keys: number, yaw: number, dt: number, bo
   let vx = fwdX * fz + rightX * fx;
   let vz = fwdZ * fz + rightZ * fx;
   const len = Math.hypot(vx, vz);
-  // Velocidad deseada: correr solo hacia delante y sin apuntar; apuntando se va más lento
-  const aiming = (keys & KEY.AIM) !== 0;
-  // Correr gasta energía: para empezar hace falta un mínimo; ya corriendo, se sigue hasta vaciarla
-  const wantsSprint = (keys & KEY.SPRINT) !== 0 && fz > 0 && !aiming && !(keys & KEY.FIRE);
-  let stamina = s.stamina ?? STAMINA_MAX;
-  if (!wantsSprint) s.sprintLock = false;
-  const sprint = wantsSprint && !s.sprintLock && (s.sprinting ? stamina > 0 : stamina >= STAMINA_MIN);
-  s.sprinting = sprint;
-  if (sprint) {
-    stamina = Math.max(0, stamina - dt);
-    s.staminaCd = STAMINA_DELAY;
-    if (stamina <= 0) s.sprintLock = true;
-  } else if (s.staminaCd) {
-    s.staminaCd = Math.max(0, s.staminaCd - dt);
-  } else {
-    stamina = Math.min(STAMINA_MAX, stamina + dt * (STAMINA_MAX / STAMINA_RECHARGE));
-  }
-  s.stamina = stamina;
-  const top = (sprint ? SPRINT_SPEED : aiming ? MOVE_SPEED * AIM_SPEED_K : MOVE_SPEED) * speedK;
-  const tx = len > 0 ? (vx / len) * top : 0, tz = len > 0 ? (vz / len) * top : 0;
-  // Aceleración y fricción: la velocidad se acerca a la deseada en vez de saltar a ella
   const wasGround = s.onGround;
-  const rate = (wasGround ? (len > 0 ? GROUND_ACCEL : GROUND_FRICTION) : AIR_ACCEL) * dt;
-  let cvx = s.vx ?? 0, cvz = s.vz ?? 0;
 
-  // ---- Deslizarse: corriendo hacia delante y pulsando la tecla, sale disparado y frena poco a poco ----
-  const slideKey = (keys & KEY.SLIDE) !== 0;
-  const slidePressed = slideKey && !s.slideKey;
-  s.slideKey = slideKey;
-  if (s.slideCd) s.slideCd = Math.max(0, s.slideCd - dt);
-  if (!s.slide && slidePressed && wasGround && !s.slideCd && sprint) {
-    const hs = Math.hypot(cvx, cvz);
-    if (hs > (MOVE_SPEED + 0.8) * speedK) {
-      s.slide = SLIDE_TIME;
-      s.stamina = Math.max(0, s.stamina - SLIDE_STAMINA);
-      const k = Math.max(hs, SLIDE_SPEED * speedK) / hs;
-      cvx *= k; cvz *= k;
+  if (swim) {
+    // ---- Nadar: adelante según la mirada (también arriba o abajo), Espacio sube, Ctrl/C baja ----
+    s.sprinting = false;
+    if (!(keys & KEY.SPRINT)) s.sprintLock = false;
+    if (s.staminaCd) s.staminaCd = Math.max(0, s.staminaCd - dt);
+    else s.stamina = Math.min(STAMINA_MAX, (s.stamina ?? STAMINA_MAX) + dt * (STAMINA_MAX / STAMINA_RECHARGE));
+    s.slide = 0;
+    s.slideKey = (keys & KEY.SLIDE) !== 0;
+    if (s.slideCd) s.slideCd = Math.max(0, s.slideCd - dt);
+    s.pad = 0;
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const dx = fwdX * cp * fz + rightX * fx, dz = fwdZ * cp * fz + rightZ * fx;
+    let dy = sp * fz;
+    if (keys & KEY.JUMP) dy += 1;
+    if (keys & KEY.SLIDE) dy -= 1;
+    const dl = Math.hypot(dx, dy, dz), top = SWIM_SPEED * Math.min(1, speedK);
+    let tx = 0, ty = 0, tz = 0;
+    if (dl > 1e-6) { tx = dx / dl * top; ty = dy / dl * top; tz = dz / dl * top; }
+    // sin nadar hacia arriba ni abajo, flota hacia la superficie; arriba se queda asomando la cabeza
+    const floatY = T.water - FLOAT_DEPTH;
+    if (Math.abs(ty) < 0.05) ty = Math.max(-2, Math.min(SWIM_RISE, (floatY - s.y) * 3));
+    else if (ty > 0) ty = Math.min(ty, Math.max(0, (floatY - s.y) * 3));
+    const k = 1 - Math.exp(-SWIM_DRAG * dt);
+    const cvx = s.vx ?? 0, cvz = s.vz ?? 0;
+    vx = cvx + (tx - cvx) * k;
+    vz = cvz + (tz - cvz) * k;
+    s.vy += (ty - s.vy) * k;
+    // salir del agua: en la superficie, Espacio con un borde delante (muelle, cubierta) te sube a él
+    if ((keys & KEY.JUMP) && s.y >= floatY - 0.3) {
+      const ledge = ledgeAhead(s, fwdX, fwdZ, boxes, T);
+      if (ledge !== null) {
+        s.vy = Math.sqrt(2 * GRAVITY * Math.max(0.3, ledge + 0.35 - s.y));
+        s.climb = ledge;
+        vx = vz = 0;
+      }
     }
-  }
-  let sliding = false;
-  if (s.slide) {
-    sliding = true;
-    const sp = Math.hypot(cvx, cvz);
-    // se acaba al saltar (conserva el impulso), al caer de un borde, al frenarse o al pasar el tiempo
-    if (!wasGround || (keys & KEY.JUMP) || sp < 2.5 || s.slide <= dt + 1e-6) {
-      s.slide = 0;
-      s.slideCd = SLIDE_COOLDOWN;
-      vx = cvx; vz = cvz;
+  } else {
+    // Velocidad deseada: correr solo hacia delante y sin apuntar; apuntando se va más lento
+    const aiming = (keys & KEY.AIM) !== 0;
+    // Correr gasta energía: para empezar hace falta un mínimo; ya corriendo, se sigue hasta vaciarla
+    const wantsSprint = (keys & KEY.SPRINT) !== 0 && fz > 0 && !aiming && !(keys & KEY.FIRE);
+    let stamina = s.stamina ?? STAMINA_MAX;
+    if (!wantsSprint) s.sprintLock = false;
+    const sprint = wantsSprint && !s.sprintLock && (s.sprinting ? stamina > 0 : stamina >= STAMINA_MIN);
+    s.sprinting = sprint;
+    if (sprint) {
+      stamina = Math.max(0, stamina - dt);
+      s.staminaCd = STAMINA_DELAY;
+      if (stamina <= 0) s.sprintLock = true;
+    } else if (s.staminaCd) {
+      s.staminaCd = Math.max(0, s.staminaCd - dt);
     } else {
-      s.slide -= dt;
-      const k = Math.max(0, sp - SLIDE_FRICTION * dt) / sp;
-      vx = cvx * k; vz = cvz * k;
+      stamina = Math.min(STAMINA_MAX, stamina + dt * (STAMINA_MAX / STAMINA_RECHARGE));
     }
-  }
+    s.stamina = stamina;
+    // con el agua por las rodillas se camina más lento
+    const wade = T && s.y < T.water - 0.35 ? WADE_K : 1;
+    const top = (sprint ? SPRINT_SPEED : aiming ? MOVE_SPEED * AIM_SPEED_K : MOVE_SPEED) * speedK * wade;
+    const tx = len > 0 ? (vx / len) * top : 0, tz = len > 0 ? (vz / len) * top : 0;
+    // Aceleración y fricción: la velocidad se acerca a la deseada en vez de saltar a ella
+    const rate = (wasGround ? (len > 0 ? GROUND_ACCEL : GROUND_FRICTION) : AIR_ACCEL) * dt;
+    let cvx = s.vx ?? 0, cvz = s.vz ?? 0;
 
-  const dvx = tx - cvx, dvz = tz - cvz;
-  const dv = Math.hypot(dvx, dvz);
-  if (sliding) { /* la velocidad ya la decidió el deslizamiento */ }
-  // lanzado por un trampolín: sigue la parábola hasta aterrizar
-  else if (s.pad && !wasGround) { vx = cvx; vz = cvz; }
-  // en el aire, sin teclas, se conserva el impulso
-  else if (!wasGround && len === 0) { vx = cvx; vz = cvz; }
-  else if (dv <= rate) { vx = tx; vz = tz; }
-  else { vx = cvx + (dvx / dv) * rate; vz = cvz + (dvz / dv) * rate; }
+    // ---- Deslizarse: corriendo hacia delante y pulsando la tecla, sale disparado y frena poco a poco ----
+    const slideKey = (keys & KEY.SLIDE) !== 0;
+    const slidePressed = slideKey && !s.slideKey;
+    s.slideKey = slideKey;
+    if (s.slideCd) s.slideCd = Math.max(0, s.slideCd - dt);
+    if (!s.slide && slidePressed && wasGround && !s.slideCd && sprint) {
+      const hs = Math.hypot(cvx, cvz);
+      if (hs > (MOVE_SPEED + 0.8) * speedK) {
+        s.slide = SLIDE_TIME;
+        s.stamina = Math.max(0, s.stamina - SLIDE_STAMINA);
+        const k = Math.max(hs, SLIDE_SPEED * speedK) / hs;
+        cvx *= k; cvz *= k;
+      }
+    }
+    let sliding = false;
+    if (s.slide) {
+      sliding = true;
+      const sp = Math.hypot(cvx, cvz);
+      // se acaba al saltar (conserva el impulso), al caer de un borde, al frenarse o al pasar el tiempo
+      if (!wasGround || (keys & KEY.JUMP) || sp < 2.5 || s.slide <= dt + 1e-6) {
+        s.slide = 0;
+        s.slideCd = SLIDE_COOLDOWN;
+        vx = cvx; vz = cvz;
+      } else {
+        s.slide -= dt;
+        const k = Math.max(0, sp - SLIDE_FRICTION * dt) / sp;
+        vx = cvx * k; vz = cvz * k;
+      }
+    }
 
-  if ((keys & KEY.JUMP) && s.onGround) {
-    s.vy = JUMP_VELOCITY;
+    const dvx = tx - cvx, dvz = tz - cvz;
+    const dv = Math.hypot(dvx, dvz);
+    if (s.climb) {
+      // trepando: recto hacia arriba hasta pasar el borde; ahí un empujón hacia delante lo deja encima
+      if (s.y >= s.climb - 0.02) { s.climb = 0; vx = fwdX * 3; vz = fwdZ * 3; }
+      else if (s.vy <= 0) { s.climb = 0; vx = cvx; vz = cvz; }
+      else { vx = 0; vz = 0; }
+    }
+    else if (sliding) { /* la velocidad ya la decidió el deslizamiento */ }
+    // lanzado por un trampolín: sigue la parábola hasta aterrizar
+    else if (s.pad && !wasGround) { vx = cvx; vz = cvz; }
+    // en el aire, sin teclas, se conserva el impulso
+    else if (!wasGround && len === 0) { vx = cvx; vz = cvz; }
+    else if (dv <= rate) { vx = tx; vz = tz; }
+    else { vx = cvx + (dvx / dv) * rate; vz = cvz + (dvz / dv) * rate; }
+
+    if ((keys & KEY.JUMP) && s.onGround) {
+      s.vy = JUMP_VELOCITY;
+    }
+    s.vy -= GRAVITY * dt;
   }
-  s.vy -= GRAVITY * dt;
   s.onGround = false;
 
   // Solo revisamos las cajas cercanas al recorrido de este tick
@@ -223,14 +341,26 @@ export function stepMove(s: MoveState, keys: number, yaw: number, dt: number, bo
     const oldY = s.y;
     s.y = top + EPS;
     for (const o of cand) if (overlaps(s, o)) { s.y = oldY; return false; }
+    if (T && footCeil(T, s.x, s.z, s.y) < s.y + PLAYER_HEIGHT) { s.y = oldY; return false; }
     s.vy = 0;
     s.onGround = true;
+    return true;
+  };
+  // Relieve: tras mover en un eje, ¿cabe ahí? Sube pendientes suaves; las empinadas y las paredes de roca frenan.
+  const terrainFits = (moved: number): boolean => {
+    if (!T) return true;
+    const climb = wasGround && s.vy <= 0 ? Math.min(STEP_UP, 0.1 + moved * MAX_SLOPE) : swim ? 0.3 : 0.15;
+    const f = footFloor(T, s.x, s.z, s.y);
+    if (f - s.y > climb) return false;
+    if (footCeil(T, s.x, s.z, s.y) < s.y + PLAYER_HEIGHT - EPS) return false;
+    if (f > s.y) s.y = f;
     return true;
   };
 
   // Eje X
   const posX = vx > 0, posZ = vz > 0;
   let bumped = false;
+  const x0 = s.x, y0 = s.y;
   s.x += vx * dt;
   for (const b of cand) {
     if (overlaps(s, b) && !tryStep(b)) {
@@ -239,7 +369,9 @@ export function stepMove(s: MoveState, keys: number, yaw: number, dt: number, bo
       bumped = true;
     }
   }
+  if (s.x !== x0 && !terrainFits(Math.abs(s.x - x0))) { s.x = x0; s.y = y0; vx = 0; bumped = true; }
   // Eje Z
+  const z0 = s.z, y1 = s.y;
   s.z += vz * dt;
   for (const b of cand) {
     if (overlaps(s, b) && !tryStep(b)) {
@@ -248,9 +380,11 @@ export function stepMove(s: MoveState, keys: number, yaw: number, dt: number, bo
       bumped = true;
     }
   }
+  if (s.z !== z0 && !terrainFits(Math.abs(s.z - z0))) { s.z = z0; s.y = y1; vz = 0; bumped = true; }
   s.vx = vx;
   s.vz = vz;
   // Eje Y
+  const vyMove = s.vy;
   s.y += s.vy * dt;
   for (const b of cand) {
     if (overlaps(s, b)) {
@@ -264,7 +398,21 @@ export function stepMove(s: MoveState, keys: number, yaw: number, dt: number, bo
       s.vy = 0;
     }
   }
-  if (s.y <= 0) {
+  if (T) {
+    // suelo del relieve (si estaba muy por debajo, es una pared: eso lo frenan los ejes X y Z)
+    const f = footFloor(T, s.x, s.z, s.y);
+    if (s.y <= f && f - s.y <= STEP_UP + Math.max(0, -vyMove * dt) + 0.05) {
+      s.y = f;
+      if (s.vy < 0) s.vy = 0;
+      s.onGround = true;
+    }
+    const c = footCeil(T, s.x, s.z, s.y);
+    if (s.y + PLAYER_HEIGHT > c) {
+      s.y = c - PLAYER_HEIGHT - EPS;
+      if (s.vy > 0) s.vy = 0;
+      bumped = true;
+    }
+  } else if (s.y <= 0) {
     s.y = 0;
     s.vy = 0;
     s.onGround = true;
@@ -272,8 +420,12 @@ export function stepMove(s: MoveState, keys: number, yaw: number, dt: number, bo
   // Bajar escalones y bordillos caminando, sin "caer": si al empezar el tick pisaba suelo, no saltó
   // y ahora no toca nada, se pega al suelo que haya justo debajo (hasta la altura de un escalón).
   // Más alto que eso (el techo de un contenedor) sí es una caída.
-  if (wasGround && !s.onGround && s.vy <= 0) {
+  if (wasGround && !s.onGround && s.vy <= 0 && !swim) {
     let floor = s.y - STEP_UP <= 0 ? 0 : -Infinity;
+    if (T) {
+      floor = footFloor(T, s.x, s.z, s.y);
+      if (floor > s.y + EPS || floor < s.y - STEP_UP) floor = -Infinity;
+    }
     for (const b of cand) {
       const top = b.max[1];
       if (top > s.y + EPS || top < s.y - STEP_UP || top <= floor) continue;
@@ -304,6 +456,12 @@ export function stepMove(s: MoveState, keys: number, yaw: number, dt: number, bo
       break;
     }
   }
+  // Aire: se gasta con los ojos bajo el agua y se llena enseguida al sacar la cabeza
+  if (T) {
+    const air = s.air ?? AIR_MAX;
+    s.air = s.y + eyeHeight(s) < T.water ? Math.max(0, air - dt) : Math.min(AIR_MAX, air + dt * (AIR_MAX / AIR_REFILL));
+    s.swim = s.y + SWIM_DEPTH < T.water;
+  }
 }
 
 /**
@@ -331,6 +489,50 @@ function traverse(boxes: Box[], ox: number, oz: number, dx: number, dz: number, 
     if (tMaxX < tMaxZ) { tEnter = tMaxX; tMaxX += tDeltaX; ix += stepX; }
     else { tEnter = tMaxZ; tMaxZ += tDeltaZ; iz += stepZ; }
   }
+}
+
+const AXES: [number, number, number][] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+
+/**
+ * Distancia hasta el relieve a lo largo del rayo (Infinity si no lo toca antes de `maxDist`).
+ * Recorre una rejilla gruesa con la altura máxima de cada celda: las celdas por las que el rayo pasa
+ * por encima se saltan enteras; en las demás se avanza a pasos de 25 cm y se afina el punto de impacto.
+ */
+function rayTerrain(T: Terrain, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDist: number): number {
+  const c = T.coarse;
+  if (T.solid(ox, oy, oz)) return 0;
+  const lx = (ox - c.x0) / c.cell, lz = (oz - c.z0) / c.cell;
+  const ddx = dx / c.cell, ddz = dz / c.cell;
+  let ix = Math.floor(lx), iz = Math.floor(lz);
+  const stepX = ddx > 0 ? 1 : -1, stepZ = ddz > 0 ? 1 : -1;
+  const tDX = Math.abs(ddx) > 1e-12 ? 1 / Math.abs(ddx) : Infinity;
+  const tDZ = Math.abs(ddz) > 1e-12 ? 1 / Math.abs(ddz) : Infinity;
+  let tMX = Math.abs(ddx) > 1e-12 ? (ddx > 0 ? ix + 1 - lx : lx - ix) / Math.abs(ddx) : Infinity;
+  let tMZ = Math.abs(ddz) > 1e-12 ? (ddz > 0 ? iz + 1 - lz : lz - iz) / Math.abs(ddz) : Infinity;
+  let t0 = 0;
+  for (let guard = 0; guard < 4096 && t0 < maxDist; guard++) {
+    const t1 = Math.min(tMX, tMZ, maxDist);
+    const m = c.max[Math.min(c.nz - 1, Math.max(0, iz)) * c.nx + Math.min(c.nx - 1, Math.max(0, ix))];
+    if (Math.min(oy + dy * t0, oy + dy * t1) < m) {
+      let prev = t0;
+      for (let t = Math.min(t0 + 0.25, t1); ; t = Math.min(t + 0.25, t1)) {
+        if (T.solid(ox + dx * t, oy + dy * t, oz + dz * t)) {
+          let a = prev, b = t;
+          for (let k = 0; k < 8; k++) {
+            const mid = (a + b) / 2;
+            if (T.solid(ox + dx * mid, oy + dy * mid, oz + dz * mid)) b = mid; else a = mid;
+          }
+          return b;
+        }
+        prev = t;
+        if (t >= t1) break;
+      }
+    }
+    if (t1 >= maxDist) break;
+    t0 = t1;
+    if (tMX < tMZ) { tMX += tDX; ix += stepX; } else { tMZ += tDZ; iz += stepZ; }
+  }
+  return Infinity;
 }
 
 /**
@@ -370,8 +572,12 @@ export function rayMap(
     const t = rayBox(ox, oy, oz, dx, dy, dz, b.min, b.max);
     if (t < best) best = t;
   });
-  // suelo
-  if (dy < 0) {
+  const T = terrainOf.get(boxes);
+  if (T) {
+    const t = rayTerrain(T, ox, oy, oz, dx, dy, dz, best);
+    if (t < best) best = t;
+  } else if (dy < 0) {
+    // suelo
     const t = -oy / dy;
     if (t >= 0 && t < best) best = t;
   }
@@ -394,7 +600,28 @@ export function rayMapHit(
   let hitBox = found as Box | null;
   let normal: [number, number, number] = [0, 0, 0];
   let kind: string | null = hitBox ? hitBox.kind : null;
-  if (dy < 0) {
+  const T = terrainOf.get(boxes);
+  if (T) {
+    const t = rayTerrain(T, ox, oy, oz, dx, dy, dz, best);
+    if (t < best) {
+      best = t; hitBox = null;
+      const x = ox + dx * t, y = oy + dy * t, z = oz + dz * t;
+      if (y >= T.floor(x, z, y + 0.3) - 0.3) {
+        // la superficie del relieve: arena cerca del agua y en las pendientes suaves, roca en las empinadas
+        normal = T.normal(x, z);
+        kind = normal[1] > 0.8 ? "ground" : "rock";
+      } else {
+        // pared o techo de un túnel: la normal es el lado libre que mira hacia el disparo
+        let bestDot = Infinity;
+        for (const n of AXES) {
+          if (T.solid(x + n[0] * 0.2, y + n[1] * 0.2, z + n[2] * 0.2)) continue;
+          const d = n[0] * dx + n[1] * dy + n[2] * dz;
+          if (d < bestDot) { bestDot = d; normal = [n[0], n[1], n[2]]; }
+        }
+        kind = "rock";
+      }
+    }
+  } else if (dy < 0) {
     const t = -oy / dy;
     if (t >= 0 && t < best) { best = t; hitBox = null; normal = [0, 1, 0]; kind = "ground"; }
   }
