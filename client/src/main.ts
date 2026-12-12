@@ -679,7 +679,7 @@ function footsteps(keys: number) {
     if (stepTimer <= 0) {
       // nieve (observatorio) o arena (Tres Islas): pisada blanda; en el agua por las rodillas, chapoteo
       if (mapDef.terrain && pred.y < mapDef.terrain.water - 0.2) sfx.stroke();
-      else sfx.step(mapDef.terrain ? pred.y < 7.6 && pred.y > mapDef.terrain.floor(pred.x, pred.z, pred.y) - 0.05 : pred.y < 0.05 && !mapDef.cubeRoom); // en el Hipercubo el piso es de paneles, no nieve
+      else sfx.step(mapDef.terrain ? pred.y < 7.6 && pred.y > mapDef.terrain.floor(pred.x, pred.z, pred.y) - 0.05 : pred.y < 0.05 && !mapDef.cubeRoom && !mapDef.castle); // en el Hipercubo el piso es de paneles y en el Castillo de piedra, no nieve
       stepTimer = sprinting ? 0.27 : 0.36;
     }
   } else {
@@ -1066,6 +1066,8 @@ function frame(now: number) {
     else if (mapDef.cubeRoom) world.setView(Math.sin(a * 1.5) * 36, 24, Math.cos(a * 1.5) * 36, a * 1.5, -0.2);
     // Tres Islas: desde el aire, girando alrededor de las tres islas
     else if (mapDef.terrain) world.setView(Math.sin(a) * 135, 52, Math.cos(a) * 135, a, -0.34);
+    // El Castillo: desde el aire, girando alrededor de la fortaleza
+    else if (mapDef.castle) world.setView(Math.sin(a) * 95, 48, 3 + Math.cos(a) * 95, a, -0.4);
     else world.setView(cx + Math.sin(a) * rad, h, cz + Math.cos(a) * rad, a, mapDef.model ? -0.38 : -0.12);
   }
 

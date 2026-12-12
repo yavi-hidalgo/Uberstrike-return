@@ -8,6 +8,7 @@ import factoryData from "./maps/factory.json";
 import stationData from "./maps/station.json";
 import { expansionBoxes, factoryExpansion, HANGAR, stationHangar, type Expansion } from "./layout";
 import * as HC from "./hipercubo";
+import * as CA from "./castillo";
 
 export interface MapDef {
   id: string;
@@ -32,6 +33,8 @@ export interface MapDef {
   terrain?: Terrain;
   /** Jugadores por partida (si falta, MAX_PLAYERS). */
   maxPlayers?: number;
+  /** El Castillo: el cliente dibuja la fortaleza, el valle y las montañas. */
+  castle?: boolean;
 }
 
 /** ¿El punto (x, z) tiene espacio libre para un jugador? */
@@ -190,9 +193,20 @@ const islas: MapDef = {
   maxPlayers: 16,
 };
 
-export const MAPS: Record<string, MapDef> = { factory, station, hipercubo, islas, observatory };
+const castillo: MapDef = {
+  id: "castillo",
+  name: "El Castillo",
+  boxes: CA.BOXES,
+  spawns: CA.SPAWNS,
+  pickups: CA.PICKUPS,
+  bounds: CA.BOUNDS,
+  castle: true,
+  maxPlayers: 16,
+};
+
+export const MAPS: Record<string, MapDef> = { factory, station, hipercubo, islas, castillo, observatory };
 /** Mapas que se pueden elegir en el menú. */
-export const PLAYABLE_MAPS = ["factory", "station", "hipercubo", "islas"];
+export const PLAYABLE_MAPS = ["factory", "station", "hipercubo", "islas", "castillo"];
 export const DEFAULT_MAP = "factory";
 
 export function mapById(id: unknown): MapDef {

@@ -84,6 +84,8 @@ const ACOUSTICS: Record<string, Acoustics> = {
   hipercubo: { decay: 2.6, pre: 0.018, bright: 0.62, damp: 1.5, echoes: [[0.16, 0.38], [0.29, 0.28], [0.45, 0.2], [0.62, 0.12]], wet: 0.34 },
   // islas al aire libre: casi sin cola, con un eco suave que vuelve de los acantilados
   islas: { decay: 1.5, pre: 0.02, bright: 0.42, damp: 1.8, echoes: [[0.42, 0.16], [0.86, 0.08]], wet: 0.16 },
+  // castillo: patio y salas de piedra, rebotes medianos de muro a muro y cola larga en las bóvedas
+  castillo: { decay: 2.2, pre: 0.014, bright: 0.46, damp: 1.6, echoes: [[0.09, 0.42], [0.17, 0.3], [0.28, 0.2], [0.46, 0.12]], wet: 0.3 },
   menu: { decay: 1.2, pre: 0.01, bright: 0.5, damp: 2, echoes: [], wet: 0.12 },
 };
 let acoustics = ACOUSTICS.menu;

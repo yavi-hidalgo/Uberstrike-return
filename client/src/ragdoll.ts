@@ -379,6 +379,7 @@ function collide(p: Float64Array, q: Float64Array, i: number, r: number, frictio
   const x0 = p[k], y0 = p[k + 1], z0 = p[k + 2];
   if (p[k + 1] < r) { p[k + 1] = r; ny = 1; hit = true; }
   for (const bx of near) {
+    if (bx.walkOnly) continue;
     const x = p[k], y = p[k + 1], z = p[k + 2];
     if (skip.length) {
       const j = skip.indexOf(bx);

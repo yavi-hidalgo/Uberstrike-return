@@ -569,6 +569,7 @@ export function rayMap(
 ): number {
   let best = maxDist;
   traverse(boxes, ox, oz, dx, dz, () => best, (b) => {
+    if (b.walkOnly) return;
     const t = rayBox(ox, oy, oz, dx, dy, dz, b.min, b.max);
     if (t < best) best = t;
   });

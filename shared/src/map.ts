@@ -16,6 +16,8 @@ export interface Box {
   max: [number, number, number];
   kind: Material;
   hidden?: boolean;
+  /** Solo frena el paso: los disparos, la vista y los cuerpos caídos la atraviesan (bordes de azoteas, barandas). */
+  walkOnly?: boolean;
 }
 
 /**

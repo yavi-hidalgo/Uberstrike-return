@@ -174,6 +174,23 @@ Modelos: fern_02, boulder_01 (solo su forma, con la geometría reducida).
 
 Cielo HDRI: kloofendal_48d_partly_cloudy_puresky.
 
+## Mapa El Castillo
+
+El diseño del castillo (murallas, torres, salón, alas, patio, capilla, cocinas y bodega), el valle, las montañas, los
+muebles sencillos, los vitrales y los tapices son originales y están hechos con código en este repositorio.
+
+### Poly Haven (CC0)
+
+Texturas: medieval_blocks_03, medieval_blocks_02, medieval_wall_01, monastery_stone_floor, cobblestone_large_01,
+old_wood_floor, medieval_wood, floral_jacquard, castle_wall_slates, old_planks_02, clay_roof_tiles_02, leafy_grass,
+aerial_rocks_02.
+
+Modelos: lantern_chandelier_01, large_castle_door, gothic_statue, kite_shield, stone_fire_pit, wine_barrel_01,
+GothicCabinet_01, wooden_candlestick, wooden_lantern_01, cannon_01, wooden_crate_01, wooden_crate_02, antique_estoc,
+ornate_war_hammer, wooden_axe (en resolución 1k).
+
+Cielo HDRI: kloofendal_48d_partly_cloudy_puresky.
+
 ## Skins y equipo (Sketchfab, CC Attribution 4.0)
 
 | Skin | Autor | Enlace |

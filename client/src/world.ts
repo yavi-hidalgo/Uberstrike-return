@@ -29,6 +29,7 @@ import { N8AOPostPass } from "n8ao";
 import { buildExpansion, type ExpansionVisuals } from "./expansion";
 import { buildHipercubo, ROOM_FOG, type CubeRoomVisuals } from "./hipercubo";
 import { buildIslas, loadIslasAssets, type IslasVisuals } from "./islas";
+import { buildCastillo, loadCastilloAssets, type CastilloVisuals } from "./castillo";
 
 export type Quality = "low" | "medium" | "high";
 
@@ -124,6 +125,8 @@ export class World {
   private room: CubeRoomVisuals | null = null;
   /** Tres Islas (relieve, agua, galeones). */
   private islas: IslasVisuals | null = null;
+  /** El Castillo (fortaleza, valle y montañas). */
+  private castle: CastilloVisuals | null = null;
   private weaponScene = new THREE.Scene();
   private weaponCamera = new THREE.PerspectiveCamera(60, 1, 0.01, 20);
 
@@ -193,7 +196,7 @@ export class World {
     this.scene.add(moon);
     this.sun = moon;
     // Mapas grandes: la sombra cubre un cuadrado alrededor del jugador (más nítida que cubrir todo el mapa)
-    if ((mapDef.model || mapDef.terrain) && quality !== "low") {
+    if ((mapDef.model || mapDef.terrain || mapDef.castle) && quality !== "low") {
       this.shadowHalf = quality === "high" ? 48 : 40;
       sc.left = sc.bottom = -this.shadowHalf;
       sc.right = sc.top = this.shadowHalf;
@@ -219,7 +222,7 @@ export class World {
       this.room = buildHipercubo(quality, this.renderer.capabilities.getMaxAnisotropy());
       this.scene.add(this.room.group);
     }
-    this.map = mapDef.model || mapDef.cubeRoom || mapDef.terrain ? buildPickups(quality, mapDef.pickups) : buildMap(quality);
+    this.map = mapDef.model || mapDef.cubeRoom || mapDef.terrain || mapDef.castle ? buildPickups(quality, mapDef.pickups) : buildMap(quality);
     this.scene.add(this.map.group);
 
     // Arma en primera persona
@@ -356,6 +359,7 @@ export class World {
     const base = import.meta.env.BASE_URL;
     if (this.mapDef.cubeRoom) { this.lightRoom(); return; }
     if (this.mapDef.terrain) { await this.loadIslas(); return; }
+    if (this.mapDef.castle) { await this.loadCastillo(); return; }
     await Promise.all([
       // los objetos sueltos (barriles, rocas, pinos…) solo los usa el mapa hecho por código
       this.mapDef.model ? Promise.resolve() : loadPropModels(),
@@ -425,6 +429,27 @@ export class World {
     const assets = await loadIslasAssets(`${import.meta.env.BASE_URL}assets/islas/`);
     const v = buildIslas(this.renderer, this.scene, this.quality, assets);
     this.islas = v;
+    this.scene.add(v.group);
+    this.env.group.visible = false;
+    const L = v.light;
+    this.sunDir.copy(L.dir);
+    this.sun.color.copy(L.color);
+    this.sun.intensity = L.intensity;
+    this.sun.position.copy(L.dir).multiplyScalar(150);
+    this.sun.target.position.set(0, 0, 0);
+    this.hemi.color.copy(L.hemiSky);
+    this.hemi.groundColor.copy(L.hemiGround);
+    this.hemi.intensity = L.hemiIntensity;
+    this.scene.environment = L.env;
+    this.scene.environmentIntensity = 1;
+    this.renderer.toneMappingExposure = L.exposure;
+  }
+
+  /** El Castillo: tarde de sol bajo, cielo de foto y bruma cálida en el valle. */
+  private async loadCastillo() {
+    const assets = await loadCastilloAssets(`${import.meta.env.BASE_URL}assets/castillo/`);
+    const v = buildCastillo(this.renderer, this.scene, this.quality, assets);
+    this.castle = v;
     this.scene.add(v.group);
     this.env.group.visible = false;
     const L = v.light;
@@ -904,6 +929,7 @@ export class World {
     this.expansion?.update(this.time, this.camera);
     this.room?.update(this.time, this.camera);
     this.islas?.update(this.time, dt, this.camera);
+    this.castle?.update(this.time, dt, this.camera);
     if (this.shadowHalf > 0) {
       // la caja de sombra sigue a la cámara, alineada a la grilla de píxeles de la sombra (sin parpadeo)
       const texel = (this.shadowHalf * 2) / this.sun.shadow.mapSize.x;
