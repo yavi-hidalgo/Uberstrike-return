@@ -549,6 +549,23 @@ kbd {
 #stamina-bar.using #stamina-fill { background: #ffd34d; box-shadow: 0 0 6px rgba(255, 211, 77, 0.8); }
 #stamina-fill.low { background: var(--danger); }
 
+/* aire bajo el agua (Tres Islas) */
+#air-bar {
+  position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); width: min(360px, calc(100% - 32px));
+  display: flex; align-items: center; gap: 10px; padding: 7px 14px; border-radius: 999px; pointer-events: none;
+  background: rgba(4, 32, 43, 0.78); border: 1px solid rgba(63, 214, 207, 0.45); font-size: 13px; color: #effbff;
+}
+#air-bar.hidden { display: none; }
+#air-bar span { font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; font-size: 12px; }
+#air-bar i { flex: 1; height: 9px; border-radius: 99px; background: rgba(255, 255, 255, 0.16); overflow: hidden; }
+#air-bar b { display: block; height: 100%; width: 100%; border-radius: 99px; background: linear-gradient(90deg, #3fd6cf, #9ff3ee); }
+#air-bar em { font-style: normal; color: rgba(239, 251, 255, 0.7); white-space: nowrap; font-variant-numeric: tabular-nums; }
+#air-bar.low { border-color: #ff8a3d; }
+#air-bar.low b { background: linear-gradient(90deg, #ff6b4a, #ffb36b); }
+#air-bar.out { border-color: #ff4d6a; animation: airp 1s ease-in-out infinite; }
+#air-bar.out em { color: #ffb3bf; }
+@keyframes airp { 50% { box-shadow: 0 0 0 4px rgba(255, 77, 106, 0.35); } }
+
 #bottom-right { position: absolute; right: 26px; bottom: 22px; text-align: right; display: grid; justify-items: end; }
 .ammo-line { display: flex; align-items: baseline; gap: 6px; }
 #ammo { font-size: 58px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }

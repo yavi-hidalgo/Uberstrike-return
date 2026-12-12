@@ -805,7 +805,7 @@ export class ArenaRoom extends Room {
           vx: r.move.vx ?? 0, vz: r.move.vz ?? 0,
           sl: r.move.slide ?? 0, sc: r.move.slideCd ?? 0, sk: !!r.move.slideKey,
           st: r.move.stamina ?? STAMINA_MAX, stc: r.move.staminaCd ?? 0, sp: !!r.move.sprinting, spl: !!r.move.sprintLock, pd: r.move.pad ?? 0,
-          ai: r.move.air ?? AIR_MAX,
+          ai: r.move.air ?? AIR_MAX, cl: r.move.climb ?? 0,
           yaw: r.yaw,
           seq: r.lastSeq,
           hp: r.hp,

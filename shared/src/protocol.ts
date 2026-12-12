@@ -17,6 +17,7 @@ export interface SelfSnapshot {
   st: number; stc: number; sp: boolean; spl: boolean; // energía para correr, espera antes de recargarse y si estaba corriendo
   pd?: number; // vuela lanzado por un trampolín (número + 1; 0: no)
   ai?: number; // segundos de aire bajo el agua (Tres Islas)
+  cl?: number; // trepando del agua a un borde a esta altura (0: no)
   yaw: number; // solo lo usa el cliente al reaparecer
   seq: number; // último input procesado
   hp: number;

@@ -3,7 +3,7 @@ import "@fontsource/saira-condensed/500.css";
 import "@fontsource/saira-condensed/700.css";
 import "@fontsource/saira-condensed/800.css";
 import { Client, type Room } from "colyseus.js";
-import { DT, EYE_HEIGHT, KEY, MAX_HP, MAX_PITCH, SLIDE_EYE_HEIGHT, SPRINT_SPEED, STAMINA_MAX, STAMINA_MIN, WEAPON_KEYS, wantedSlot } from "../../shared/src/constants";
+import { AIR_MAX, DT, EYE_HEIGHT, KEY, MAX_HP, MAX_PITCH, SLIDE_EYE_HEIGHT, SPRINT_SPEED, STAMINA_MAX, STAMINA_MIN, WEAPON_KEYS, wantedSlot } from "../../shared/src/constants";
 import {
   BLOOM_RECOVERY, CATEGORY_NAMES, DEFAULT_MELEE, DEFAULT_PRIMARY, DEFAULT_PRIMARY2, DEFAULT_SECONDARY, SLOT_COUNT, WEAPON_MODELS, effectiveSpread, validLoadout, weaponModel, weaponStats,
   type Category, type Loadout, type WeaponStats,
@@ -87,6 +87,9 @@ let slideTap = false;
 let slideCam = 0;
 let stepTimer = 0;
 let wasOnGround = true;
+let wasSwimming = false;
+/** La cámara estaba bajo el agua (para apagar el sonido al sumergirse). */
+let wasUnderwater = false;
 
 // Equipamiento elegido en el menú (el servidor lo vuelve a validar)
 let loadout: Loadout = [DEFAULT_PRIMARY, DEFAULT_PRIMARY2, DEFAULT_SECONDARY, DEFAULT_MELEE];
@@ -290,12 +293,12 @@ function onSnapshot(s: SnapshotMsg) {
   // servidor aún no ha procesado. Si alguien hace trampa en su navegador,
   // aquí es donde el servidor lo "devuelve" a la posición real.
   const before = new THREE.Vector3(pred.x, pred.y, pred.z);
-  Object.assign(pred, { x: y.x, y: y.y, z: y.z, vy: y.vy, onGround: y.g, vx: y.vx ?? 0, vz: y.vz ?? 0, slide: y.sl ?? 0, slideCd: y.sc ?? 0, slideKey: !!y.sk, stamina: y.st ?? STAMINA_MAX, staminaCd: y.stc ?? 0, sprinting: !!y.sp, sprintLock: !!y.spl, pad: y.pd ?? 0 });
+  Object.assign(pred, { x: y.x, y: y.y, z: y.z, vy: y.vy, onGround: y.g, vx: y.vx ?? 0, vz: y.vz ?? 0, slide: y.sl ?? 0, slideCd: y.sc ?? 0, slideKey: !!y.sk, stamina: y.st ?? STAMINA_MAX, staminaCd: y.stc ?? 0, sprinting: !!y.sp, sprintLock: !!y.spl, pad: y.pd ?? 0, air: y.ai ?? AIR_MAX, climb: y.cl ?? 0 });
   pending = pending.filter((c) => c.seq > y.seq);
   if (y.alive) {
     // se repiten los inputs pendientes con el arma que el servidor tendrá en cada uno
     let w = y.weapon;
-    for (const c of pending) { c.k = speedK(w); stepMove(pred, c.keys, c.yaw, DT, boxes, c.k); w = weaponAfter(c.keys, w); }
+    for (const c of pending) { c.k = speedK(w); stepMove(pred, c.keys, c.yaw, DT, boxes, c.k, c.pitch); w = weaponAfter(c.keys, w); }
     predWeapon = w;
   } else {
     pending = [];
@@ -638,7 +641,7 @@ function fixedTick() {
     const bx = pred.x, bz = pred.z;
     lastVy = pred.vy;
     const wasSliding = !!pred.slide, padBefore = pred.pad ?? 0;
-    stepMove(pred, keys, cmd.yaw, DT, boxes, cmd.k);
+    stepMove(pred, keys, cmd.yaw, DT, boxes, cmd.k, cmd.pitch);
     if (pred.slide && !wasSliding) sfx.slide();
     if (pred.pad && pred.pad !== padBefore) { sfx.jumpPad(); world.padPulse(pred.pad - 1); }
     // corre de verdad solo si le queda energía (ver stepMove)
@@ -653,13 +656,30 @@ function fixedTick() {
 }
 
 function footsteps(keys: number) {
+  const T = mapDef.terrain;
+  if (T) {
+    // al caer al agua, chapuzón (más fuerte cuanto más rápido cae); nadando, brazadas en vez de pasos
+    const swim = !!pred.swim;
+    if (swim && !wasSwimming) sfx.splash(0.35 + Math.max(0, -lastVy) / 9);
+    else if (!swim && wasSwimming && pred.vy > 1) sfx.splash(0.45);
+    wasSwimming = swim;
+    if (swim) {
+      wasOnGround = pred.onGround;
+      const moving = (keys & (KEY.FORWARD | KEY.BACK | KEY.LEFT | KEY.RIGHT | KEY.JUMP | KEY.SLIDE)) !== 0;
+      stepTimer -= DT;
+      if (moving && stepTimer <= 0) { sfx.stroke(); stepTimer = 0.75; }
+      return;
+    }
+  }
   if (pred.onGround && !wasOnGround) { sfx.land(); landDip = Math.min(0.16, Math.max(0.03, -lastVy * 0.012)); }
   if ((keys & KEY.JUMP) && wasOnGround && !pred.onGround) sfx.jump();
   wasOnGround = pred.onGround;
   if (pred.onGround && horizSpeed > 1) {
     stepTimer -= DT;
     if (stepTimer <= 0) {
-      sfx.step(pred.y < 0.05 && !mapDef.cubeRoom); // en el Hipercubo el piso es de paneles, no nieve
+      // nieve (observatorio) o arena (Tres Islas): pisada blanda; en el agua por las rodillas, chapoteo
+      if (mapDef.terrain && pred.y < mapDef.terrain.water - 0.2) sfx.stroke();
+      else sfx.step(mapDef.terrain ? pred.y < 7.6 && pred.y > mapDef.terrain.floor(pred.x, pred.z, pred.y) - 0.05 : pred.y < 0.05 && !mapDef.cubeRoom); // en el Hipercubo el piso es de paneles, no nieve
       stepTimer = sprinting ? 0.27 : 0.36;
     }
   } else {
@@ -790,6 +810,22 @@ function updateRemotes(now: number) {
   }
 }
 
+let airOut = false;
+/** Barra de aire (Tres Islas): se ve bajo el agua y mientras se vuelve a llenar. */
+function updateAir() {
+  const bar = $("air-bar");
+  const air = pred.air ?? AIR_MAX;
+  const show = !!mapDef.terrain && me.alive && (world.underwater || air < AIR_MAX - 0.01);
+  bar.classList.toggle("hidden", !show);
+  if (!show) return;
+  $("air-fill").style.width = `${(air / AIR_MAX) * 100}%`;
+  bar.classList.toggle("low", air < AIR_MAX * 0.3);
+  bar.classList.toggle("out", air <= 0);
+  if (air <= 0 && !airOut) sfx.gasp();
+  airOut = air <= 0;
+  $("air-txt").textContent = air <= 0 ? "Sin aire · −10 de vida por segundo" : `${Math.ceil(air)} s`;
+}
+
 function updateHud() {
   $("hp-value").textContent = String(me.hp);
   // energía para correr: brilla mientras se gasta, en rojo si no alcanza para empezar a correr
@@ -799,6 +835,7 @@ function updateHud() {
   sf.classList.toggle("low", (pred.stamina ?? STAMINA_MAX) < STAMINA_MIN);
   $("stamina-bar").classList.toggle("full", st >= 1);
   $("stamina-bar").classList.toggle("using", !!pred.sprinting);
+  updateAir();
   const fill = $("hp-fill");
   fill.style.width = `${Math.min(100, (me.hp / me.maxHp) * 100)}%`;
   fill.classList.toggle("low", me.hp <= 30);
@@ -997,7 +1034,7 @@ function frame(now: number) {
     // La cámara va al estado predicho más el trozo de tick que ya pasó, con las teclas de ahora:
     // el movimiento responde en el mismo fotograma en vez de esperar al siguiente tick.
     Object.assign(vis, pred);
-    if (me.alive && snapshotsReceived > 0) stepMove(vis, moveKeys(), aimYaw(), accumulator, boxes, speedK(predWeapon));
+    if (me.alive && snapshotsReceived > 0) stepMove(vis, moveKeys(), aimYaw(), accumulator, boxes, speedK(predWeapon), aimPitch());
     const view = new THREE.Vector3(vis.x, vis.y, vis.z).add(correction);
     // Escalones y bordillos: la altura de la cámara los sigue con suavidad en vez de dar un salto
     if (!camYReady || Math.abs(view.y - camY) > 0.9) { camY = view.y; camYReady = true; }
@@ -1027,6 +1064,8 @@ function frame(now: number) {
     if (mapDef.indoor) world.setView(40, 5.5, 21, a * 2, -0.12);
     // Hipercubo: dentro de la sala, por encima de los cubos del piso, mirando hacia la espiral central
     else if (mapDef.cubeRoom) world.setView(Math.sin(a * 1.5) * 36, 24, Math.cos(a * 1.5) * 36, a * 1.5, -0.2);
+    // Tres Islas: desde el aire, girando alrededor de las tres islas
+    else if (mapDef.terrain) world.setView(Math.sin(a) * 135, 52, Math.cos(a) * 135, a, -0.34);
     else world.setView(cx + Math.sin(a) * rad, h, cz + Math.cos(a) * rad, a, mapDef.model ? -0.38 : -0.12);
   }
 
@@ -1042,6 +1081,9 @@ function frame(now: number) {
     reloadSeconds: slotStats[me.weapon].reloadTicks * DT,
   });
   lookDX = lookDY = 0;
+  // bajo el agua todo suena apagado
+  const uw = world.underwater;
+  if (uw !== wasUnderwater) { wasUnderwater = uw; sfx.underwater(uw); }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
