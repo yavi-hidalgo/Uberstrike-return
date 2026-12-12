@@ -16,6 +16,8 @@ let dryBus: GainNode | null = null;
 let revSend: GainNode | null = null;
 let convolver: ConvolverNode | null = null;
 let masterVolume = 0.8;
+/** Filtro de todo el sonido: bajo el agua apaga los agudos (como oír con los oídos tapados). */
+let waterFilter: BiquadFilterNode | null = null;
 let envId = "";
 
 function ac(): AudioContext | null {
@@ -32,7 +34,9 @@ function ac(): AudioContext | null {
       const lim = ctx.createDynamicsCompressor();
       lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20;
       lim.attack.value = 0.001; lim.release.value = 0.08;
-      master.connect(comp).connect(lim).connect(ctx.destination);
+      waterFilter = ctx.createBiquadFilter();
+      waterFilter.type = "lowpass"; waterFilter.frequency.value = 22000; waterFilter.Q.value = 0.6;
+      master.connect(waterFilter).connect(comp).connect(lim).connect(ctx.destination);
       dryBus = ctx.createGain();
       dryBus.gain.value = 0.78; // margen para la música y para muchos disparos a la vez
       dryBus.connect(master);
@@ -78,6 +82,8 @@ const ACOUSTICS: Record<string, Acoustics> = {
   observatory: { decay: 2.8, pre: 0.02, bright: 0.32, damp: 1.0, echoes: [[0.38, 0.34], [0.72, 0.2], [1.12, 0.11]], wet: 0.26 },
   // sala cerrada enorme de paneles: rebotes lejanos de pared a pared y cola larga
   hipercubo: { decay: 2.6, pre: 0.018, bright: 0.62, damp: 1.5, echoes: [[0.16, 0.38], [0.29, 0.28], [0.45, 0.2], [0.62, 0.12]], wet: 0.34 },
+  // islas al aire libre: casi sin cola, con un eco suave que vuelve de los acantilados
+  islas: { decay: 1.5, pre: 0.02, bright: 0.42, damp: 1.8, echoes: [[0.42, 0.16], [0.86, 0.08]], wet: 0.16 },
   menu: { decay: 1.2, pre: 0.01, bright: 0.5, damp: 2, echoes: [], wet: 0.12 },
 };
 let acoustics = ACOUSTICS.menu;
@@ -509,6 +515,25 @@ export const sfx = {
   preload,
   /** Volumen general de los efectos (0..1). */
   setVolume: (v: number) => { masterVolume = Math.max(0, Math.min(1, v)); if (master) master.gain.value = masterVolume; },
+  /** Bajo el agua: todo suena apagado y lejano. */
+  underwater: (on: boolean) => {
+    const a = ac();
+    if (!a || !waterFilter) return;
+    waterFilter.frequency.setTargetAtTime(on ? 520 : 22000, a.currentTime, on ? 0.04 : 0.08);
+  },
+  /** Chapuzón al entrar al agua o al salir de ella (más fuerte cuanto más rápido). */
+  splash: (strength = 1) => {
+    const k = Math.max(0.3, Math.min(1.4, strength));
+    vol = k;
+    noise(0.5, "bandpass", 900, 0.22, 1.6, 0.9);
+    noise(0.35, "highpass", 2600, 0.12, 2.2, 0.7, 0.03);
+    thump(110, 50, 0.12, 0.2);
+    vol = 1;
+  },
+  /** Brazada al nadar. */
+  stroke: () => { noise(0.32, "bandpass", 700 + Math.random() * 300, 0.07, 1.4, 1.1); },
+  /** Aire que se acaba: burbujas al toser bajo el agua. */
+  gasp: () => { noise(0.25, "bandpass", 500, 0.25, 2, 2); tone(140, 0.2, 0.12, "sine", 90); },
   /** Acústica del lugar (id del mapa). */
   setEnvironment: (id: string) => {
     if (id === envId) return;

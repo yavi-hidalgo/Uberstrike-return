@@ -150,6 +150,30 @@ Cielo HDRI: industrial_sunset_02_puresky.
 
 - [N8AO](https://github.com/N8python/n8ao) (licencia ISC): oclusión ambiental en pantalla.
 
+## Mapa Tres Islas
+
+El diseño del mapa (relieve, galeones, faro, torre, templo, muelle, arrecife y agua) es original y está hecho con código
+en este repositorio. El relieve del agua (`water_n.jpg`) también se generó con código.
+
+### Palmeras (Sketchfab, CC Attribution 4.0)
+
+| Modelo | Autor | Enlace |
+|---|---|---|
+| Coconut Palm Trees FREE Low Poly | LordSamueliSolo | [sketchfab](https://sketchfab.com/3d-models/coconut-palm-trees-free-low-poly-0e84a55ab79a44ecaa693675408aa252) |
+| Coconut Palm | evolveduk | [sketchfab](https://sketchfab.com/3d-models/coconut-palm-26e787f2ff2e4c0fb004c3b0210805a3) |
+
+Se modificaron: se separaron las palmeras sueltas, se llevaron a su altura en metros, se redujeron sus texturas y se
+tiñen en varios tonos de verde.
+
+### Poly Haven (CC0)
+
+Texturas: coast_sand_01, aerial_beach_01, leafy_grass, forrest_ground_01, rocky_trail, aerial_rocks_02,
+castle_wall_slates, white_plaster_02, clay_roof_tiles_02, old_planks_02, weathered_brown_planks.
+
+Modelos: fern_02, boulder_01 (solo su forma, con la geometría reducida).
+
+Cielo HDRI: kloofendal_48d_partly_cloudy_puresky.
+
 ## Skins y equipo (Sketchfab, CC Attribution 4.0)
 
 | Skin | Autor | Enlace |

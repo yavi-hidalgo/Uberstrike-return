@@ -1,8 +1,9 @@
 // Registro de mapas. Cada sala del servidor usa uno; el cliente carga el que le indica el servidor.
 import {
   MAP_BOXES as OBS_BOXES, PICKUPS as OBS_PICKUPS, SPAWN_POINTS as OBS_SPAWNS, ARENA_HALF,
-  type Box, type Pickup, type SpawnPoint,
+  type Box, type Pickup, type SpawnPoint, type Terrain,
 } from "./map";
+import * as IS from "./islas";
 import factoryData from "./maps/factory.json";
 import stationData from "./maps/station.json";
 import { expansionBoxes, factoryExpansion, HANGAR, stationHangar, type Expansion } from "./layout";
@@ -27,6 +28,10 @@ export interface MapDef {
   cubeRoom?: boolean;
   /** Trampolines que lanzan por el aire. */
   pads?: HC.Pad[];
+  /** Relieve con agua y túneles (Tres Islas): el cliente dibuja las islas y el mar. */
+  terrain?: Terrain;
+  /** Jugadores por partida (si falta, MAX_PLAYERS). */
+  maxPlayers?: number;
 }
 
 /** ¿El punto (x, z) tiene espacio libre para un jugador? */
@@ -173,9 +178,21 @@ const hipercubo: MapDef = {
   pads: HC.PADS,
 };
 
-export const MAPS: Record<string, MapDef> = { factory, station, hipercubo, observatory };
+const islas: MapDef = {
+  id: "islas",
+  name: "Tres Islas",
+  boxes: IS.BOXES,
+  spawns: IS.SPAWNS,
+  pickups: IS.PICKUPS,
+  bounds: { minX: -IS.HX, maxX: IS.HX, minZ: -IS.HZ, maxZ: IS.HZ },
+  pads: IS.PADS,
+  terrain: IS.TERRAIN,
+  maxPlayers: 16,
+};
+
+export const MAPS: Record<string, MapDef> = { factory, station, hipercubo, islas, observatory };
 /** Mapas que se pueden elegir en el menú. */
-export const PLAYABLE_MAPS = ["factory", "station", "hipercubo"];
+export const PLAYABLE_MAPS = ["factory", "station", "hipercubo", "islas"];
 export const DEFAULT_MAP = "factory";
 
 export function mapById(id: unknown): MapDef {

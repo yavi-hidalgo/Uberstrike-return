@@ -3,7 +3,7 @@ import {
   DT, IDLE_INPUT_MS, KEY, KEY_MASK, MAX_ABUSE_STRIKES, MAX_HP,
   MAX_INPUT_CREDITS, MAX_MESSAGES_PER_SECOND, MAX_PITCH, MAX_PLAYERS,
   MAX_QUEUED_INPUTS, NAME_MAX_LEN, PLAYER_HEIGHT, RESPAWN_MS, TICK_RATE,
-  STAMINA_MAX, SWITCH_TICKS, VISIBILITY_GRACE_MS, wantedSlot,
+  STAMINA_MAX, SWITCH_TICKS, VISIBILITY_GRACE_MS, wantedSlot, AIR_MAX, DROWN_DAMAGE,
 } from "../../shared/src/constants";
 import { mapById, type MapDef } from "../../shared/src/maps";
 import { BLOOM_RECOVERY, damageFalloff, effectiveSpread, validLoadout, weaponStats, type Loadout, type WeaponStats } from "../../shared/src/weapons";
@@ -71,6 +71,8 @@ class Player {
   shots = 0;
   hits = 0;
   streak = 0;
+  /** Ticks seguidos sin aire bajo el agua (cada segundo, daño por ahogo). */
+  drownTicks = 0;
   bestStreak = 0;
   /** Pidió «Jugar otra vez» en la pantalla de fin de partida. */
   rematch = false;
@@ -145,6 +147,7 @@ export class ArenaRoom extends Room {
 
   onCreate(options: { map?: unknown } = {}) {
     this.map = mapById(options?.map);
+    this.maxClients = this.map.maxPlayers ?? MAX_PLAYERS;
     this.pickupRespawn = new Map(this.map.pickups.map((p) => [p.id, 0]));
     this.setMetadata({ map: this.map.id });
     this.startLoop();
@@ -216,7 +219,7 @@ export class ArenaRoom extends Room {
     const all = [...this.players.entries()];
     const humans = all.filter(([, p]) => !p.bot).length;
     const bots = all.filter(([, p]) => p.bot);
-    const want = humans > 0 ? Math.min(this.botTarget, MAX_PLAYERS - humans) : 0;
+    const want = humans > 0 ? Math.min(this.botTarget, this.maxClients - humans) : 0;
     for (let i = bots.length; i < want; i++) {
       const id = this.nextId++;
       const used = new Set(bots.map(([, p]) => p.name));
@@ -362,7 +365,16 @@ export class ArenaRoom extends Room {
     p.pitch = cmd.pitch;
     if (!p.alive) return;
 
-    stepMove(p.move, cmd.keys, cmd.yaw, DT, this.map.boxes, p.stats[p.weapon].speedK);
+    stepMove(p.move, cmd.keys, cmd.yaw, DT, this.map.boxes, p.stats[p.weapon].speedK, cmd.pitch);
+    // Sin aire bajo el agua se pierde vida cada segundo
+    if (p.move.air === 0) {
+      p.drownTicks++;
+      if (p.drownTicks >= TICK_RATE) {
+        p.drownTicks = 0;
+        this.applyDamage(p, p, DROWN_DAMAGE, false, { v: [0, 0.5, 0], at: 1.2, blast: false }, true);
+        if (!p.alive) return;
+      }
+    } else p.drownTicks = 0;
 
     const w = p.stats[p.weapon];
     if (p.fireCooldown > 0) p.fireCooldown--;
@@ -477,7 +489,8 @@ export class ArenaRoom extends Room {
   }
 
   /** Aplica daño de `p` a `victim`: avisa a ambos y, si muere, cuenta la baja. */
-  private applyDamage(p: Player, victim: Player, rawDamage: number, headshot: boolean, push?: Push) {
+  /** `drowned`: murió ahogado (cuenta como muerte, pero no le resta una baja como matarse con su propio cohete). */
+  private applyDamage(p: Player, victim: Player, rawDamage: number, headshot: boolean, push?: Push, drowned = false) {
     if (!victim.alive || this.intermissionUntil) return;
     const damage = Math.max(1, Math.round(rawDamage));
     if (victim !== p) p.damageDealt += Math.min(victim.hp, damage);
@@ -497,7 +510,7 @@ export class ArenaRoom extends Room {
       victim.respawnAt = Date.now() + RESPAWN_MS;
       victim.streak = 0;
       // Matarse con el propio cohete resta una baja
-      if (victim === p) p.kills = Math.max(0, p.kills - 1);
+      if (victim === p) { if (!drowned) p.kills = Math.max(0, p.kills - 1); }
       else {
         p.kills++;
         p.streak++;
@@ -669,7 +682,8 @@ export class ArenaRoom extends Room {
         bestSpawn = s;
       }
     }
-    Object.assign(p.move, { x: bestSpawn.x, y: bestSpawn.y ?? 0, z: bestSpawn.z, vy: 0, onGround: true, stamina: STAMINA_MAX, staminaCd: 0, sprinting: false, sprintLock: false, slide: 0, pad: 0 });
+    Object.assign(p.move, { x: bestSpawn.x, y: bestSpawn.y ?? 0, z: bestSpawn.z, vy: 0, onGround: true, stamina: STAMINA_MAX, staminaCd: 0, sprinting: false, sprintLock: false, slide: 0, pad: 0, air: AIR_MAX, swim: false, climb: 0 });
+    p.drownTicks = 0;
     p.yaw = bestSpawn.yaw;
     p.pitch = 0;
     p.hp = p.maxHp;
@@ -780,7 +794,7 @@ export class ArenaRoom extends Room {
           others.push([
             q.id,
             round2(q.move.x), round2(q.move.y), round2(q.move.z),
-            round3(q.yaw), round3(q.pitch), q.hp, q.weapon, q.move.onGround ? 1 : 0, q.move.slide ? 1 : 0,
+            round3(q.yaw), round3(q.pitch), q.hp, q.weapon, q.move.onGround ? 1 : 0, q.move.slide ? 1 : q.move.swim ? 2 : 0,
           ]);
         }
       }
@@ -791,6 +805,7 @@ export class ArenaRoom extends Room {
           vx: r.move.vx ?? 0, vz: r.move.vz ?? 0,
           sl: r.move.slide ?? 0, sc: r.move.slideCd ?? 0, sk: !!r.move.slideKey,
           st: r.move.stamina ?? STAMINA_MAX, stc: r.move.staminaCd ?? 0, sp: !!r.move.sprinting, spl: !!r.move.sprintLock, pd: r.move.pad ?? 0,
+          ai: r.move.air ?? AIR_MAX, cl: r.move.climb ?? 0,
           yaw: r.yaw,
           seq: r.lastSeq,
           hp: r.hp,

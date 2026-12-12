@@ -28,6 +28,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { N8AOPostPass } from "n8ao";
 import { buildExpansion, type ExpansionVisuals } from "./expansion";
 import { buildHipercubo, ROOM_FOG, type CubeRoomVisuals } from "./hipercubo";
+import { buildIslas, loadIslasAssets, type IslasVisuals } from "./islas";
 
 export type Quality = "low" | "medium" | "high";
 
@@ -121,6 +122,8 @@ export class World {
   private expansion: ExpansionVisuals | null = null;
   /** Sala del Hipercubo (cubos, paredes, trampolines). */
   private room: CubeRoomVisuals | null = null;
+  /** Tres Islas (relieve, agua, galeones). */
+  private islas: IslasVisuals | null = null;
   private weaponScene = new THREE.Scene();
   private weaponCamera = new THREE.PerspectiveCamera(60, 1, 0.01, 20);
 
@@ -190,7 +193,7 @@ export class World {
     this.scene.add(moon);
     this.sun = moon;
     // Mapas grandes: la sombra cubre un cuadrado alrededor del jugador (más nítida que cubrir todo el mapa)
-    if (mapDef.model && quality !== "low") {
+    if ((mapDef.model || mapDef.terrain) && quality !== "low") {
       this.shadowHalf = quality === "high" ? 48 : 40;
       sc.left = sc.bottom = -this.shadowHalf;
       sc.right = sc.top = this.shadowHalf;
@@ -216,7 +219,7 @@ export class World {
       this.room = buildHipercubo(quality, this.renderer.capabilities.getMaxAnisotropy());
       this.scene.add(this.room.group);
     }
-    this.map = mapDef.model || mapDef.cubeRoom ? buildPickups(quality, mapDef.pickups) : buildMap(quality);
+    this.map = mapDef.model || mapDef.cubeRoom || mapDef.terrain ? buildPickups(quality, mapDef.pickups) : buildMap(quality);
     this.scene.add(this.map.group);
 
     // Arma en primera persona
@@ -352,6 +355,7 @@ export class World {
   private async loadContent() {
     const base = import.meta.env.BASE_URL;
     if (this.mapDef.cubeRoom) { this.lightRoom(); return; }
+    if (this.mapDef.terrain) { await this.loadIslas(); return; }
     await Promise.all([
       // los objetos sueltos (barriles, rocas, pinos…) solo los usa el mapa hecho por código
       this.mapDef.model ? Promise.resolve() : loadPropModels(),
@@ -413,8 +417,35 @@ export class World {
     this.scene.fog = new THREE.FogExp2(ROOM_FOG, 0.0045);
   }
 
+  /**
+   * Tres Islas: de día, con el sol alto del suroeste, cielo de foto, niebla azul clara a lo lejos y
+   * agua turquesa (bajo el agua la niebla y la luz cambian solas en islas.ts).
+   */
+  private async loadIslas() {
+    const assets = await loadIslasAssets(`${import.meta.env.BASE_URL}assets/islas/`);
+    const v = buildIslas(this.renderer, this.scene, this.quality, assets);
+    this.islas = v;
+    this.scene.add(v.group);
+    this.env.group.visible = false;
+    const L = v.light;
+    this.sunDir.copy(L.dir);
+    this.sun.color.copy(L.color);
+    this.sun.intensity = L.intensity;
+    this.sun.position.copy(L.dir).multiplyScalar(150);
+    this.sun.target.position.set(0, 0, 0);
+    this.hemi.color.copy(L.hemiSky);
+    this.hemi.groundColor.copy(L.hemiGround);
+    this.hemi.intensity = L.hemiIntensity;
+    this.scene.environment = L.env;
+    this.scene.environmentIntensity = 1;
+    this.renderer.toneMappingExposure = L.exposure;
+  }
+
+  /** La cámara está bajo el agua (Tres Islas). */
+  get underwater() { return !!this.islas?.under; }
+
   /** Destello del trampolín `i` al lanzar a alguien. */
-  padPulse(i: number) { this.room?.pulse(i); }
+  padPulse(i: number) { this.room?.pulse(i); this.islas?.pulse(i); }
 
   /** Escenario modelado (Sketchfab): escalado a metros reales y con la calle en y = 0. */
   private async loadMapModel() {
@@ -872,6 +903,7 @@ export class World {
     this.env.update(dt, this.time, this.camera.position);
     this.expansion?.update(this.time, this.camera);
     this.room?.update(this.time, this.camera);
+    this.islas?.update(this.time, dt, this.camera);
     if (this.shadowHalf > 0) {
       // la caja de sombra sigue a la cámara, alineada a la grilla de píxeles de la sombra (sin parpadeo)
       const texel = (this.shadowHalf * 2) / this.sun.shadow.mapSize.x;
