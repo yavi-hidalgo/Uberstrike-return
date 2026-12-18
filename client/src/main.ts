@@ -3,7 +3,7 @@ import "@fontsource/saira-condensed/500.css";
 import "@fontsource/saira-condensed/700.css";
 import "@fontsource/saira-condensed/800.css";
 import { Client, type Room } from "colyseus.js";
-import { AIR_MAX, DT, EYE_HEIGHT, KEY, MAX_HP, MAX_PITCH, SLIDE_EYE_HEIGHT, SPRINT_SPEED, STAMINA_MAX, STAMINA_MIN, WEAPON_KEYS, wantedSlot } from "../../shared/src/constants";
+import { AIR_MAX, DT, EYE_HEIGHT, KEY, MAX_HP, MAX_PITCH, MAX_PLAYERS, SLIDE_EYE_HEIGHT, SPRINT_SPEED, STAMINA_MAX, STAMINA_MIN, WEAPON_KEYS, wantedSlot } from "../../shared/src/constants";
 import {
   BLOOM_RECOVERY, CATEGORY_NAMES, DEFAULT_MELEE, DEFAULT_PRIMARY, DEFAULT_PRIMARY2, DEFAULT_SECONDARY, SLOT_COUNT, WEAPON_MODELS, effectiveSpread, validLoadout, weaponModel, weaponStats,
   type Category, type Loadout, type WeaponStats,
@@ -47,9 +47,20 @@ try { savedMap = localStorage.getItem("arena.map"); } catch { /* sin storage */ 
 const mapDef = mapById(new URLSearchParams(location.search).get("map") ?? savedMap ?? DEFAULT_MAP);
 const boxes = mapDef.boxes;
 setRagdollWorld(boxes);
+
+// ---------- Pantalla de carga (está en index.html para verse al instante) ----------
+// Aquí solo se le dice qué mapa es y cuánto falta: archivos descargados, compilación de gráficos y fin.
+interface BootScreen { map(name: string, sub: string, img?: string): void; stage(s: "assets" | "compile"): void; files(loaded: number, total: number): void; done(): void }
+const boot = (window as unknown as { __boot?: BootScreen }).__boot;
+boot?.map(mapDef.name, `Todos contra todos · hasta ${mapDef.maxPlayers ?? MAX_PLAYERS} jugadores`,
+  PLAYABLE_MAPS.includes(mapDef.id) ? `${import.meta.env.BASE_URL}assets/ui/load_${mapDef.id}.jpg` : undefined);
+boot?.stage("assets");
+THREE.DefaultLoadingManager.onProgress = (_url, loaded, total) => boot?.files(loaded, total);
+
 const world = new World(canvas, quality, mapDef);
 const autoRes = new AutoResolution((s) => world.setRenderScale(s));
-const worldReady = world.load();
+const worldReady = world.load(() => boot?.stage("compile"));
+void worldReady.then(() => boot?.done(), () => boot?.done());
 // Grabaciones de los disparos y eco del mapa (el audio en sí arranca con el primer clic)
 void sfx.preload(import.meta.env.BASE_URL);
 sfx.setEnvironment(mapDef.id);

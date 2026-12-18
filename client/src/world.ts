@@ -260,9 +260,13 @@ export class World {
   }
 
   /** Carga los modelos externos. Hay que esperarla antes de crear jugadores. */
-  async load() {
+  /** `onCompile`: ya está todo descargado y empieza la compilación de los shaders (para la pantalla de carga). */
+  async load(onCompile?: () => void) {
     await this.loadContent();
     await photoTexturesReady();
+    onCompile?.();
+    // un respiro para que se pinte «Preparando gráficos…»: la compilación de abajo ocupa el navegador un rato
+    if (onCompile) await new Promise((r) => setTimeout(r, 40));
     // Compila todos los shaders ahora, durante la pantalla de carga, para que la primera vez
     // que se ve algo (una explosión, el hangar) no haya un tirón.
     this.warmEffects();
