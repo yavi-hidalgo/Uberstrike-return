@@ -72,12 +72,16 @@ export interface RosterMsg {
   intermission: number;
   winner: string | null;
   winnerId: number | null;
+  /** ms que quedan de partida si la sala tiene duración (partidas privadas); 0 = sin límite */
+  timeLeft?: number;
 }
 
 export interface WelcomeMsg {
   id: number;
   tickRate: number;
   map: string; // id del mapa de esta sala
+  /** código de la sala privada (solo en partidas privadas) */
+  code?: string;
 }
 
 /** Trazadora de un disparo (solo si ves al tirador o eres la víctima). */

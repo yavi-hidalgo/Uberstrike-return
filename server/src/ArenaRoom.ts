@@ -9,6 +9,9 @@ import { mapById, type MapDef } from "../../shared/src/maps";
 import { BLOOM_RECOVERY, damageFalloff, effectiveSpread, validLoadout, weaponStats, type Loadout, type WeaponStats } from "../../shared/src/weapons";
 import { gearHp, validLook, type Look } from "../../shared/src/gear";
 import { BOT_NAMES, BotBrain, MAX_BOTS, randomBotPrimary } from "./bots";
+import { BOT_NAME_RE, ROOM_BOTS_MAX, ROOM_MINUTES } from "../../shared/src/online";
+import { cuentas, type MatchResult } from "./cuentas";
+import { pasesSala, presencia, salas } from "./online";
 import {
   aimDirection, eyeHeight, hitboxes, lineOfSight, rayBox, rayMap, stepMove,
   type InputCmd, type MoveState,
@@ -76,6 +79,15 @@ class Player {
   bestStreak = 0;
   /** Pidió «Jugar otra vez» en la pantalla de fin de partida. */
   rematch = false;
+  // Para las estadísticas de la cuenta (solo personas con sesión iniciada)
+  /** id de la cuenta (null: invitado o bot) */
+  uid: string | null = null;
+  joinedAt = Date.now();
+  /** Esta partida ya se sumó a su cuenta (al terminar): no se vuelve a sumar si se va en la pantalla final. */
+  recorded = false;
+  botKills = 0;
+  humanDeaths = 0;
+  weaponKills: Record<string, number> = {};
 
   msgCount = 0;
   msgWindowStart = Date.now();
@@ -144,12 +156,30 @@ export class ArenaRoom extends Room {
   private pickupRespawn = new Map<number, number>();
   /** Cuántos bots quiere la sala (lo elige en el menú la última persona que entró). */
   private botTarget = 0;
+  /** Partida privada (creada desde una sala de espera): su código, o null si es pública. */
+  private code: string | null = null;
+  /** Duración de la partida (0 = sin límite: termina al llegar a las bajas). */
+  private timeLimitMs = 0;
+  private roundStartedAt = Date.now();
 
-  onCreate(options: { map?: unknown } = {}) {
+  onCreate(options: { map?: unknown; pase?: unknown; bots?: unknown; minutes?: unknown } = {}) {
     this.map = mapById(options?.map);
     this.maxClients = this.map.maxPlayers ?? MAX_PLAYERS;
     this.pickupRespawn = new Map(this.map.pickups.map((p) => [p.id, 0]));
-    this.setMetadata({ map: this.map.id });
+    // Partida de una sala privada: solo con el pase que da la sala de espera (no se puede pedir a mano)
+    const pase = pasesSala.usar(options?.pase);
+    if (pase) {
+      this.code = pase.code;
+      void this.setPrivate(true);
+      this.botTarget = isFiniteNumber(options.bots) ? Math.max(0, Math.min(ROOM_BOTS_MAX, Math.round(options.bots))) : 0;
+      const min = isFiniteNumber(options.minutes) && ROOM_MINUTES.includes(options.minutes) ? options.minutes : 0;
+      this.timeLimitMs = min * 60_000;
+      // se espera a que lleguen todos (algunos recargan la página para cargar el mapa) y se cierra
+      // un minuto después de que se vaya el último
+      this.autoDispose = false;
+      this.clock.setTimeout(() => this.closeIfEmpty(), 120_000);
+    }
+    this.updateMetadata();
     this.startLoop();
 
     this.onMessage("input", (client, msg: unknown) => {
@@ -192,24 +222,46 @@ export class ArenaRoom extends Room {
     }, 1000);
   }
 
-  onJoin(client: Client, options: { name?: unknown; primary?: unknown; primary2?: unknown; secondary?: unknown; melee?: unknown; skin?: unknown; helmet?: unknown; vest?: unknown; pack?: unknown; bots?: unknown } = {}) {
+  onJoin(client: Client, options: { name?: unknown; token?: unknown; primary?: unknown; primary2?: unknown; secondary?: unknown; melee?: unknown; skin?: unknown; helmet?: unknown; vest?: unknown; pack?: unknown; bots?: unknown } = {}) {
     const id = this.nextId++;
-    const name = sanitizeName(options?.name, `Jugador${id}`);
+    // Con sesión iniciada se juega con el nombre de la cuenta; un invitado no puede usar el de otra cuenta
+    const acct = cuentas().session(options?.token);
+    let name = acct ? acct.name : sanitizeName(options?.name, `Jugador${id}`);
+    if (!acct && (cuentas().nameTaken(name) || BOT_NAME_RE.test(name))) name = `Invitado${id}`;
     const p = new Player(id, client, name, validLoadout(options?.primary, options?.primary2, options?.secondary, options?.melee), validLook(options));
+    p.uid = acct?.id ?? null;
     this.players.set(client.sessionId, p);
     this.respawn(p);
-    client.send("welcome", { id, tickRate: TICK_RATE, map: this.map.id } satisfies WelcomeMsg);
+    client.send("welcome", { id, tickRate: TICK_RATE, map: this.map.id, ...(this.code ? { code: this.code } : {}) } satisfies WelcomeMsg);
     client.send("pickups", this.pickupsMsg());
-    if (isFiniteNumber(options?.bots)) this.botTarget = Math.max(0, Math.min(MAX_BOTS, Math.round(options.bots)));
+    // en una partida privada los bots los eligió quien creó la sala
+    if (!this.code && isFiniteNumber(options?.bots)) this.botTarget = Math.max(0, Math.min(MAX_BOTS, Math.round(options.bots)));
+    if (p.uid) presencia.entrar(p.uid, { tipo: "partida", roomId: this.roomId, map: this.map.id, privada: !!this.code, ...(this.code ? { code: this.code } : {}) });
     this.syncBots();
     this.sendRoster();
   }
 
   onLeave(client: Client) {
+    const p = this.players.get(client.sessionId);
+    // quien se va a mitad de partida también suma lo que lleva (sin victoria)
+    if (p && !this.intermissionUntil) this.record(p, null, true);
+    if (p?.uid) presencia.salir(p.uid, this.roomId);
     this.players.delete(client.sessionId);
     this.syncBots();
     if (this.intermissionUntil) this.checkRematch(); // quizá solo faltaba el que se fue
     this.sendRoster();
+    if (this.code && this.clients.length === 0) this.clock.setTimeout(() => this.closeIfEmpty(), 60_000);
+  }
+
+  /** Partida privada sin nadie: se cierra y su código deja de valer. */
+  private closeIfEmpty() {
+    if (this.clients.length === 0 && !this.disposed) void this.disconnect();
+  }
+
+  /** Datos para la lista de partidas: mapa, bots y desde cuándo se juega. */
+  private updateMetadata() {
+    const bots = [...this.players.values()].filter((p) => p.bot).length;
+    void this.setMetadata({ map: this.map.id, bots, inicio: this.roundStartedAt, fin: this.intermissionUntil > 0, privada: !!this.code });
   }
 
   // ---------- Bots ----------
@@ -232,6 +284,7 @@ export class ArenaRoom extends Room {
       this.respawn(p);
     }
     for (const [sid] of bots.slice(want)) this.players.delete(sid);
+    this.updateMetadata();
   }
 
   // ---------- Validación y anti-abuso ----------
@@ -311,6 +364,7 @@ export class ArenaRoom extends Room {
   onDispose() {
     this.disposed = true;
     if (this.loopTimer) clearTimeout(this.loopTimer);
+    if (this.code) salas.quitar(this.code, this.roomId);
   }
 
   private update() {
@@ -318,6 +372,12 @@ export class ArenaRoom extends Room {
     const now = Date.now();
 
     if (this.intermissionUntil && now >= this.intermissionUntil) this.startRound();
+    // Partida con tiempo: al acabarse gana quien lleve más bajas
+    if (this.timeLimitMs && !this.intermissionUntil && now - this.roundStartedAt >= this.timeLimitMs) {
+      const top = this.ranked()[0];
+      if (top) this.endRound(top);
+      else this.roundStartedAt = now;
+    }
 
     // Los bots deciden su input de este tick con lo que ven ahora
     const everyone = [...this.players.values()];
@@ -516,6 +576,10 @@ export class ArenaRoom extends Room {
         p.streak++;
         p.bestStreak = Math.max(p.bestStreak, p.streak);
         if (headshot) p.headshots++;
+        if (victim.bot) p.botKills++;
+        if (!p.bot) victim.humanDeaths++;
+        const w = p.loadout[p.weapon];
+        p.weaponKills[w] = (p.weaponKills[w] ?? 0) + 1;
       }
       const pu = push ?? { v: scaled([victim.move.x - p.move.x, 0, victim.move.z - p.move.z], 2.5), at: 1.1, blast: false };
       this.broadcast("kill", {
@@ -699,11 +763,39 @@ export class ArenaRoom extends Room {
     p.history = [];
   }
 
+  /** Jugadores en orden de la tabla: más bajas, menos muertes, más daño. */
+  private ranked(): Player[] {
+    return [...this.players.values()].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths || b.damageDealt - a.damageDealt);
+  }
+
   private endRound(winner: Player) {
     this.winner = winner.name;
     this.winnerId = winner.id;
     this.intermissionUntil = Date.now() + INTERMISSION_MS;
     for (const p of this.players.values()) p.rematch = false;
+    for (const p of this.players.values()) this.record(p, winner, false);
+    this.updateMetadata();
+  }
+
+  /**
+   * Suma la partida a la cuenta del jugador (si tiene sesión iniciada). `left`: se fue a mitad de partida
+   * (solo cuenta si jugó un poco). La victoria solo suma al ranking si había al menos otra persona.
+   */
+  private record(p: Player, winner: Player | null, left: boolean) {
+    if (!p.uid || p.recorded) return;
+    const now = Date.now();
+    const timeMs = now - Math.max(this.roundStartedAt, p.joinedAt);
+    if (left && timeMs < 20_000 && p.kills === 0 && p.deaths === 0) return;
+    p.recorded = true;
+    const order = this.ranked();
+    const humans = order.filter((q) => !q.bot).length;
+    const r: MatchResult = {
+      map: this.map.id, place: order.indexOf(p) + 1, players: order.length,
+      kills: p.kills, botKills: Math.min(p.botKills, p.kills), deaths: p.deaths, humanDeaths: p.humanDeaths,
+      headshots: p.headshots, bestStreak: p.bestStreak, won: winner === p, rankedWin: winner === p && humans >= 2,
+      timeMs, weapons: { ...p.weaponKills },
+    };
+    try { cuentas().recordMatch(p.uid, r); } catch (e) { console.error("[cuentas] no se pudo guardar la partida", e); }
   }
 
   /** Si todas las personas (no los bots) pidieron jugar otra vez, la siguiente partida empieza ya. */
@@ -719,7 +811,12 @@ export class ArenaRoom extends Room {
     this.intermissionUntil = 0;
     this.winner = null;
     this.winnerId = null;
+    this.roundStartedAt = Date.now();
     for (const p of this.players.values()) {
+      p.recorded = false;
+      p.botKills = 0;
+      p.humanDeaths = 0;
+      p.weaponKills = {};
       p.kills = 0;
       p.deaths = 0;
       p.headshots = 0;
@@ -731,6 +828,7 @@ export class ArenaRoom extends Room {
       p.rematch = false;
       this.respawn(p);
     }
+    this.updateMetadata();
     this.sendRoster();
   }
 
@@ -746,6 +844,7 @@ export class ArenaRoom extends Room {
       intermission: this.intermissionUntil ? Math.max(0, this.intermissionUntil - Date.now()) : 0,
       winner: this.winner,
       winnerId: this.winnerId,
+      timeLeft: this.timeLimitMs && !this.intermissionUntil ? Math.max(0, this.timeLimitMs - (Date.now() - this.roundStartedAt)) : 0,
     };
     this.broadcast("roster", msg);
   }
