@@ -11,5 +11,7 @@ let ready = false;
 export function initKTX2(renderer: THREE.WebGLRenderer) {
   if (ready) return;
   ktx2Loader.detectSupport(renderer);
+  // el decodificador (~0,5 MB) se pide ya, no cuando llega el primer modelo
+  void ktx2Loader.init().catch(() => {});
   ready = true;
 }

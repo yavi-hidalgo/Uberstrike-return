@@ -8,7 +8,7 @@ import { fixLoader } from "./gltffix";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Expansion, FacadeRun, Piece } from "../../shared/src/layout";
-import { applyWorldUV, photoMaterial } from "./textures";
+import { applyWorldUV, photoMaterial, prefetchPhotos } from "./textures";
 
 type Quality = "low" | "medium" | "high";
 
@@ -405,9 +405,21 @@ export async function buildExpansion(e: Expansion, quality: Quality, opts: { ind
 
   // ---------- Plantillas ----------
   // Solo se descargan los modelos que usa este mapa (la estación no necesita autos ni la fábrica la nave)
+  // Lo que se arma después de los modelos (fachadas, barriles, fotos de chapa y hormigón) se pide ya:
+  // así baja junto con todo lo demás en vez de esperar a que lleguen y se armen los modelos.
+  const kinds = new Set<string>(e.pieces.map((p) => p.kind));
+  const has = (...k: string[]) => k.some((x) => kinds.has(x));
+  const photos = new Set<string>();
+  if (e.facades.length || has("shed", "dock", "step", "lightmast")) photos.add("concrete_wall_007");
+  if (has("shed")) photos.add("corrugated_iron");
+  if (has("gantryLeg", "gantryBeam")) photos.add("rusty_metal_02");
+  if (has("pallet")) photos.add("wood_planks_dirt");
+  prefetchPhotos(photos);
+  if (e.facades.length) void kit("modular_factory_facade");
+  const barrelP = has("drums") ? kit("Barrel_01", "models") : Promise.resolve(null);
   const tpl = new Map<string, THREE.Object3D | null>();
   await Promise.all([...neededTemplates(e, !!opts.indoor)].map(async (n) => tpl.set(n, await kit(n))));
-  const barrel = e.pieces.some((p) => p.kind === "drums") ? await kit("Barrel_01", "models") : null;
+  const barrel = await barrelP;
   const bbox = (o: THREE.Object3D) => new THREE.Box3().setFromObject(o);
   // Partes de un archivo con varias variantes (p. ej. basurero normal y oxidado)
   const subset = (o: THREE.Object3D | null | undefined, test: (name: string) => boolean): THREE.Object3D | null => {

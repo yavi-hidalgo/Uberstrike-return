@@ -308,6 +308,7 @@ export class World {
       try { r.compile(sc, cam); } catch (e) { console.warn("No se pudieron precompilar los shaders", e); }
       await new Promise((res) => setTimeout(res, 0));
     }
+    await this.programsLinked();
     const seen = new Set<THREE.Texture>();
     for (const sc of [this.scene, this.weaponScene]) {
       sc.traverse((o) => {
@@ -319,6 +320,24 @@ export class World {
       });
     }
     this.keepPrograms();
+  }
+
+  /**
+   * compile() solo encarga los shaders: la tarjeta los termina en segundo plano y el primer dibujo se
+   * queda esperando. Aquí se espera sin bloquear (la pantalla de carga sigue animándose) hasta que
+   * estén todos listos, con un tope por si el navegador no avisa.
+   */
+  private async programsLinked(maxMs = 20000) {
+    if (!this.renderer.extensions.has("KHR_parallel_shader_compile")) return;
+    const ext = this.renderer.extensions.get("KHR_parallel_shader_compile") as { COMPLETION_STATUS_KHR: number };
+    const gl = this.renderer.getContext();
+    const list = (this.renderer.info.programs ?? []) as unknown as { program?: WebGLProgram }[];
+    let pending = list.map((p) => p.program).filter((p): p is WebGLProgram => !!p);
+    const t0 = performance.now();
+    while (pending.length && performance.now() - t0 < maxMs) {
+      pending = pending.filter((p) => !gl.getProgramParameter(p, ext.COMPLETION_STATUS_KHR));
+      if (pending.length) await new Promise((res) => setTimeout(res, 25));
+    }
   }
 
   private warmGroup = new THREE.Group();

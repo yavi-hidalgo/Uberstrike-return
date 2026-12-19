@@ -299,6 +299,19 @@ function photo(file: string, kind: "diff" | "nor" | "arm", metersPerTile: number
   }).catch(() => {});
 }
 
+/** Empieza a bajar ya fotos que se usarán más tarde (al armar el mapa), en paralelo con lo demás. */
+export function prefetchPhotos(files: Iterable<string>) {
+  for (const file of files) {
+    for (const kind of ["diff", "nor", "arm"]) {
+      const url = `${import.meta.env.BASE_URL}assets/textures/${file}_${kind}.ktx2`;
+      if (fileCache.has(url)) continue;
+      const p = ktx2Loader.loadAsync(url);
+      p.catch(() => {}); // si falla, lo avisa quien la use
+      fileCache.set(url, p);
+    }
+  }
+}
+
 /** Espera a que lleguen todas las texturas fotográficas pedidas hasta ahora. */
 export async function photoTexturesReady() {
   for (;;) {

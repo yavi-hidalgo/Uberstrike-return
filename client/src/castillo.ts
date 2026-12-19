@@ -104,19 +104,21 @@ vec3 warmL(vec3 p, vec3 n) { vec3 s = vec3(0.0);
   const NOSHADOW = shadows ? "" : "\n{ float dk = mix(0.1, 1.0, smoothstep(0.62, 0.97, indoorK(vW))); reflectedLight.directDiffuse *= dk; reflectedLight.directSpecular *= dk; }";
   const CLAMP = "gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(40.0));";
   function enhance(mat, opt = {}) {
+    const uGM = { value: new THREE.Vector2(opt.grime ?? 0.45, opt.mottle ?? 0.18) };
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, { uBoxA, uBoxB, uWP, uWC, uAmb });
+      Object.assign(sh.uniforms, { uBoxA, uBoxB, uWP, uWC, uAmb, uGM });
       if (opt.pre) opt.pre(sh);
       sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vW; varying vec3 vNW;")
         .replace("#include <fog_vertex>", `#include <fog_vertex>\nvec4 wpC = vec4(transformed, 1.0); vec3 wnC = objectNormal;\n#ifdef USE_INSTANCING\nwpC = instanceMatrix * wpC; wnC = mat3(instanceMatrix) * wnC;\n#endif\nvW = (modelMatrix * wpC).xyz - vec3(0.0, ${Y0S}, 0.0); vNW = normalize(mat3(modelMatrix) * wnC);`);
       let fs = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vW; varying vec3 vNW;\n" + GLN + FLOORS + LGLSL);
       fs = fs.replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\n//CUT");
-      const grime = opt.grime ?? 0.45, mottle = opt.mottle ?? 0.18;
+      // suciedad y manchas van como uniform (no escritas en el código): todos los materiales comparten shader
+      fs = fs.replace("void main() {", "uniform vec2 uGM;\nvoid main() {");
       fs = fs.replace("#include <map_fragment>", `#include <map_fragment>
 { float up = vW.y - floorBelow(vW.y); float vert = 1.0 - abs(vNW.y);
-  float g = (1.0 - smoothstep(0.0, 0.9, up)) * vert * ${grime.toFixed(2)};
+  float g = (1.0 - smoothstep(0.0, 0.9, up)) * vert * uGM.x;
   float m = vnz(vW.xz * 0.23 + vW.y * 0.31) * 0.6 + vnz(vW.zx * 0.71 - vW.y * 0.5) * 0.4;
-  diffuseColor.rgb *= (1.0 - g) * (1.0 - ${mottle.toFixed(2)} + ${(2 * mottle).toFixed(2)} * m); }`);
+  diffuseColor.rgb *= (1.0 - g) * (1.0 - uGM.y + 2.0 * uGM.y * m); }`);
       fs = fs.replace("#include <lights_fragment_end>", `{ float ik = indoorK(vW) * uAmb; irradiance *= ik; iblIrradiance *= ik; radiance *= mix(0.25, 1.0, ik);
   vec3 nW = normalize((vec4(normal, 0.0) * viewMatrix).xyz); irradiance += warmL(vW, nW) * 3.14159; }${NOSHADOW}
 #include <lights_fragment_end>`);
@@ -126,7 +128,8 @@ vec3 warmL(vec3 p, vec3 n) { vec3 s = vec3(0.0);
       sh.fragmentShader = fs;
       if (opt.post) opt.post(sh);
     };
-    mat.customProgramCacheKey = () => "cas:" + (opt.key || "") + (opt.grime ?? "") + (opt.mottle ?? "") + (shadows ? "" : "ns");
+    // solo los que cambian el código (pasto) llevan su propia clave; el resto comparte programa
+    mat.customProgramCacheKey = () => "cas:" + (opt.pre || opt.post ? opt.key : "") + (shadows ? "" : "ns");
     return mat;
   }
   const S = (o, opt) => enhance(new THREE.MeshStandardMaterial(Object.assign({ envMapIntensity: 0.7, side: THREE.DoubleSide }, o)), opt);

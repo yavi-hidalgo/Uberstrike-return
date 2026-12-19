@@ -60,7 +60,12 @@ THREE.DefaultLoadingManager.onProgress = (_url, loaded, total) => boot?.files(lo
 const world = new World(canvas, quality, mapDef);
 const autoRes = new AutoResolution((s) => world.setRenderScale(s));
 const worldReady = world.load(() => boot?.stage("compile"));
-void worldReady.then(() => boot?.done(), () => boot?.done());
+// Mientras carga no se dibuja el mapa (lo tapa la pantalla de carga): así el navegador descarga y
+// compila sin dibujar la escena entera a cada cuadro. Al terminar se dibujan dos cuadros, aún tapados,
+// y entonces se quita la pantalla.
+let booting = true;
+const bootEnd = () => { booting = false; requestAnimationFrame(() => requestAnimationFrame(() => boot?.done())); };
+void worldReady.then(bootEnd, bootEnd);
 // Grabaciones de los disparos y eco del mapa (el audio en sí arranca con el primer clic)
 void sfx.preload(import.meta.env.BASE_URL);
 sfx.setEnvironment(mapDef.id);
@@ -1084,7 +1089,7 @@ function frame(now: number) {
 
   updateRemotes(now);
   if (room) updateHud();
-  world.render(dt, {
+  if (!booting) world.render(dt, {
     speed: horizSpeed, onGround: pred.onGround, lookDX, lookDY,
     reloading: me.reloading, alive: !!room && me.alive,
     aiming: aiming && slotStats[me.weapon].scope && !me.reloading && !me.switching,
