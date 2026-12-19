@@ -562,6 +562,8 @@ export class ArenaRoom extends Room {
       p.client.send("hit", { victim: victim.id, damage, headshot, kill: killed } satisfies HitMsg);
       victim.client.send("damaged", {
         fromAngle: Math.atan2(p.move.x - victim.move.x, p.move.z - victim.move.z),
+        by: p.id,
+        from: [round1(p.move.x), round1(p.move.y), round1(p.move.z)],
       } satisfies DamagedMsg);
     } else {
       victim.client.send("damaged", { fromAngle: victim.yaw + Math.PI } satisfies DamagedMsg);
@@ -926,5 +928,6 @@ export class ArenaRoom extends Room {
   }
 }
 
+const round1 = (v: number) => Math.round(v * 10) / 10;
 const round2 = (v: number) => Math.round(v * 100) / 100;
 const round3 = (v: number) => Math.round(v * 1000) / 1000;

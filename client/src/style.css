@@ -535,6 +535,34 @@ kbd {
 #toast.show { animation: toast 1.4s forwards; }
 @keyframes toast { 0% { opacity: 0; transform: translate(-50%, 8px); } 15%, 70% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -10px); } }
 
+/* Radar: redondo, arriba a la izquierda; el nombre de la planta va debajo para no tapar el mapa */
+#radar { position: absolute; left: 24px; top: 20px; width: 150px; display: grid; justify-items: center; gap: 6px; }
+#radar canvas {
+  display: block; width: 150px; height: 150px; border-radius: 50%; box-sizing: border-box;
+  background: rgba(6, 11, 22, 0.76); border: 1.5px solid rgba(60, 196, 255, 0.45); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+.radar-level {
+  font-size: 12px; line-height: 18px; letter-spacing: 1.5px; font-weight: 600; text-transform: uppercase; white-space: nowrap;
+  background: rgba(6, 11, 22, 0.85); border: 1px solid var(--line); border-radius: 4px; padding: 1px 8px; text-shadow: none;
+}
+.radar-level[hidden] { display: none; }
+/* con el marcador (TAB) abierto el radar se oculta: el marcador es ancho y podría quedar encima */
+body:has(#scoreboard:not(.hidden)) #radar { display: none; }
+@media (max-width: 760px) {
+  #radar { left: 12px; top: 12px; width: 110px; }
+  #radar canvas { width: 110px; height: 110px; }
+}
+/* el aviso de invitación (centrado arriba) baja para no quedar sobre el radar */
+@media (max-width: 640px) {
+  #hud .o-hint { top: 160px; }
+}
+/* pantallas muy angostas: debajo del marcador superior */
+@media (max-width: 560px) {
+  #radar { left: 10px; top: 80px; width: 84px; gap: 4px; }
+  #radar canvas { width: 84px; height: 84px; }
+  #hud .o-hint { top: 196px; }
+}
+
 #bottom-left { position: absolute; left: 24px; bottom: 22px; width: 250px; display: grid; gap: 4px; }
 .vital { display: flex; align-items: center; gap: 8px; }
 .vital svg { width: 30px; height: 30px; fill: #fff; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8)); }

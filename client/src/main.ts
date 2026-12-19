@@ -26,6 +26,7 @@ import { Reticles } from "./reticles";
 import { setRagdollWorld } from "./ragdoll";
 import { styleOf, swingSeconds } from "./meleestyles";
 import { SERVER_URL, sessionToken } from "./enlinea";
+import { createRadar } from "./radar";
 
 const INTERP_DELAY_MS = 100; // igual que CLIENT_INTERP_MS en el servidor
 const MOUSE_SENS = 0.0022;
@@ -64,6 +65,7 @@ boot?.stage("assets");
 THREE.DefaultLoadingManager.onProgress = (_url, loaded, total) => boot?.files(loaded, total);
 
 const world = new World(canvas, quality, mapDef);
+const radar = createRadar($("radar"), mapDef);
 const autoRes = new AutoResolution((s) => world.setRenderScale(s));
 const worldReady = world.load(() => boot?.stage("compile"));
 // Mientras carga no se dibuja el mapa (lo tapa la pantalla de carga): así el navegador descarga y
@@ -311,7 +313,7 @@ async function connect(name: string, roomId?: string) {
   room.onMessage("kill", onKill);
   room.onMessage("hit", onHit);
   room.onMessage("damaged", onDamaged);
-  room.onMessage("pickups", (m: PickupsMsg) => world.setPickups(m.active));
+  room.onMessage("pickups", (m: PickupsMsg) => { world.setPickups(m.active); radar.setPickups(m.active); });
   room.onMessage("picked", (m: PickedMsg) => {
     sfx.pickup();
     toast(`+${m.amount} VIDA`);
@@ -323,6 +325,7 @@ async function connect(name: string, roomId?: string) {
     pending = [];
     remoteBuffer.length = 0;
     clockOffset = null;
+    radar.reset();
     rosterSeen = new Promise<void>((r) => (rosterSeenResolve = r));
     for (const id of world.avatarIds()) world.removeAvatar(id);
     document.exitPointerLock?.();
@@ -507,7 +510,7 @@ function onBoom(m: BoomMsg) {
 function onKill(k: KillMsg) {
   const killer = roster.get(k.killer)?.name ?? "?";
   const victim = roster.get(k.victim)?.name ?? "?";
-  if (k.victim === myId) lastKiller = killer;
+  if (k.victim === myId) { lastKiller = killer; radar.killed(k.killer, performance.now()); }
   // las fotos guardadas para interpolar aún lo tienen vivo: se quita para que no "resucite" un instante
   for (const s of remoteBuffer) s.others.delete(k.victim);
   world.getAvatar(k.victim)?.die(k.push ? { push: new THREE.Vector3(...k.push), at: k.at, blast: k.blast } : undefined);
@@ -555,6 +558,8 @@ function onDamaged(m: DamagedMsg) {
   ind.style.transform = `rotate(${-rel}rad)`;
   $("hud").append(ind);
   setTimeout(() => ind.remove(), 900);
+  // el radar marca 3 s desde dónde te disparó
+  if (m.by !== undefined && m.from) radar.hit(m.by, m.from, performance.now());
 }
 
 function flash(id: string, ms: number) {
@@ -1125,6 +1130,7 @@ function frame(now: number) {
     slideCam += ((me.alive && vis.slide ? 1 : 0) - slideCam) * (1 - Math.exp(-dt * (vis.slide ? 14 : 8)));
     const low = slideCam * (EYE_HEIGHT - SLIDE_EYE_HEIGHT);
     world.setView(view.x, view.y, view.z, aimYaw() + sh * 0.3, aimPitch() + sh * 0.2, strafeRoll + bobRoll + sh + slideCam * 0.06, bobY - landDip - low);
+    radar.draw({ x: view.x, y: pred.y, z: view.z, yaw, onGround: pred.onGround, alive: me.alive }, now);
   } else {
     // Vista del menú: la cámara gira lentamente alrededor del mapa, por encima de los tejados.
     const a = now / 20000;
@@ -1176,7 +1182,7 @@ function lerpAngle(a: number, b: number, t: number) {
 if (import.meta.env.DEV || import.meta.env.VITE_DEBUG === "1") {
   Object.assign(window, {
     __game: {
-      get pred() { return pred; }, get me() { return me; }, get myId() { return myId; },
+      get pred() { return pred; }, get me() { return me; }, get myId() { return myId; }, get radar() { return radar; },
       get yaw() { return yaw; }, get pitch() { return pitch; }, get recoil() { return [recoilPitch, recoilYaw, bloom, shake, landDip]; }, get pending() { return pending.length; }, get seq() { return seq; },
       look(y: number, p: number) { yaw = y; pitch = p; },
       get others() { return remoteBuffer.length ? [...remoteBuffer[remoteBuffer.length - 1].others.values()] : []; },

@@ -116,6 +116,10 @@ export interface HitMsg {
 export interface DamagedMsg {
   /** dirección horizontal desde la que vino el disparo (radianes) */
   fromAngle: number;
+  /** Quién te dio (falta si fue daño propio). Solo lo recibe quien recibe el daño: el radar lo marca 3 s. */
+  by?: number;
+  /** Dónde estaba (pies) al disparar: [x, y, z]. */
+  from?: [number, number, number];
 }
 
 /** Proyectil de un cañón: sale de `from` en dirección `dir`. */

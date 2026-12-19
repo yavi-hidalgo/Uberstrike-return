@@ -176,6 +176,7 @@ client/src/
   main.ts        Lógica del cliente: conexión, predicción, HUD
   menu.ts        Menú (vestíbulo, arsenal, ajustes)
   enlinea.ts     Juego en línea: cuenta, partidas, sala privada, perfil, ranking y amigos
+  radar.ts       Radar (mini mapa): planta actual, botiquines y desde dónde te dispararon
   world.ts       Motor de la escena: luces, calidad, postprocesado
   environment.ts Cielo nocturno, luna, cordillera, nubes y nieve
   mapbuilder.ts  Modelos del mapa: observatorio, cabañas, antena...
@@ -194,7 +195,7 @@ La regla de oro: **el navegador del jugador nunca decide nada importante.** Solo
 | **Speed hack** (moverse más rápido) | El servidor procesa como máximo 1 input por tick, con un pequeño margen por el jitter de la red. Mandar 300 inputs por segundo no sirve de nada. |
 | **Disparo rápido / munición infinita** | La cadencia, la munición y la recarga las cuenta el servidor. |
 | **Vida infinita / daño falso** | El servidor calcula si el disparo impacta (rayo contra cajas de colisión) y resta la vida. El cliente nunca dice "le di". |
-| **Wallhack** (ver a través de paredes) | El servidor **no envía la posición** de los enemigos que no puedes ver. El dato nunca llega al navegador. |
+| **Wallhack** (ver a través de paredes) | El servidor **no envía la posición** de los enemigos que no puedes ver. El dato nunca llega al navegador. El radar solo marca (3 s) a quien te acaba de dar, y ese dato lo recibe únicamente quien recibió el daño. |
 | **Teletransporte** | La posición la calcula el servidor; el cliente solo la predice. Si miente, el servidor lo corrige. |
 | **Lag switch** (cortar la red para "congelarse") | Si un jugador deja de enviar inputs, el servidor lo sigue simulando: cae y se queda quieto. |
 | **Mensajes basura / flood** | Se validan tipos y rangos, se limitan los mensajes por segundo, y quien insiste es expulsado. |

@@ -143,7 +143,12 @@ test("disparo autoritativo: el servidor calcula el impacto y la muerte", async (
   assert.ok(kill!.msg.at > 0.2 && kill!.msg.at < 2, `altura ${kill!.msg.at}`);
   assert.equal(kill!.msg.blast, false);
   assert.equal(pb.alive, false);
-  assert.ok(b.events.some((e) => e.type === "damaged"));
+  // el radar de quien recibe el daño marca desde dónde le dispararon (y solo a él)
+  const dmg = b.events.find((e) => e.type === "damaged");
+  assert.ok(dmg, "aviso de daño");
+  assert.equal(dmg!.msg.by, a.id);
+  assert.deepEqual(dmg!.msg.from, [-27, 0, -12]);
+  assert.ok(!a.events.some((e) => e.type === "damaged"), "el tirador no recibe el aviso");
   await a.room.leave();
   await b.room.leave();
 });
