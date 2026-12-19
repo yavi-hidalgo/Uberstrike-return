@@ -115,6 +115,16 @@ servicio que arranca el servidor de partidas solo y lo reinicia si falla (`syste
 memoria de intercambio si el VPS tiene poca RAM; y el firewall (solo SSH, 80 y 443). Si tu proveedor tiene
 un firewall propio en su panel, permite también los puertos 80 y 443 allí.
 
+### Cuentas de jugador
+
+Las cuentas (usuario y contraseña, sin correo) se guardan en el propio VPS, en
+`/var/lib/neonstrike/datos/cuentas.json`, con las contraseñas y los códigos de recuperación cifrados
+(scrypt). Cada 6 horas queda una copia en `cuentas.json.bak`. Actualizar el juego no borra las cuentas.
+Para guardar una copia en tu PC: `scp root@IP-DEL-VPS:/var/lib/neonstrike/datos/cuentas.json .`
+
+Quien olvide su contraseña la cambia con el **código de recuperación** que se muestra al crear la cuenta.
+Las estadísticas, el ranking y los amigos los calcula el servidor; el navegador no puede inventarse números.
+
 ## Compartirlo para que otros lo prueben
 
 ### Por internet, gratis y sin cuentas: `npm run publicar`
@@ -152,12 +162,20 @@ shared/src/      Código común (lo usan el servidor y el cliente)
   map.ts         El mapa: cajas sólidas y puntos de aparición
   physics.ts     Física de movimiento, colisiones y rayos de disparo
   protocol.ts    Formato de los mensajes cliente <-> servidor
+  online.ts      Reglas del juego en línea: usuarios, códigos de sala, puntos y niveles
 server/src/
   index.ts       Arranque del servidor
-  ArenaRoom.ts   La sala de juego: simulación, disparos, anti-trampas
+  app.ts         Servidor completo: partidas (WebSocket) y API de cuentas (HTTP) en el mismo puerto
+  ArenaRoom.ts   La sala de juego: simulación, disparos, anti-trampas, estadísticas de la cuenta
+  SalaRoom.ts    Sala privada (sala de espera con código; el anfitrión elige mapa, bots y duración)
+  cuentas.ts     Cuentas, sesiones, estadísticas, ranking y amigos (archivo JSON en el servidor)
+  api.ts         API HTTP: entrar, crear cuenta, perfil, partidas, ranking, amigos, invitaciones
+  online.ts      Quién está conectado y dónde, invitaciones y códigos de sala (en memoria)
 server/test/     Pruebas automáticas con clientes reales
 client/src/
   main.ts        Lógica del cliente: conexión, predicción, HUD
+  menu.ts        Menú (vestíbulo, arsenal, ajustes)
+  enlinea.ts     Juego en línea: cuenta, partidas, sala privada, perfil, ranking y amigos
   world.ts       Motor de la escena: luces, calidad, postprocesado
   environment.ts Cielo nocturno, luna, cordillera, nubes y nieve
   mapbuilder.ts  Modelos del mapa: observatorio, cabañas, antena...
@@ -210,11 +228,12 @@ Las pruebas levantan un servidor real y conectan jugadores falsos para comprobar
 ## Hoja de ruta
 
 - [x] **Fase 1:** servidor autoritativo, movimiento, disparos, muertes, rondas y anti-trampas básico.
-- [ ] **Fase 2:** registro e inicio de sesión con Supabase. El servidor solo acepta jugadores con una sesión válida.
-- [ ] **Fase 3:** publicar en internet: cliente en Cloudflare Pages y servidor en Oracle Cloud (gratis) o en un VPS.
+- [x] **Fase 2:** cuentas con usuario y contraseña en el propio servidor (invitados también pueden jugar),
+  salas privadas con código, lista de partidas, estadísticas, ranking y amigos.
+- [x] **Fase 3:** publicar en internet en un VPS propio.
 - [ ] Más adelante:
   - más armas y mapas;
-  - estadísticas guardadas;
+  - en CrazyGames: entrar con su cuenta automáticamente;
   - detección de aimbot;
   - controles táctiles para móvil.
 

@@ -25,12 +25,7 @@ import { music } from "./music";
 import { Reticles } from "./reticles";
 import { setRagdollWorld } from "./ragdoll";
 import { styleOf, swingSeconds } from "./meleestyles";
-
-// Dirección del servidor de juego. En producción se define con VITE_SERVER_URL; si no, se usa la
-// misma dirección de la página bajo /colyseus (Vite la reenvía al servidor del puerto 2567).
-const SERVER_URL: string =
-  import.meta.env.VITE_SERVER_URL ??
-  `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/colyseus`;
+import { SERVER_URL, sessionToken } from "./enlinea";
 
 const INTERP_DELAY_MS = 100; // igual que CLIENT_INTERP_MS en el servidor
 const MOUSE_SENS = 0.0022;
@@ -44,7 +39,18 @@ const quality = loadQuality();
 // Mapa: el de la URL (?map=...) o el predeterminado. Si el servidor usa otro, se recarga con ese.
 let savedMap: string | null = null;
 try { savedMap = localStorage.getItem("arena.map"); } catch { /* sin storage */ }
-const mapDef = mapById(new URLSearchParams(location.search).get("map") ?? savedMap ?? DEFAULT_MAP);
+const urlParams = new URLSearchParams(location.search);
+const mapDef = mapById(urlParams.get("map") ?? savedMap ?? DEFAULT_MAP);
+// Enlaces del juego en línea: ?unirse=ID (entrar a esa partida al cargar) y ?sala=CÓDIGO (sala privada).
+// Se quitan de la dirección para que recargar la página (F5) no vuelva a entrar.
+const joinOnLoad = urlParams.get("unirse");
+const codeOnLoad = urlParams.get("sala");
+if (joinOnLoad || codeOnLoad) {
+  const clean = new URL(location.href);
+  clean.searchParams.delete("unirse");
+  clean.searchParams.delete("sala");
+  history.replaceState(null, "", clean.toString());
+}
 const boxes = mapDef.boxes;
 setRagdollWorld(boxes);
 
@@ -174,7 +180,10 @@ const menu = createMenu($("menu"), {
     location.reload();
   },
   onSettings: applySettings,
-  async onPlay(st) {
+  onJoinRoom(roomId, map) { void goToRoom(roomId, map); },
+  inGame: () => room !== null,
+  async leaveGame() { if (room) { leaving = true; await room.leave(); } },
+  async onPlay(st, roomId) {
     loadout = validLoadout(...st.loadout);
     look = { ...st.look };
     slotStats = loadout.map((id) => weaponStats(id));
@@ -184,7 +193,7 @@ const menu = createMenu($("menu"), {
     await world.equip(loadout);
     await world.prewarm(); // armas en primera persona: listas antes del primer cambio de arma
     menu.setBusy("Conectando…");
-    await connect(st.name.trim() || "Jugador");
+    await connect(st.name.trim() || "Jugador", roomId);
     // los rivales y sus armas se preparan (y se compilan) aún con el menú a la vista, no ya jugando
     menu.setBusy("Preparando rivales…");
     await Promise.race([rosterSeen.then(() => warming), new Promise((r) => setTimeout(r, 5000))]);
@@ -197,7 +206,27 @@ const menu = createMenu($("menu"), {
 menu.setBusy("Cargando…");
 menu.show();
 music.setMode("menu");
-void worldReady.then(() => menu.setBusy(null));
+void worldReady.then(() => {
+  menu.setBusy(null);
+  if (joinOnLoad) void menu.play(joinOnLoad);
+});
+if (codeOnLoad) menu.online.openCode(codeOnLoad);
+else if (!joinOnLoad) menu.online.maybeAskLogin();
+
+/** Va a una partida concreta: si es de otro mapa se recarga la página con ese mapa y entra al cargar. */
+async function goToRoom(roomId: string, map: string) {
+  if (map !== mapDef.id) {
+    const url = new URL(location.href);
+    url.searchParams.set("map", map);
+    url.searchParams.set("unirse", roomId);
+    try { localStorage.setItem("arena.map", map); } catch { /* sin storage */ }
+    leaving = true;
+    location.href = url.toString();
+    return;
+  }
+  if (room) { leaving = true; await room.leave(); }
+  await menu.play(roomId);
+}
 
 // ---------- Pausa (Esc) ----------
 const pause = $("pause");
@@ -219,18 +248,34 @@ function showPause(on: boolean) {
   pause.classList.toggle("hidden", !on);
 }
 $("pause-resume").addEventListener("click", () => { showPause(false); requestLock(); });
+/** Código de la partida privada (se ve en la pausa para pasárselo a los amigos). */
+let roomCode: string | null = null;
+function showRoomCode() {
+  const box = $("pause-code");
+  box.classList.toggle("hidden", !roomCode);
+  if (roomCode) $("pause-code-value").textContent = roomCode;
+}
+$("pause-code-copy").addEventListener("click", () => {
+  if (!roomCode) return;
+  const url = `${location.origin}${location.pathname}?sala=${roomCode}`;
+  const b = $("pause-code-copy");
+  void navigator.clipboard?.writeText(url).then(() => { b.textContent = "Enlace copiado"; setTimeout(() => (b.textContent = "Copiar enlace"), 2000); }, () => {});
+});
 $("pause-exit").addEventListener("click", () => {
   leaving = true;
   showPause(false);
   void room?.leave();
 });
 
-async function connect(name: string) {
+async function connect(name: string, roomId?: string) {
   const client = new Client(SERVER_URL);
-  room = await client.joinOrCreate("arena", { name, primary: loadout[0], primary2: loadout[1], secondary: loadout[2], melee: loadout[3], ...look, map: mapDef.id, bots: menuState.settings.bots });
+  const options = { name, token: sessionToken(), primary: loadout[0], primary2: loadout[1], secondary: loadout[2], melee: loadout[3], ...look, map: mapDef.id, bots: menuState.settings.bots };
+  room = roomId ? await client.joinById(roomId, options) : await client.joinOrCreate("arena", options);
 
   room.onMessage("welcome", (m: WelcomeMsg) => {
     myId = m.id;
+    roomCode = m.code ?? null;
+    showRoomCode();
     if (m.map && m.map !== mapDef.id) {
       // La sala usa otro mapa: recargamos con ese
       const url = new URL(location.href);
@@ -285,6 +330,8 @@ async function connect(name: string) {
     hideMatchEnd();
     $("click-to-play").classList.add("hidden");
     $("hud").classList.add("hidden");
+    roomCode = null;
+    showRoomCode();
     menu.show();
     music.setMode("menu");
     menu.setError(leaving ? "" : code === 4001
@@ -358,8 +405,11 @@ function onSnapshot(s: SnapshotMsg) {
   while (remoteBuffer.length > 30) remoteBuffer.shift();
 }
 
+/** Momento (performance.now) en que se acaba el tiempo de la partida (0: sin límite). */
+let timeLeftAt = 0;
 function onRoster(r: RosterMsg) {
   rosterInfo = r;
+  timeLeftAt = r.timeLeft ? performance.now() + r.timeLeft : 0;
   roster.clear();
   for (const p of r.players) roster.set(p.id, p);
   for (const id of world.avatarIds()) if (!roster.has(id)) world.removeAvatar(id);
@@ -532,6 +582,10 @@ function requestLock() {
 }
 canvas.addEventListener("click", () => {
   if (room && document.pointerLockElement !== canvas) requestLock();
+});
+// sin un clic de por medio (al entrar solo tras recargar la página) el navegador no deja capturar el ratón
+document.addEventListener("pointerlockerror", () => {
+  if (room && !matchEndShown && $("pause").classList.contains("hidden")) $("click-to-play").classList.remove("hidden");
 });
 document.addEventListener("pointerlockchange", () => {
   // Al soltar el ratón (Esc) durante la partida se abre la pausa
@@ -901,7 +955,9 @@ function updateHud() {
   $("score-lead").textContent = String(lead?.kills ?? 0);
   $("score-lead-name").textContent = lead ? lead.name : "—";
   const best = Math.max(mine?.kills ?? 0, lead?.kills ?? 0);
-  $("score-left").textContent = `Faltan ${Math.max(0, limit - best)} bajas`;
+  const left = `Faltan ${Math.max(0, limit - best)} bajas`;
+  const secs = timeLeftAt > 0 && !matchEndShown ? Math.max(0, Math.ceil((timeLeftAt - performance.now()) / 1000)) : -1;
+  $("score-left").textContent = secs >= 0 ? `${left} · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}` : left;
 
   const death = $("death");
   if (matchEndShown) {

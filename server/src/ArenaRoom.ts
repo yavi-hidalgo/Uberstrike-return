@@ -255,7 +255,9 @@ export class ArenaRoom extends Room {
 
   /** Partida privada sin nadie: se cierra y su código deja de valer. */
   private closeIfEmpty() {
-    if (this.clients.length === 0 && !this.disposed) void this.disconnect();
+    // nadie dentro ni entrando (un asiento reservado es alguien que está cargando el mapa)
+    if (this.clients.length === 0 && Object.keys(this.reservedSeats).length === 0 && !this.disposed) void this.disconnect();
+    else if (this.clients.length === 0 && !this.disposed) this.clock.setTimeout(() => this.closeIfEmpty(), 60_000);
   }
 
   /** Datos para la lista de partidas: mapa, bots y desde cuándo se juega. */

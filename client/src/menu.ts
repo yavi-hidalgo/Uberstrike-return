@@ -11,6 +11,7 @@ import { MAPS, PLAYABLE_MAPS } from "../../shared/src/maps";
 import { buildCharacter, loadSkin, type Character } from "./skins";
 import { weaponObject } from "./weaponmodels";
 import { initKTX2 } from "./ktx";
+import { ONLINE_TABS, account, createOnline, type OnlineTab } from "./enlinea";
 
 export interface Settings { sens: number; volume: number; music: number; bots: number }
 export interface MenuState { name: string; loadout: Loadout; look: Look; settings: Settings }
@@ -280,8 +281,14 @@ export interface MenuOptions {
   mapId: string;
   quality: string;
   state: MenuState;
-  onPlay(state: MenuState): Promise<void>;
+  /** Entra a jugar en el mapa cargado: a la partida con ese id o, sin id, a la partida rápida. */
+  onPlay(state: MenuState, roomId?: string): Promise<void>;
   onMap(id: string): void;
+  /** Entra a una partida concreta (de este mapa o de otro, recargando). */
+  onJoinRoom(roomId: string, map: string): void;
+  /** Hay una partida en curso (el menú está oculto o en pausa). */
+  inGame(): boolean;
+  leaveGame(): Promise<void>;
   onQuality(q: string): void;
   onSettings(s: Settings): void;
   /** Tarjeta gráfica que usa el navegador; `software`: sin aceleración por hardware. */
@@ -299,7 +306,8 @@ const HIDDEN_GPU_HELP = "Tu navegador no deja ver el nombre (protección contra 
 const IGPU_HELP = "Son los gráficos integrados del procesador. Si tu PC también tiene tarjeta NVIDIA o AMD, haz que el " +
   "navegador la use: Windows → Configuración → Sistema → Pantalla → Gráficos → tu navegador → Alto rendimiento, y reinícialo.";
 
-type Tab = "jugar" | "armas" | "ajustes" | "creditos";
+type Tab = "jugar" | "armas" | "ajustes" | "creditos" | OnlineTab;
+const isOnline = (t: Tab): t is OnlineTab => (ONLINE_TABS as string[]).includes(t);
 // Ranuras del equipo (teclas 1 a 4 en partida): dos principales, pistola y arma blanca
 const SLOT_NAMES = ["Principal 1", "Principal 2", "Pistola", "Arma blanca"];
 const PRIMARY_CATS: Category[] = ["rifle", "smg", "shotgun", "sniper", "cannon"];
@@ -356,6 +364,7 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
   const top = el("header", { class: "m-top" },
     el("h1", { class: "m-logo" }, "NEON", el("span", {}, "STRIKE")),
     el("div", { class: "m-top-right" }, creditsBtn, qualityChip, gearBtn));
+  let visible = false;
 
   // panel izquierdo (cambia según la sección)
   const left = el("section", { class: "m-left" });
@@ -393,7 +402,7 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
   // sin aceleración por hardware el juego es injugable: se avisa a la vista, no solo en Ajustes
   if (opts.gpu?.software) top.after(el("div", { class: "m-gpu-banner", role: "alert" }, "⚠ " + NO_GPU_HELP));
 
-  const go = (t: Tab) => { tab = tab === t && t !== "jugar" ? "jugar" : t; render(); };
+  const go = (t: Tab) => { tab = tab === t && t !== "jugar" && !isOnline(t) ? "jugar" : t; render(); };
   armsTile.addEventListener("click", () => go("armas"));
   setTile.addEventListener("click", () => go("ajustes"));
   gearBtn.addEventListener("click", () => go("ajustes"));
@@ -524,8 +533,16 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
   };
 
   function renderLobby() {
-    const name = el("input", { id: "name", class: "m-bigname", maxlength: "16", autocomplete: "nickname", placeholder: "Jugador", value: state.name, "aria-label": "Tu nombre" });
-    name.addEventListener("input", () => { state.name = name.value; saveState(state); });
+    const acct = account();
+    let name: HTMLElement;
+    if (acct) {
+      // con cuenta se juega con el nombre de la cuenta
+      name = el("div", { class: "m-bigname m-acctname", title: "Tu nombre de cuenta" }, acct.name);
+    } else {
+      const input = el("input", { id: "name", class: "m-bigname", maxlength: "16", autocomplete: "nickname", placeholder: "Jugador", value: state.name, "aria-label": "Tu nombre" });
+      input.addEventListener("input", () => { state.name = input.value; saveState(state); });
+      name = input;
+    }
     const chips = el("div", { class: "m-chips" }, el("span", { class: "m-chip" }, "Vida ", el("b", {}, String(MAX_HP))));
     state.loadout.forEach((id, i) => {
       const c = el("button", { type: "button", class: "m-chip m-chip-btn", title: `Cambiar ${SLOT_NAMES[i].toLowerCase()}` }, `${i + 1} · ${weaponModel(id)?.name ?? ""}`);
@@ -543,7 +560,7 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
     minus.addEventListener("click", () => step(-1));
     plus.addEventListener("click", () => step(1));
     left.append(
-      el("p", { class: "m-eyebrow" }, "Listo para combatir"),
+      el("p", { class: "m-eyebrow" }, acct ? `Nivel ${acct.level} · listo para combatir` : "Listo para combatir · invitado"),
       name,
       chips,
       el("div", { class: "m-bots" }, el("span", { class: "m-label" }, "Bots"), minus, count, plus,
@@ -772,9 +789,14 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
 
   function render() {
     root.dataset.tab = tab;
+    root.toggleAttribute("data-online", isOnline(tab));
     arsenal?.dispose();
     arsenal = null;
     left.replaceChildren();
+    online.render();
+    // en las ventanas en línea el personaje no se ve: no se dibuja
+    if (isOnline(tab)) { preview.stop(); refreshTiles(); return; }
+    if (visible) preview.start();
     if (tab === "armas") renderArsenal();
     else if (tab === "ajustes") renderSettings();
     else if (tab === "creditos") renderCredits();
@@ -784,23 +806,57 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
     showWeaponInfo();
   }
 
-  playBtn.addEventListener("click", async () => {
+  // «Jugar» abre la lista de partidas en línea (allí está la partida rápida)
+  playBtn.addEventListener("click", () => go("partidas"));
+
+  let playing = false;
+  /** Entra a jugar (partida rápida o la de ese id) con el menú mostrando el progreso. */
+  async function play(roomId?: string) {
+    if (playing) return;
+    playing = true;
     if (!state.name.trim()) state.name = "Jugador";
     saveState(state);
     error.textContent = "";
     playBtn.disabled = true;
-    try { await opts.onPlay(state); }
-    catch (e) { console.error(e); error.textContent = "No se pudo conectar al servidor. ¿Está encendido?"; }
-    finally { playBtn.disabled = false; playLabel.textContent = "Jugar"; }
+    try { await opts.onPlay(state, roomId); }
+    catch (e) {
+      console.error(e);
+      error.textContent = roomId ? "No se pudo entrar: la partida está llena o ya terminó." : "No se pudo conectar al servidor. ¿Está encendido?";
+    }
+    finally { playing = false; setBusy(null); }
+  }
+
+  function setBusy(text: string | null) {
+    playBtn.disabled = text !== null;
+    playLabel.textContent = text ?? "Jugar";
+    online.setBusy(text);
+  }
+
+  const online = createOnline({
+    root,
+    mapId: opts.mapId,
+    guestName: () => state.name.trim() || "Jugador",
+    bots: () => state.settings.bots,
+    setBots: (n) => { state.settings.bots = n; saveState(state); },
+    go: (t) => go(t as Tab),
+    tab: () => tab,
+    play,
+    joinRoom: opts.onJoinRoom,
+    inGame: opts.inGame,
+    leaveGame: opts.leaveGame,
+    onAccount: () => { if (tab === "jugar") render(); },
   });
+  top.querySelector(".m-top-right")!.prepend(online.chips);
 
   render();
 
   return {
-    show() { root.classList.remove("hidden"); preview.start(); },
-    hide() { root.classList.add("hidden"); preview.stop(); },
+    show() { visible = true; root.classList.remove("hidden"); if (!isOnline(tab)) preview.start(); online.backToMenu(); },
+    hide() { visible = false; root.classList.add("hidden"); preview.stop(); online.gameStarted(); },
     setError(msg: string) { error.textContent = msg; },
-    setBusy(text: string | null) { playBtn.disabled = text !== null; playLabel.textContent = text ?? "Jugar"; },
+    setBusy,
     start() { preview.start(); },
+    play,
+    online,
   };
 }
