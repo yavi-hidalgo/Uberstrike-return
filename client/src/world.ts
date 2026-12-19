@@ -30,6 +30,7 @@ import { buildExpansion, type ExpansionVisuals } from "./expansion";
 import { buildHipercubo, ROOM_FOG, type CubeRoomVisuals } from "./hipercubo";
 import { buildIslas, loadIslasAssets, type IslasVisuals } from "./islas";
 import { buildCastillo, loadCastilloAssets, type CastilloVisuals } from "./castillo";
+import { buildEstacion, loadEstacionAssets, type EstacionVisuals } from "./estacion";
 
 export type Quality = "low" | "medium" | "high";
 
@@ -126,6 +127,7 @@ export class World {
   /** Tres Islas (relieve, agua, galeones). */
   private islas: IslasVisuals | null = null;
   /** El Castillo (fortaleza, valle y montañas). */
+  private orbital: EstacionVisuals | null = null;
   private castle: CastilloVisuals | null = null;
   private weaponScene = new THREE.Scene();
   private weaponCamera = new THREE.PerspectiveCamera(60, 1, 0.01, 20);
@@ -196,7 +198,7 @@ export class World {
     this.scene.add(moon);
     this.sun = moon;
     // Mapas grandes: la sombra cubre un cuadrado alrededor del jugador (más nítida que cubrir todo el mapa)
-    if ((mapDef.model || mapDef.terrain || mapDef.castle) && quality !== "low") {
+    if ((mapDef.model || mapDef.terrain || mapDef.castle || mapDef.orbital) && quality !== "low") {
       this.shadowHalf = quality === "high" ? 48 : 40;
       sc.left = sc.bottom = -this.shadowHalf;
       sc.right = sc.top = this.shadowHalf;
@@ -222,7 +224,7 @@ export class World {
       this.room = buildHipercubo(quality, this.renderer.capabilities.getMaxAnisotropy());
       this.scene.add(this.room.group);
     }
-    this.map = mapDef.model || mapDef.cubeRoom || mapDef.terrain || mapDef.castle ? buildPickups(quality, mapDef.pickups) : buildMap(quality);
+    this.map = mapDef.model || mapDef.cubeRoom || mapDef.terrain || mapDef.castle || mapDef.orbital ? buildPickups(quality, mapDef.pickups) : buildMap(quality);
     this.scene.add(this.map.group);
 
     // Arma en primera persona
@@ -383,34 +385,19 @@ export class World {
     if (this.mapDef.cubeRoom) { this.lightRoom(); return; }
     if (this.mapDef.terrain) { await this.loadIslas(); return; }
     if (this.mapDef.castle) { await this.loadCastillo(); return; }
+    if (this.mapDef.orbital) { await this.loadEstacion(); return; }
     await Promise.all([
       // los objetos sueltos (barriles, rocas, pinos…) solo los usa el mapa hecho por código
       this.mapDef.model ? Promise.resolve() : loadPropModels(),
-      this.mapDef.model && !this.mapDef.indoor
+      this.mapDef.model
         ? this.loadSunsetSky(`${base}assets/hdri/industrial_sunset_02_puresky_2k.hdr`)
         : this.loadSkyLight(`${base}assets/hdri/rogland_clear_night_1k.hdr`),
       this.mapDef.model ? this.loadMapModel() : Promise.resolve(),
       this.mapDef.expansion
-        ? buildExpansion(this.mapDef.expansion, this.quality, { indoor: !!this.mapDef.indoor }).then((v) => { this.expansion = v; this.scene.add(v.group); this.addExpansionLights(); })
+        ? buildExpansion(this.mapDef.expansion, this.quality, { indoor: false }).then((v) => { this.expansion = v; this.scene.add(v.group); this.addExpansionLights(); })
         : Promise.resolve(),
     ]);
     if (this.mapDef.model) {
-      if (this.mapDef.indoor) {
-        // Interior: luz artificial fría, algo de bruma y el cielo estrellado solo visible por la ventana del hangar
-        this.scene.environmentIntensity = 2.2;
-        this.renderer.toneMappingExposure = 1.35;
-        this.env.group.children.forEach((c, i) => { c.visible = i === 0; });
-        this.scene.background = new THREE.Color(0x05070c);
-        this.scene.fog = new THREE.FogExp2(0x0b1018, 0.014);
-        this.hemi.color.set(0xbfd4ff);
-        this.hemi.groundColor.set(0x3a3f4a);
-        this.hemi.intensity = 2.0;
-        this.addPlanet();
-        // Luz del planeta que entra por la ventana del hangar (sin sombras se filtraría por todos lados)
-        this.sunDir.set(0.86, 0.42, 0.28).normalize();
-        this.sun.color.set(0xc6dcff);
-        this.sun.intensity = this.quality === "low" ? 0 : 4;
-      }
       return;
     }
     // Objetos reales y reemplazo de las versiones generadas por código
@@ -489,6 +476,27 @@ export class World {
     this.renderer.toneMappingExposure = L.exposure;
   }
 
+  /** Estación orbital: sol duro del lado de día, la Tierra debajo y estrellas; dentro, luces de cada módulo. */
+  private async loadEstacion() {
+    const assets = await loadEstacionAssets(`${import.meta.env.BASE_URL}assets/estacion/`);
+    const v = buildEstacion(this.renderer, this.scene, this.quality, assets);
+    this.orbital = v;
+    this.scene.add(v.group);
+    this.env.group.visible = false;
+    const L = v.light;
+    this.sunDir.copy(L.dir);
+    this.sun.color.copy(L.color);
+    this.sun.intensity = L.intensity;
+    this.sun.position.copy(L.dir).multiplyScalar(150);
+    this.sun.target.position.set(0, 0, 0);
+    this.hemi.color.copy(L.hemiSky);
+    this.hemi.groundColor.copy(L.hemiGround);
+    this.hemi.intensity = L.hemiIntensity;
+    this.scene.environment = L.env;
+    this.scene.environmentIntensity = L.envIntensity;
+    this.renderer.toneMappingExposure = L.exposure;
+  }
+
   /** La cámara está bajo el agua (Tres Islas). */
   get underwater() { return !!this.islas?.under; }
 
@@ -506,7 +514,7 @@ export class World {
     root.scale.setScalar(m.scale);
     root.position.y = m.groundOffset;
     const shadows = this.quality !== "low";
-    const sunset = !this.mapDef.indoor;
+    const sunset = true;
     for (const name of m.hide ?? []) { const o = root.getObjectByName(name); if (o) o.visible = false; }
     root.traverse((o) => {
       const mesh = o as THREE.Mesh;
@@ -539,7 +547,7 @@ export class World {
   private addMapLights() {
     const lights = this.mapDef.lights ?? [];
     const taken: THREE.Vector3[] = [];
-    const glowTex = softSprite(this.mapDef.indoor ? "rgba(190,215,255,0.5)" : "rgba(255,200,130,0.65)");
+    const glowTex = softSprite("rgba(255,200,130,0.65)");
     const max = this.quality === "high" ? 10 : this.quality === "medium" ? 6 : 0;
     // todos los brillos en una sola llamada de dibujo (antes, un Sprite por foco)
     const glows = new GlowBatch(glowTex);
@@ -549,7 +557,7 @@ export class World {
       taken.push(p);
       glows.add(p, lamp ? 2.6 : 1.6);
       if (taken.length <= max) {
-        const l = new THREE.PointLight(this.mapDef.indoor ? 0xcfe0ff : 0xffb870, lamp ? 60 : this.mapDef.indoor ? 45 : 25, lamp ? 24 : 16, 2);
+        const l = new THREE.PointLight(0xffb870, lamp ? 60 : 25, lamp ? 24 : 16, 2);
         l.position.copy(p);
         this.scene.add(l);
       }
@@ -610,43 +618,12 @@ export class World {
     }
   }
 
-  /** Planeta que se ve por la ventana del hangar. */
-  private addPlanet() {
-    const mat = new THREE.ShaderMaterial({
-      fog: false,
-      uniforms: { uSun: { value: new THREE.Vector3(0.3, 0.5, -0.8).normalize() } },
-      vertexShader: "varying vec3 vN; varying vec3 vP; void main(){ vN = normalize(normal); vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }",
-      fragmentShader: `uniform vec3 uSun; varying vec3 vN; varying vec3 vP;
-        float h(vec3 p){ p = fract(p * 0.3183 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-        float n(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f);
-          return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),
-                     mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z); }
-        void main(){
-          vec3 p = normalize(vP) * 3.0;
-          float c = n(p) * 0.5 + n(p * 2.1) * 0.3 + n(p * 4.3) * 0.2;
-          float cl = smoothstep(0.55, 0.8, n(p * 1.7 + 7.0) * 0.6 + n(p * 5.0) * 0.4);
-          vec3 sea = vec3(0.05, 0.16, 0.32), land = mix(vec3(0.32, 0.27, 0.18), vec3(0.18, 0.3, 0.16), n(p * 3.0));
-          vec3 col = mix(sea, land, smoothstep(0.5, 0.56, c));
-          col = mix(col, vec3(0.92), cl);
-          float d = max(dot(vN, uSun), 0.0);
-          float rim = pow(1.0 - abs(dot(vN, vec3(-1.0, 0.0, 0.0))), 3.0);
-          gl_FragColor = vec4(col * (0.04 + d * 1.6) + vec3(0.3, 0.55, 1.0) * rim * (0.2 + d), 1.0);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }`,
-    });
-    const planet = new THREE.Mesh(new THREE.SphereGeometry(260, 64, 32), mat);
-    planet.position.set(820, -120, 60);
-    planet.rotation.z = 0.4;
-    this.scene.add(planet);
-  }
-
   /** Luces de la ampliación: focos del patio (solo brillo) y tubos del hangar (luces reales). */
   private addExpansionLights() {
     const e = this.mapDef.expansion;
     if (!e) return;
     const max = this.quality === "high" ? 10 : this.quality === "medium" ? 6 : 0;
-    const glowTex = softSprite(this.mapDef.indoor ? "rgba(200,225,255,0.45)" : "rgba(255,214,150,0.6)");
+    const glowTex = softSprite("rgba(255,214,150,0.6)");
     let n = 0;
     const glows = new GlowBatch(glowTex);
     for (const [x, y, z, kind] of e.lights) {
@@ -953,6 +930,7 @@ export class World {
     this.room?.update(this.time, this.camera);
     this.islas?.update(this.time, dt, this.camera);
     this.castle?.update(this.time, dt, this.camera);
+    this.orbital?.update(this.time, dt, this.camera);
     if (this.shadowHalf > 0) {
       // la caja de sombra sigue a la cámara, alineada a la grilla de píxeles de la sombra (sin parpadeo)
       const texel = (this.shadowHalf * 2) / this.sun.shadow.mapSize.x;

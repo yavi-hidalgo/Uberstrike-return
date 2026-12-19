@@ -5,10 +5,10 @@ import {
 } from "./map";
 import * as IS from "./islas";
 import factoryData from "./maps/factory.json";
-import stationData from "./maps/station.json";
-import { expansionBoxes, factoryExpansion, HANGAR, stationHangar, type Expansion } from "./layout";
+import { expansionBoxes, factoryExpansion, type Expansion } from "./layout";
 import * as HC from "./hipercubo";
 import * as CA from "./castillo";
+import * as ES from "./estacion";
 
 export interface MapDef {
   id: string;
@@ -19,8 +19,6 @@ export interface MapDef {
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   /** Luces del escenario: [x, y, z, tipo] (1 = farola, 0 = foco). */
   lights?: [number, number, number, number][];
-  /** Interior (pasillos con techo): sin cielo ni montañas, luz artificial. */
-  indoor?: boolean;
   /** Escenario modelado (glTF). Si no hay, el cliente construye el mapa por código. */
   model?: { file: string; scale: number; groundOffset: number; credit: string; source: string; hide?: string[] };
   /** Ampliación construida por código alrededor del escenario modelado. */
@@ -35,6 +33,8 @@ export interface MapDef {
   maxPlayers?: number;
   /** El Castillo: el cliente dibuja la fortaleza, el valle y las montañas. */
   castle?: boolean;
+  /** Estación orbital: el cliente dibuja la estación, la Tierra y las estrellas. */
+  orbital?: boolean;
 }
 
 /** ¿El punto (x, z) tiene espacio libre para un jugador? */
@@ -69,18 +69,6 @@ function spreadPoints(boxes: Box[], zones: [number, number, number, number][], c
     chosen.push(p); all.push(p);
   }
   return chosen;
-}
-
-/** Paredes invisibles alrededor de un rectángulo, para que nadie salga del mapa. */
-function perimeter(b: MapDef["bounds"], height = 14): Box[] {
-  const t = 1;
-  const mk = (x0: number, z0: number, x1: number, z1: number): Box => ({ min: [x0, 0, z0], max: [x1, height, z1], kind: "invisible", hidden: true });
-  return [
-    mk(b.minX - t, b.minZ - t, b.maxX + t, b.minZ),
-    mk(b.minX - t, b.maxZ, b.maxX + t, b.maxZ + t),
-    mk(b.minX - t, b.minZ, b.minX, b.maxZ),
-    mk(b.maxX, b.minZ, b.maxX + t, b.maxZ),
-  ];
 }
 
 const observatory: MapDef = {
@@ -126,48 +114,15 @@ const factory: MapDef = {
   expansion: factoryExp,
 };
 
-const hangarExp = stationHangar();
-const sb = stationData.bounds;
-const stationBounds = { minX: sb[0][0], maxX: HANGAR.x1 + 1, minZ: sb[0][1], maxZ: Math.max(sb[1][1], HANGAR.z1 + 1) };
-const scx = (stationBounds.minX + stationBounds.maxX) / 2, scz = (stationBounds.minZ + stationBounds.maxZ) / 2;
-// La puerta este de la estación (x ≈ 10.3, z 19.9..23.3) se abre hacia el pasillo del hangar
-const isDoor = (b: Box) => b.max[0] > 9.6 && b.min[0] < 11.2 && b.max[2] > HANGAR.door.z0 && b.min[2] < HANGAR.door.z1 && b.min[1] < 4;
-const stationBoxes: Box[] = [
-  ...stationData.boxes.map(([a, b, c, d, e, f]): Box => ({ min: [a, b, c], max: [d, e, f], kind: "metal", hidden: true })).filter((b) => !isDoor(b)),
-  ...perimeter({ minX: sb[0][0], maxX: sb[1][0], minZ: sb[0][1], maxZ: sb[1][1] }).filter((b) => b.min[0] < sb[1][0] - 0.5),
-  // pared este de la estación original, con el hueco del pasillo
-  { min: [sb[1][0], 0, sb[0][1] - 1], max: [sb[1][0] + 1, 14, HANGAR.door.z0], kind: "invisible", hidden: true },
-  { min: [sb[1][0], 0, HANGAR.door.z1], max: [sb[1][0] + 1, 14, sb[1][1] + 1], kind: "invisible", hidden: true },
-  ...expansionBoxes(hangarExp),
-];
-// Puntos de aparición: los originales que siguen conectados, más algunos en el hangar
-const stationOld = (stationData.spawns as [number, number][]).filter(([, z]) => z > -14);
-const stationSpawns: [number, number][] = [
-  ...stationOld,
-  ...spreadPoints(stationBoxes, [[HANGAR.x0, HANGAR.z0 + 5.5, HANGAR.x1, HANGAR.z1]], 6, stationOld),
-];
-const stationPickups: [number, number][] = [
-  ...(stationData.pickups as [number, number][]),
-  ...spreadPoints(stationBoxes, [[HANGAR.x0, HANGAR.z0 + 5.5, HANGAR.x1, HANGAR.z1]], 2, [...stationSpawns, ...(stationData.pickups as [number, number][])], 1.0),
-];
-
 const station: MapDef = {
   id: "station",
   name: "Estación orbital",
-  boxes: stationBoxes,
-  spawns: stationSpawns.map(([x, z]) => ({ x, z, yaw: Math.atan2(x - scx, z - scz) })),
-  pickups: stationPickups.map(([x, z], i) => ({
-    id: i + 1, type: "health" as const, x, y: 0, z, amount: i === 0 ? 50 : 30, respawnMs: i === 0 ? 20000 : 15000,
-  })),
-  bounds: stationBounds,
-  lights: stationData.lights.map((l) => [l[0], l[1], l[2], l[3]] as [number, number, number, number]),
-  indoor: true,
-  model: {
-    file: "station.glb", scale: stationData.scale, groundOffset: stationData.groundOffset,
-    credit: "Space Station Modular Assets de Josh", source: "https://sketchfab.com/3d-models/none-538f1b2403da4074ad7424f29974bae3",
-    hide: ["Object_7"],
-  },
-  expansion: hangarExp,
+  boxes: ES.BOXES,
+  spawns: ES.SPAWNS,
+  pickups: ES.PICKUPS,
+  bounds: ES.BOUNDS,
+  orbital: true,
+  maxPlayers: 16,
 };
 
 const hipercubo: MapDef = {

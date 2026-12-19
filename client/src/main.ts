@@ -695,7 +695,7 @@ function footsteps(keys: number) {
     if (stepTimer <= 0) {
       // nieve (observatorio) o arena (Tres Islas): pisada blanda; en el agua por las rodillas, chapoteo
       if (mapDef.terrain && pred.y < mapDef.terrain.water - 0.2) sfx.stroke();
-      else sfx.step(mapDef.terrain ? pred.y < 7.6 && pred.y > mapDef.terrain.floor(pred.x, pred.z, pred.y) - 0.05 : pred.y < 0.05 && !mapDef.cubeRoom && !mapDef.castle); // en el Hipercubo el piso es de paneles y en el Castillo de piedra, no nieve
+      else sfx.step(mapDef.terrain ? pred.y < 7.6 && pred.y > mapDef.terrain.floor(pred.x, pred.z, pred.y) - 0.05 : pred.y < 0.05 && !mapDef.cubeRoom && !mapDef.castle && !mapDef.orbital); // en el Hipercubo el piso es de paneles, en el Castillo de piedra y en la Estación de metal, no nieve
       stepTimer = sprinting ? 0.27 : 0.36;
     }
   } else {
@@ -1076,8 +1076,8 @@ function frame(now: number) {
     const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
     const rad = Math.max(b.maxX - b.minX, b.maxZ - b.minZ) * (mapDef.model ? 0.55 : 0.37);
     const h = mapDef.model ? 18 : 4.5;
-    // En interiores la cámara gira dentro del hangar (desde afuera no se ve nada)
-    if (mapDef.indoor) world.setView(40, 5.5, 21, a * 2, -0.12);
+    // Estación orbital: desde afuera, girando alrededor de la estación con la Tierra debajo
+    if (mapDef.orbital) world.setView(Math.sin(a) * 110, 58, 10 + Math.cos(a) * 110, a, -0.4);
     // Hipercubo: dentro de la sala, por encima de los cubos del piso, mirando hacia la espiral central
     else if (mapDef.cubeRoom) world.setView(Math.sin(a * 1.5) * 36, 24, Math.cos(a * 1.5) * 36, a * 1.5, -0.2);
     // Tres Islas: desde el aire, girando alrededor de las tres islas

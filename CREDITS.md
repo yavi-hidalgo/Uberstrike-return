@@ -88,7 +88,6 @@ Se modificaron: texturas comprimidas a WebP, orientación y tamaño normalizados
 | Mapa | Modelo | Autor | Enlace |
 |---|---|---|---|
 | Fábrica abandonada | Abandoned factory | Pasha | [sketchfab](https://sketchfab.com/3d-models/none-c08537c06acd46bba24ad8251bcdf941) |
-| Estación orbital | Space Station Modular Assets (Student Work) | Josh | [sketchfab](https://sketchfab.com/3d-models/none-538f1b2403da4074ad7424f29974bae3) |
 
 El escenario se modificó: escalado a metros reales, texturas comprimidas a WebP y colisiones generadas automáticamente a partir de su geometría.
 
@@ -190,6 +189,24 @@ GothicCabinet_01, wooden_candlestick, wooden_lantern_01, cannon_01, wooden_crate
 ornate_war_hammer, wooden_axe (en resolución 1k).
 
 Cielo HDRI: kloofendal_48d_partly_cloudy_puresky.
+
+## Mapa Estación orbital
+
+El diseño de la estación (núcleo con cúpula, pasillos, puente de mando, hangar, lanzadera, campo de fuerza, reactor,
+invernadero, camarotes, comedor, almacén, esclusa, túneles y casco exterior), las consolas, los carteles y los
+contenedores son originales y están hechos con código en este repositorio.
+
+### Poly Haven (CC0)
+
+Texturas: metal_plate, metal_plate_02, anti_skid_tiles, long_white_tiles, leather_white, dirt_floor,
+hangar_concrete_floor, corrugated_iron.
+
+Modelos: steel_frame_shelves_02, metal_tool_chest, industrial_storage_cart, korean_fire_extinguisher_01, medical_box,
+plastic_crate_01, power_box_01, propane_tank, fern_02, portable_welding_cart, metal_stool_02, tool_cart (en resolución 1k).
+
+### NASA (dominio público)
+
+La Tierra (día, luces de noche y nubes) y el fondo de estrellas, tomados del paquete three-globe.
 
 ## Skins y equipo (Sketchfab, CC Attribution 4.0)
 
