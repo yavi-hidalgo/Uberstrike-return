@@ -13,7 +13,7 @@ import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { DEFAULT_SKIN, SKINS } from "../../shared/src/gear";
 import { gripPoints, puntoBajo } from "./agarre";
 import { cargaFilo, creaFilo, Estela, type Filo } from "./filo";
-import { cicloDe, MUESTRAS, NR, pliegue, velocidad, type Carrera } from "./carreras";
+import { cicloCorre, DURA, MUESTRAS, NR, pliegue, VELOCIDAD } from "./carrera";
 import { ATAQUES, corte, curvasDe, GUARDIA_PLANA, NC, type Ataque } from "./golpes";
 import { RELOJ, efectosDios, type Efectos } from "./halos";
 import { ktx2Loader } from "./ktx";
@@ -32,8 +32,6 @@ export interface Character {
   swing(n: number): void;
   /** Hace un ataque con la hoja; `guardia`: entre golpe y golpe se queda en guardia. */
   attack(a: Ataque | null, guardia?: boolean): void;
-  /** Manera de correr con la hoja (`null`: la de siempre). */
-  estilo(c: Carrera | null): void;
   /** Pasa a la postura de tiro durante unos segundos (por ejemplo, al disparar). */
   aim(seconds?: number): void;
   /** Al morir: el cuerpo cae por física y el arma se suelta. */
@@ -75,6 +73,8 @@ interface Plantilla {
   cuerpo: Cuerpo;
   /** Huesos de verdad (los primeros) y hojas del faldón (los demás, calculadas a mano). */
   nucleo: number; reposo: Float32Array; columnas: Float32Array;
+  /** Cómo corre con la hoja: el ciclo y el faldón de cada momento (se calcula la primera vez que la saca). */
+  carrera?: { ciclo: Float32Array; falda: Float32Array };
 }
 
 /** Números por cuadro de la parte de abajo (cadera, tronco, cabeza y piernas) y de los brazos. */
@@ -213,9 +213,8 @@ function naturales(p: Plantilla) {
 // ---------- La hoja de energía ----------
 /** Postura del brazo derecho respecto al pecho: hacia dónde van el brazo, el antebrazo y la hoja, y hacia dónde mira la palma. */
 type Postura = [brazo: number[], antebrazo: number[], hoja: number[], palma: number[]];
-/** Corriendo, la hoja va al hombro; quieto, abajo y al frente; tras golpear, en guardia. */
-const HOJA: Record<Conjunto, Postura> = {
-  corre: [[0.5, -0.83, -0.25], [-0.05, 0.985, 0], [-0.06, 0.6, 0.79], [-0.35, 0.74, -0.57]],
+/** Quieto, la hoja va abajo y al frente; tras golpear, en guardia. Al correr mandan los brazos de `carrera.ts`. */
+const HOJA: Record<"quieto" | "apunta", Postura> = {
   quieto: [[0.62, -0.74, -0.12], [0.5, -0.8, -0.32], [0.5, -0.8, -0.32], [0.15, 0, 1]],
   apunta: [[0.55, -0.72, -0.42], [-0.32, 0.32, -0.89], [-0.42, 0.42, -0.8], [-0.35, -0.85, -0.35]],
 };
@@ -253,11 +252,8 @@ function empuna(p: Plantilla) {
     qs.premultiply(q3.setFromUnitVectors(sup.clone().applyQuaternion(qs), en(u)));
     qs.toArray(b, i + 3); qs.clone().invert().multiply(qa).toArray(b, i + 7); qa.clone().invert().multiply(qm).toArray(b, i + 11);
   };
-  const K = A.corre.length / NB;
-  // al correr, el codo sube y baja un poco con cada paso
-  for (let k = 0; k < K; k++) { const s = 0.05 * Math.sin((k / K) * Math.PI * 4), [u, f, h, pal] = HOJA.corre; pon(A.corre, k * NB, [[u[0], u[1] + s, u[2] - s], [f[0], f[1], f[2] + s], [h[0], h[1], h[2] + s], pal]); }
   A.apunta = Float32Array.from(A.quieto);
-  pon(A.quieto, 0, HOJA.quieto); pon(A.apunta, 0, HOJA.apunta);
+  pon(A.quieto, 0, HOJA.quieto); pon(A.apunta, 0, HOJA.apunta); A.corre = A.quieto;
   // para los ataques: el codo se dobla en su plano, siempre hacia el frente del brazo
   const lados = ["D", "I"].map((l, k) => {
     const su = sitio("Ante" + l), an = sitio("Mano" + l), n = V().crossVectors(su, FRENTE).normalize();
@@ -435,8 +431,8 @@ class Dios implements Character {
   /** Cuánto manda el ataque en las piernas y cuánto se doblan (abre el faldón). */
   private wPiernas = 0; private dobla = 0; private pc = new Float32Array(NC);
   private menudos: THREE.Object3D[];
-  /** Manera de correr elegida, su ciclo y el faldón de cada momento. */
-  private carrera: { c: Carrera; ciclo: Arr; falda: Arr } | null = null; private pr = new Float32Array(NR);
+  /** Este momento de la carrera con la hoja. */
+  private pr = new Float32Array(NR);
 
   constructor(private p: Plantilla) {
     const H = p.crudo.huesos, falda = new THREE.Bone(), lista: THREE.Bone[] = [];
@@ -484,16 +480,16 @@ class Dios implements Character {
     // al ir de lado la cadera gira hacia donde va; hacia atrás, las piernas corren al revés
     const dir = m.dir ?? 0, atras = Math.abs(dir) > 1.75, lado = atras ? dir - Math.sign(dir) * Math.PI : dir;
     this.rumbo = ir(this.rumbo, vel > 0.6 && des < 0.5 ? Math.max(-0.95, Math.min(0.95, lado)) : 0, 9);
-    const est = this.tipo === "hoja" ? this.carrera : null, natural = est ? velocidad(est.c.paso) : A.vel, dur = est ? 1 / est.c.paso.hz : A.dur;
-    const ritmo = (this.ritmo = Math.min(1.5, Math.max(0.55, Math.pow(Math.max(vel, 0.01) / natural, 0.62))));
-    this.fase = (this.fase + (dt / dur) * ritmo * (atras ? -1 : 1) + 1) % 1;
+    const est = this.tipo === "hoja" ? p.carrera : undefined;
+    const ritmo = Math.min(1.5, Math.max(0.55, Math.pow(Math.max(vel, 0.01) / (est ? VELOCIDAD : A.vel), 0.62)));
+    this.fase = (this.fase + (dt / (est ? DURA : A.dur)) * ritmo * (atras ? -1 : 1) + 1) % 1;
 
     // --- cadera, tronco, cabeza, piernas y faldón ---
     const C = p.abajo.corre, x = this.fase * C.n, i0 = Math.floor(x) % C.n, i1 = (i0 + 1) % C.n, t = x - Math.floor(x), nf = f.length;
     const base = p.abajo[this.tipo === "nada" ? "quieto" : "guardia"];
     mezcla(a, C.d, i0 * NA, C.d, i1 * NA, t, NA, GA);
     for (let i = 0; i < nf; i++) f[i] = C.f[i0 * nf + i] + (C.f[i1 * nf + i] - C.f[i0 * nf + i]) * t;
-    if (est) { // el faldón que pide esta manera de correr
+    if (est) { // el faldón de la carrera con la hoja
       const M = est.falda, y = this.fase * MUESTRAS, m0 = Math.floor(y) % MUESTRAS, m1 = (m0 + 1) % MUESTRAS, u = y - Math.floor(y);
       for (let i = 0; i < nf; i++) f[i] = M[m0 * nf + i] + (M[m1 * nf + i] - M[m0 * nf + i]) * u;
     }
@@ -549,7 +545,7 @@ class Dios implements Character {
       h["Ante" + s].quaternion.fromArray(b, w + 7); h["Mano" + s].quaternion.fromArray(b, w + 11);
     }
     this.arma(wc, wa);
-    if (est) this.corre(est.ciclo, this.wCorre * (1 - this.wAire) * (1 - des) * (1 - nado), 1 - wa);
+    if (est) { const w = this.wCorre * (1 - des) * (1 - nado); this.corre(est.ciclo, w * (1 - this.wAire), w * (1 - this.wAire * 0.6) * (1 - wa)); }
     this.actua(dt, (1 - this.wCorre) * (1 - this.wAire) * (1 - des) * (1 - nado));
     this.hombreras();
     this.brilla(dt);
@@ -580,7 +576,7 @@ class Dios implements Character {
     const f = creaFilo(this.p.id);
     if (!f) return;
     this.sujeta?.removeFromParent(); this.sujeta = null;
-    this.tipo = "hoja"; this.dedos();
+    this.entrena(); this.tipo = "hoja"; this.dedos();
     // x hacia los nudillos, y hacia el meñique, z hacia la palma; el origen, en el hueco de los dedos cerrados
     const M = this.h.ManoD, m = manosDe(this.p)[0];
     f.grupo.quaternion.copy(giroHoja(m)); f.grupo.position.copy(huecoPuno(M, (n) => this.h[n + "D"], m));
@@ -646,7 +642,10 @@ class Dios implements Character {
       aN.addScaledVector(aP.addScaledVector(u, -aP.dot(u)), 0.12);
       aN.crossVectors(u, aN).normalize();
       marco(u, aN, qB).multiply(B.codo); marco(f, aN, qE).multiply(B.codoA);
-      if (l) qM.copy(B.mano);
+      if (l) { // al correr, el pulgar va arriba y la palma hacia dentro: gira casi todo el antebrazo y un poco la mano
+        const an = carrera ? PALMA : 0;
+        qE.multiply(q3.setFromAxisAngle(B.ante, an * 0.75)); qM.setFromAxisAngle(B.ante, an * 0.25).multiply(B.mano);
+      }
       else {
         // la mano manda; el antebrazo la acompaña girando sobre sí mismo casi todo
         const hoja = dir(6, aH).applyQuaternion(inv), qm = orienta(C.mano, hoja, dir(9, aP).applyQuaternion(inv));
@@ -662,14 +661,12 @@ class Dios implements Character {
   }
   /** Para revisar posturas: giro del antebrazo en radianes: 0 con el pulgar arriba, + palma abajo, - palma arriba (hasta ±1,5). */
   torsion = 0;
-  /** Metros por segundo que avanzan los pies ahora mismo (para que el suelo no patine en los visores). */
-  get avance() { const e = this.carrera; return (e ? velocidad(e.c.paso) : this.p.arriba.hoja.vel) * this.ritmo; }
-  private ritmo = 1;
-  estilo(c: Carrera | null) {
-    if (!c) { this.carrera = null; return; }
-    const ciclo = cicloDe(c, this.p.cuerpo.tobillo.y, PUNTA), nf = this.f.length, falda = new Float32Array(MUESTRAS * nf);
+  /** Prepara la carrera con la hoja de este dios. */
+  private entrena() {
+    const p = this.p; if (p.carrera) return;
+    const ciclo = cicloCorre(p.cuerpo.tobillo.y, PUNTA), nf = this.f.length, falda = new Float32Array(MUESTRAS * nf);
     // el faldón se toma de las posturas ya resueltas en las que las piernas van parecidas
-    const p = this.p, ref: { r: number[]; f: Arr; i: number }[] = [], rasgos = (q: Arr, o: number) => [0, 12].flatMap((l) => { q1.fromArray(q, o + l); v1.set(0, -1, 0).applyQuaternion(q1); return [Math.atan2(-v1.z, -v1.y), 2 * Math.acos(Math.min(1, Math.abs(q[o + l + 7])))]; });
+    const ref: { r: number[]; f: Arr; i: number }[] = [], rasgos = (q: Arr, o: number) => [0, 12].flatMap((l) => { q1.fromArray(q, o + l); v1.set(0, -1, 0).applyQuaternion(q1); return [Math.atan2(-v1.z, -v1.y), 2 * Math.acos(Math.min(1, Math.abs(q[o + l + 7])))]; });
     for (const k of ["corre", "aire", "desliza", "guardia", "quieto"]) { const a = p.abajo[k]; for (let i = 0; i < a.n; i++) ref.push({ r: rasgos(a.d, i * NA + 19), f: a.f, i: i * nf }); }
     const q = new Float32Array(24), h = this.h, bruto = new Float32Array(falda.length);
     for (let j = 0; j < MUESTRAS; j++) {
@@ -680,16 +677,18 @@ class Dios implements Character {
       ref.forEach((x, k) => { const y = w[k] / t; if (y > 1e-4) for (let i = 0; i < nf; i++) bruto[j * nf + i] += x.f[x.i + i] * y; });
     }
     for (let j = 0; j < MUESTRAS; j++) for (let i = 0; i < nf; i++) { const e = (k: number) => bruto[((j + k + MUESTRAS) % MUESTRAS) * nf + i]; falda[j * nf + i] = (e(-2) + 2 * e(-1) + 3 * e(0) + 2 * e(1) + e(2)) / 9; }
-    this.carrera = { c, ciclo, falda };
+    p.carrera = { ciclo, falda };
   }
-  /** Pone la carrera elegida: `w`, cuánto manda en el cuerpo; `wb`, en los brazos. `suelto`: `ciclo` es un solo momento. */
+  /** Pone la carrera con la hoja: `w`, cuánto manda en el cuerpo; `wb`, en los brazos. `suelto`: `ciclo` es un solo momento. */
   private corre(ciclo: Arr, w: number, wb: number, suelto = false) {
-    if (w < 0.002) return;
+    if (w < 0.002 && wb < 0.002) return;
     const R = this.pr, h = this.h, giros = (i: number, o: THREE.Quaternion) => o.setFromEuler(eul.set(-R[i + 1], R[i], -R[i + 2], "YXZ"));
     if (suelto) R.set(ciclo);
     else { const x = this.fase * MUESTRAS, a = (Math.floor(x) % MUESTRAS) * NR, b = ((Math.floor(x) + 1) % MUESTRAS) * NR, t = x - Math.floor(x); for (let i = 0; i < NR; i++) R[i] = ciclo[a + i] + (ciclo[b + i] - ciclo[a + i]) * t; }
+    if (wb > 0.002) this.brazos(R, UNO, wb, true);
+    if (w < 0.002) return;
     giros(21, qCad); giros(24, qPec); aC.fromArray(R, 18);
-    for (let l = 0; l < 2; l++) { aP.fromArray(R, 30 + l * 4); this.pata(l, -(l ? -1 : 1) * this.pie(), R[33 + l * 4], w); }
+    for (let l = 0; l < 2; l++) { aP.fromArray(R, 30 + l * 4); this.pata(l, l ? ABRE : -ABRE, R[33 + l * 4], w); }
     qCin.slerpQuaternions(qCad, qPec, 0.5);
     const q = q3, cab = qArma; giros(27, cab);
     // de lado, la cadera gira hacia donde va y el pecho la sigue a medias
@@ -699,10 +698,7 @@ class Dios implements Character {
     h.Cintura.quaternion.slerp(q1.copy(q).invert().multiply(qCin), w);
     h.Pecho.quaternion.slerp(q1.copy(qCin).invert().multiply(qPec), w);
     h.Cabeza.quaternion.slerp(q1.copy(qPec).invert().multiply(cab), w);
-    if (wb > 0.002) this.brazos(R, UNO, w * wb, true);
   }
-  /** Cuánto se abren las puntas de los pies al correr. */
-  private pie() { return ((this.carrera?.c.paso.abre ?? 5) * Math.PI) / 180; }
   /** Lleva un pie a su sitio en el suelo, desde estar parado. */
   private pisa(l: number, i: number, w: number) {
     const C = this.p.cuerpo, pc = this.pc, m = l ? -1 : 1, giro = pc[i + 2], talon = pc[i + 4], alto = C.tobillo.y;
@@ -843,6 +839,10 @@ export function huecoPuno(M: THREE.Object3D, dedo: (n: string) => THREE.Object3D
 const mInv = new THREE.Matrix4(), eul = new THREE.Euler(), qB = Q(), qE = Q(), qM = Q(), aC = V(), aU = V(), aF = V(), aN = V(), aP = V(), aH = V(), mZ2 = V();
 /** Del tobillo a la punta del pie, donde se apoya al levantar el talón (m). */
 const PUNTA = 0.13;
+/** Cuánto se abren las puntas de los pies al correr con la hoja. */
+const ABRE = (5 * Math.PI) / 180;
+/** Giro del antebrazo izquierdo al correr con la hoja, desde tener la palma al frente. */
+const PALMA = 1.7;
 const HOMBRERAS = [["Hombro", 0.55], ["Bajo", 0.72]] as const;
 const G7 = [3], MZ = new Float32Array(7);
 const q1 = Q(), q2 = Q(), q3 = Q(), qCad = Q(), qCin = Q(), qPec = Q(), qArma = Q(), v1 = V(), v2 = V(), v3 = V(), pArma = V();

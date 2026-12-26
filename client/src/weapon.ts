@@ -4,7 +4,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { bulletHoleSprite, flashSprite, softSprite } from "./textures";
 import { ParticlePool } from "./billboards";
 import type { Agarre, Brazos } from "./brazos";
-import type { Carrera } from "./carreras";
+import { manoCorre } from "./carrera";
 import { HOJA_SLOT } from "../../shared/src/weapons";
 import { Estela, type Filo } from "./filo";
 import { ATAQUES, corte, curvasDe, NM, REPOSO as MANO_REPOSO, type Ataque } from "./golpes";
@@ -289,8 +289,6 @@ const YAW = 0.32, ROLL = -0.07, PITCH = -0.06;
 interface Postura { p: THREE.Vector3; punta: THREE.Vector3; palma: THREE.Vector3; codo: THREE.Vector3 }
 const pos = (p: number[], punta: number[], palma: number[], codo: number[]): Postura => ({ p: new THREE.Vector3(...p), punta: new THREE.Vector3(...punta).normalize(), palma: new THREE.Vector3(...palma).normalize(), codo: new THREE.Vector3(...codo) });
 const REPOSO = pos(...MANO_REPOSO);
-/** Corriendo: al hombro, la hoja sale por arriba a la derecha. */
-const HOMBRO = pos([0.37, -0.23, -0.47], [0.26, 0.6, 0.76], [-0.3, 0.7, -0.65], [0.42, -0.48, -0.42]);
 const rampa = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const hP = new THREE.Vector3(), hC = new THREE.Vector3(), hQ = new THREE.Quaternion(), gP = new THREE.Vector3(), gC = new THREE.Vector3(), gQ = new THREE.Quaternion(), hG = new THREE.Quaternion(), hE = new THREE.Euler(), hA = new THREE.Vector3(), hB = new THREE.Vector3();
 
@@ -305,7 +303,7 @@ export class ViewWeapon {
   private brazos: Brazos | null = null;
   private filo: Filo | null = null;
   private estela: Estela | null = null;
-  private giros = new Map<Postura, THREE.Quaternion>();
+  private giroReposo = new THREE.Quaternion();
   /** Ataque en curso y por dónde va (0..1). */
   private ataque: Ataque | null = null;
   private golpeT = 0;
@@ -356,8 +354,7 @@ export class ViewWeapon {
   async setHoja(id: string) {
     const b = this.brazos, f = await b?.preparaHoja(id);
     if (!b || !f || this.brazos !== b) return;
-    this.filo = f; this.ataque = null; this.giros.clear();
-    for (const p of [REPOSO, HOMBRO]) this.giros.set(p, b.giro(p.punta, p.palma));
+    this.filo = f; this.ataque = null; b.giro(REPOSO.punta, REPOSO.palma, this.giroReposo);
     this.estela = new Estela(f.color); this.manos.add(this.estela.malla);
     if (this.current === HOJA_SLOT) this.attachFlash();
   }
@@ -430,9 +427,6 @@ export class ViewWeapon {
     this.flashLight.intensity = fx.flashLight;
   }
 
-  /** Manera de correr con la hoja (`null`: la de siempre). */
-  estilo(c: Carrera | null) { this.carrera = c; }
-  private carrera: Carrera | null = null;
   /** Ataque `n` con la hoja (los de `GOLPES`, en el mismo orden). */
   swing(n: number) { this.attack(ATAQUES[n] ?? ATAQUES[0]); }
   attack(a: Ataque) {
@@ -494,21 +488,21 @@ export class ViewWeapon {
     }
   }
 
-  /** La hoja en este cuadro: en reposo, al hombro si corre, o en pleno golpe. */
+  /** La hoja en este cuadro: en reposo, subiendo y bajando si corre, o en pleno golpe. */
   private lleva(dt: number, moving: number, bobX: number, bobY: number, enSuelo: boolean) {
     const f = this.filo, b = this.brazos;
     this.manos.visible = this.root.visible && !!f;
     if (!f || !b || !this.manos.visible) return;
     RELOJ.value = (performance.now() / 1000) % 3600;
-    const giro = (p: Postura) => this.giros.get(p)!;
     if (this.ataque && (this.golpeT += dt / this.ataque.dura) >= 1) this.ataque = null;
     const g = this.ataque, t = this.golpeT, w = g ? rampa(0, 0.12, t) * (1 - rampa(0.85, 1, t)) : 0;
     // corriendo, el brazo se mece con los pasos; quieto, respira
     const run = rampa(0, 1, this.sprintT), s = Math.sin(this.bobT), sube = Math.abs(Math.cos(this.bobT)), paso = run * moving, aire = Math.sin(RELOJ.value * 1.5) * (1 - moving);
-    if (this.carrera && run > 0) {
-      const [p, h, m, c] = this.carrera.mano(s, 2 * sube * sube * (moving > 0.05 ? 1 : 0)); b.giro(hA.fromArray(h).normalize(), hB.fromArray(m).normalize(), gQ);
-      hP.lerpVectors(REPOSO.p, gP.fromArray(p), run); hC.lerpVectors(REPOSO.codo, gC.fromArray(c), run); hQ.slerpQuaternions(giro(REPOSO), gQ, run);
-    } else { hP.lerpVectors(REPOSO.p, HOMBRO.p, run); hC.lerpVectors(REPOSO.codo, HOMBRO.codo, run); hQ.slerpQuaternions(giro(REPOSO), giro(HOMBRO), run); }
+    hP.copy(REPOSO.p); hC.copy(REPOSO.codo); hQ.copy(this.giroReposo);
+    if (run > 0) {
+      const [p, h, m, c] = manoCorre(s, 2 * sube * sube * (moving > 0.05 ? 1 : 0));
+      hP.lerp(gP.fromArray(p), run); hC.lerp(gC.fromArray(c), run); hQ.slerp(b.giro(hA.fromArray(h).normalize(), hB.fromArray(m).normalize(), gQ), run);
+    }
     if (w > 0) {
       const m = curvasDe(g!).mano.en(t, this.mano);
       gP.fromArray(m, 0); gC.fromArray(m, 9); b.giro(hA.fromArray(m, 3).normalize(), hB.fromArray(m, 6).normalize(), gQ);
