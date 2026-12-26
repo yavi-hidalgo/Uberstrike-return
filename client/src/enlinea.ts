@@ -4,7 +4,7 @@
 import { Client, type Room } from "colyseus.js";
 import { MAPS, PLAYABLE_MAPS } from "../../shared/src/maps";
 import { MAX_PLAYERS } from "../../shared/src/constants";
-import { weaponModel } from "../../shared/src/weapons";
+import { statName } from "../../shared/src/weapons";
 import {
   PASS_MIN, ROOM_BOTS_MAX, ROOM_CODE_RE, ROOM_MINUTES, USER_RE, normCode,
   type Amigo, type Amigos, type Destino, type EmpezarSala, type Estado, type EstadoSala, type Invitacion,
@@ -655,7 +655,7 @@ export function createOnline(ctx: OnlineCtx) {
       const span = Math.max(1, p.xpNext - p.xpLevel), into = p.xp - p.xpLevel;
       const stat = (v: string, label: string, hi = false) => el("div", { class: `o-stat${hi ? " hi" : ""}` }, el("b", {}, v), el("span", {}, label));
       const kd = p.kills / Math.max(1, p.deaths);
-      const fav = p.favWeapon ? weaponModel(p.favWeapon)?.name ?? p.favWeapon : "—";
+      const fav = p.favWeapon ? statName(p.favWeapon) ?? p.favWeapon : "—";
       wrap.replaceChildren(
         el("div", { class: "o-col" },
           box("",

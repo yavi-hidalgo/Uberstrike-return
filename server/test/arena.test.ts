@@ -6,7 +6,7 @@ import { WebSocketTransport } from "@colyseus/ws-transport";
 import { Client, type Room } from "colyseus.js";
 import { ArenaRoom, FRAG_LIMIT, INTERMISSION_MS, REMATCH_DELAY_MS } from "../src/ArenaRoom";
 import { DT, KEY, MOVE_SPEED, SWITCH_TICKS, VISIBILITY_GRACE_MS } from "../../shared/src/constants";
-import { CATEGORY_NAMES, DEFAULT_PRIMARY, DEFAULT_PRIMARY2, HOJA, HOJA_ID, HOJA_SLOT, SLOT_COUNT, WEAPON_MODELS, hojaName, slotStatsOf, weaponStats } from "../../shared/src/weapons";
+import { CATEGORY_NAMES, COMBO_TICKS, Combo, DEFAULT_PRIMARY, DEFAULT_PRIMARY2, GOLPES, HOJA, HOJA_ID, HOJA_SLOT, SLOT_COUNT, WEAPON_MODELS, hojaName, slotStatsOf, weaponStats } from "../../shared/src/weapons";
 import { SKINS } from "../../shared/src/gear";
 import { BotBrain } from "../src/bots";
 const WEAPON = weaponStats(DEFAULT_PRIMARY);
@@ -430,30 +430,30 @@ test("hoja: tecla 3 sin elegirla, golpea de cerca, no gasta munición, no pasa p
   await sleep(100);
   assert.equal(a.last!.you.weapon, HOJA_SLOT);
   assert.equal(a.last!.you.ammo, -1, "la hoja no tiene munición");
+  /** Un clic y los ticks que tarda el ataque entero en terminar (y en olvidarse la secuencia). */
+  const golpea = async (yaw = Math.PI) => { await manda(KEY.FIRE, yaw); for (let i = 0; i < GOLPES[0].ticks + COMBO_TICKS + 2; i++) await manda(0, yaw); await sleep(80); };
   await manda(KEY.FIRE);
-  await sleep(300);
+  for (let i = 0; i < GOLPES[0].cortes[0] - 4; i++) await manda(0);
+  await sleep(60);
+  assert.ok(b.events.some((e) => e.type === "swing" && e.msg.id === pa.id && e.msg.n === 0), "el rival ve venir el gancho largo");
+  assert.equal(pb.hp, 100, "aún no ha cortado");
+  for (let i = 0; i < GOLPES[0].ticks + COMBO_TICKS + 2; i++) await manda(0);
+  await sleep(80);
   const hit = a.events.find((e) => e.type === "hit");
   assert.ok(hit, "el golpe debe acertar a 2 m");
   assert.equal(hit!.msg.damage, HOJA.damage);
   assert.equal(pb.hp, 100 - HOJA.damage);
-  assert.ok(b.events.some((e) => e.type === "swing" && e.msg.id === pa.id && e.msg.hit), "el rival ve el golpe");
   // de espaldas no acierta; a 6 m no llega
   a.events.length = 0;
-  for (let i = 0; i < HOJA.fireIntervalTicks + 2; i++) await manda(0, 0);
-  await manda(KEY.FIRE, 0);
-  await sleep(200);
+  await golpea(0);
   Object.assign(pb.move, { x: -27, y: 0, z: -6 });
   await sleep(500);
-  for (let i = 0; i < HOJA.fireIntervalTicks + 2; i++) await manda(0);
-  await manda(KEY.FIRE);
-  await sleep(300);
+  await golpea();
   assert.ok(!a.events.find((e) => e.type === "hit"), "de espaldas o fuera de alcance no acierta");
   // segundo golpe: lo tumba y la baja se apunta a la hoja
   Object.assign(pb.move, { x: -27, y: 0, z: -10 });
   await sleep(500);
-  for (let i = 0; i < HOJA.fireIntervalTicks + 2; i++) await manda(0);
-  await manda(KEY.FIRE);
-  await sleep(200);
+  await golpea();
   assert.equal(pb.alive, false, "dos golpes tumban a un rival");
   assert.equal(pa.kills, 1);
   assert.deepEqual(pa.weaponKills, { [HOJA_ID]: 1 });
@@ -462,6 +462,40 @@ test("hoja: tecla 3 sin elegirla, golpea de cerca, no gasta munición, no pasa p
   await manda(KEY.WEAPON1);
   await sleep(150);
   assert.equal(pa.weapon, 0);
+  await a.room.leave();
+  await b.room.leave();
+});
+
+test("hoja: la secuencia va en orden, corta a su tiempo y se olvida al parar o cambiar de arma", () => {
+  assert.deepEqual(GOLPES.map((g) => g.id), ["largo", "menton", "dos"]);
+  for (const g of GOLPES) assert.ok(g.cortes.every((c, i) => c > (g.cortes[i - 1] ?? 0) && c < g.ticks), `${g.id}: corta antes de poder encadenar`);
+  const c = new Combo();
+  const golpe = () => { const n = c.ataca(), cortes: number[] = []; for (let t = 1; t <= GOLPES[n].ticks; t++) if (c.tick()) cortes.push(t); return [n, cortes]; };
+  assert.deepEqual([golpe(), golpe(), golpe(), golpe()], [0, 1, 2, 0].map((n) => [n, GOLPES[n].cortes]));
+  for (let t = 0; t < COMBO_TICKS; t++) c.tick();
+  assert.equal(c.ataca(), 0, "al parar, vuelve a empezar");
+  c.corta();
+  for (let t = 0; t < 30; t++) assert.equal(c.tick(), null, "cambiar de arma cancela el corte");
+});
+
+test("hoja: con el clic apretado encadena gancho largo, ascendente y doble gancho", async () => {
+  const a = await join("Combo", undefined, { skin: "fuego" });
+  const b = await join("Saco", a.room.roomId);
+  const pa = serverPlayer(a), pb = serverPlayer(b);
+  Object.assign(pa.move, { x: -27, y: 0, z: -12, vy: 0, onGround: true, vx: 0, vz: 0 });
+  Object.assign(pb.move, { x: -27, y: 0, z: -10, vy: 0, onGround: true, vx: 0, vz: 0 });
+  pb.hp = pb.maxHp = 1000;
+  await sleep(400);
+  let seq = 0;
+  const manda = async (keys: number) => { a.room.send("input", { seq: ++seq, keys, yaw: Math.PI, pitch: 0 }); await sleep(DT * 1000); };
+  await manda(KEY.WEAPON3);
+  for (let i = 0; i < 18; i++) await manda(0);
+  const total = GOLPES.reduce((s, g) => s + g.ticks, 0);
+  for (let i = 0; i < total; i++) await manda(KEY.FIRE);
+  await manda(0);
+  await sleep(150);
+  assert.deepEqual(a.events.filter((e) => e.type === "hit").map((e) => e.msg.damage), [65, 65, 40, 40]);
+  assert.deepEqual(b.events.filter((e) => e.type === "swing").map((e) => e.msg.n), [0, 1, 2]);
   await a.room.leave();
   await b.room.leave();
 });

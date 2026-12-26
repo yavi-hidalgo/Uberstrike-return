@@ -2,6 +2,7 @@
 // Además de las dos armas que elige, cada jugador lleva siempre la hoja de energía de su dios.
 // Los modelos de Sketchfab son CC Attribution: sus autores están en CREDITS.md.
 
+import { KEY } from "./constants";
 import { SKINS } from "./gear";
 
 export type Category = "rifle" | "smg" | "shotgun" | "sniper" | "cannon";
@@ -42,8 +43,8 @@ export interface WeaponStats {
   speedK: number;
   /** Proyectil con explosión (cañones de cohete y plasma). */
   projectile: { speed: number; radius: number; gravity: number; splash: number } | null;
-  /** Hoja de energía: alcance del golpe (m) y coseno del medio ángulo (0.76 ≈ 40° a cada lado). No gasta munición. */
-  melee: { range: number; cone: number } | null;
+  /** Hoja de energía: coseno del medio ángulo del golpe (0.76 ≈ 40° a cada lado). No gasta munición; cada ataque está en `GOLPES`. */
+  melee: { cone: number } | null;
 }
 
 /** Reglas base de cada tipo de arma. */
@@ -199,13 +200,54 @@ export function validLoadout(primary: unknown, primary2: unknown): Loadout {
 // ---------- La hoja de energía ----------
 /** Ranura de la hoja: la llevan todos, no se elige. */
 export const HOJA_SLOT = 2;
+/** Teclas para el movimiento: disparar frena la carrera, pero con la hoja se puede golpear corriendo. */
+export const moveKeysFor = (keys: number, slot: number) => (slot === HOJA_SLOT ? keys & ~KEY.FIRE : keys);
 /** Con qué nombre se guardan sus bajas en las estadísticas. */
 export const HOJA_ID = "hoja";
+/** Un ataque con la hoja. Todo en ticks desde el clic. */
+export interface Golpe {
+  id: string;
+  /** Cuándo corta (uno o dos cortes) y cuándo se puede encadenar el siguiente ataque. */
+  cortes: number[]; ticks: number;
+  /** Daño de cada corte y hasta dónde llega (m). */
+  damage: number; range: number;
+}
+/** Clic tras clic salen en este orden: gancho largo, ascendente y doble gancho, y vuelta a empezar. */
+export const GOLPES: Golpe[] = [
+  { id: "largo", cortes: [9], ticks: 18, damage: 65, range: 3 },
+  { id: "menton", cortes: [8], ticks: 16, damage: 65, range: 2.6 },
+  { id: "dos", cortes: [7, 15], ticks: 23, damage: 40, range: 2.6 },
+];
+/** Si se deja de atacar este tiempo después de terminar un golpe, la secuencia empieza de nuevo. */
+export const COMBO_TICKS = 24;
+
+/** Por dónde va la secuencia de golpes de un jugador. La llevan igual el servidor y el cliente que predice. */
+export class Combo {
+  /** Siguiente golpe, ticks que faltan para olvidar la secuencia y cortes pendientes. */
+  private sigue = 0; private olvida = 0; private pendientes: { en: number; golpe: Golpe }[] = [];
+  /** Empieza el siguiente golpe y dice cuál es (índice en `GOLPES`). */
+  ataca(): number {
+    const n = this.olvida > 0 ? this.sigue : 0, golpe = GOLPES[n];
+    this.sigue = (n + 1) % GOLPES.length; this.olvida = golpe.ticks + COMBO_TICKS;
+    this.pendientes = golpe.cortes.map((en) => ({ en, golpe }));
+    return n;
+  }
+  /** Pasa un tick. Devuelve el golpe que corta justo ahora, si hay alguno. */
+  tick(): Golpe | null {
+    if (this.olvida > 0) this.olvida--;
+    if (!this.pendientes.length) return null;
+    for (const c of this.pendientes) c.en--;
+    return this.pendientes[0].en <= 0 ? this.pendientes.shift()!.golpe : null;
+  }
+  /** Cambió de arma o cayó: el golpe a medias no llega a cortar. */
+  corta() { this.sigue = this.olvida = 0; this.pendientes = []; }
+}
+
 /** Igual para los cuatro dioses (solo cambia su aspecto): dos golpes tumban a un rival y se corre algo más rápido. */
 export const HOJA: WeaponStats = base({
-  damage: 65, headshotDamage: 65, fireIntervalTicks: 15, range: 2.6, magazine: 0, reloadTicks: 0, spread: 0, hipK: 1,
+  damage: 65, headshotDamage: 65, fireIntervalTicks: 18, range: 2.6, magazine: 0, reloadTicks: 0, spread: 0, hipK: 1,
   bloom: 0, bloomK: 0, moveSpread: 0, zoomFov: 0, falloffStart: 99, falloffEnd: 100, falloffMin: 1, energy: true, speedK: 1.1,
-  melee: { range: 2.6, cone: 0.76 },
+  melee: { cone: 0.76 },
 });
 export const hojaName = (skin: string) => `Hoja de ${SKINS.find((s) => s.id === skin)?.name ?? "energía"}`;
 

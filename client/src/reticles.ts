@@ -3,7 +3,7 @@
 // francotiradores (óptica en las armas normales, digital en las de energía, con la distancia).
 import type { WeaponFx } from "./fx";
 
-export type Reticle = "rifle" | "smg" | "shotgun" | "sniper" | "launcher" | "plasma" | "rail" | "minigun";
+export type Reticle = "rifle" | "smg" | "shotgun" | "sniper" | "launcher" | "plasma" | "rail" | "minigun" | "hoja";
 
 export function reticleOf(fx: Pick<WeaponFx, "category" | "cannon">): Reticle {
   if (fx.cannon === "rocket") return "launcher";
@@ -102,8 +102,12 @@ export class Reticles {
     scope.append(lens, info);
   }
 
-  /** Cambia las miras según el arma en la mano. */
-  setWeapon(fx: Pick<WeaponFx, "category" | "cannon" | "energy">) {
+  /** Cambia las miras según el arma en la mano (null: la hoja, un punto entre dos arcos). */
+  setWeapon(fx: Pick<WeaponFx, "category" | "cannon" | "energy"> | null) {
+    if (!fx) {
+      if (this.kind !== "hoja") { this.kind = "hoja"; this.hip.className = "k-hoja"; }
+      return;
+    }
     const k = reticleOf(fx);
     if (k === this.kind && fx.energy === this.energy) return;
     this.kind = k; this.energy = fx.energy;

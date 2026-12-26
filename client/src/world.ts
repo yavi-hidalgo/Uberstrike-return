@@ -13,6 +13,7 @@ import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { Environment, MOON_DIR } from "./environment";
 import { buildMap, buildPickups, type MapVisuals } from "./mapbuilder";
 import { ShotEffects, ViewWeapon } from "./weapon";
+import { cargaFilo, creaFilo, Estela } from "./filo";
 import { Avatar } from "./avatars";
 import { buildProps, hasModel, loadPropModels } from "./props";
 import { weaponAnchors, weaponObject } from "./weaponmodels";
@@ -22,7 +23,7 @@ import { Tracers } from "./tracers";
 import { GlowBatch } from "./billboards";
 import { weaponFx, type WeaponFx } from "./fx";
 import type { Look } from "../../shared/src/gear";
-import { WEAPON_MODELS } from "../../shared/src/weapons";
+import { HOJA_ID, WEAPON_MODELS } from "../../shared/src/weapons";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { N8AOPostPass } from "n8ao";
@@ -356,6 +357,17 @@ export class World {
     });
   }
 
+  /** Lo mismo con las hojas de los dioses que hay en la partida. */
+  warmBlades(skins: string[]): Promise<void> | null {
+    if (!this.warmGroup.parent) { this.warmGroup.visible = false; this.scene.add(this.warmGroup); }
+    const todo = [...new Set(skins)].filter((s) => !this.warmedWeapons.has(`${HOJA_ID}:${s}`));
+    if (!todo.length) return null;
+    todo.forEach((s) => this.warmedWeapons.add(`${HOJA_ID}:${s}`));
+    return Promise.all(todo.map((s) => cargaFilo(s).then(() => creaFilo(s)).catch(() => null))).then((fs) => {
+      for (const f of fs) if (f) this.warmGroup.add(f.grupo, new Estela(f.color).malla);
+    });
+  }
+
   /** Lanza una vez cada efecto lejos de la vista para que sus shaders se compilen en la carga. */
   private warmEffects() {
     const far = new THREE.Vector3(0, -400, 0), far2 = new THREE.Vector3(0, -400, -5), up = new THREE.Vector3(0, 1, 0);
@@ -641,7 +653,7 @@ export class World {
     if (batch) this.scene.add(batch);
   }
 
-  /** Carga y coloca en primera persona los brazos del dios elegido y sus armas. */
+  /** Carga y coloca en primera persona los brazos del dios elegido, sus armas y su hoja. */
   async equip(loadout: string[], skin: string) {
     const [brazos, ...armas] = await Promise.all([loadBrazos(skin), ...loadout.map((id) => weaponObject(id))]);
     this.weapon.setBrazos(brazos);
@@ -649,6 +661,7 @@ export class World {
       if (!o) return;
       this.weapon.setSlotModel(slot, o, weaponAnchors(o));
     });
+    await this.weapon.setHoja(skin);
   }
 
   /** Arma que lleva en la mano un rival (se carga la primera vez que se ve). */
@@ -656,6 +669,7 @@ export class World {
     const a = this.avatars.get(playerId);
     if (!a || a.weaponId === weaponId) return;
     a.weaponId = weaponId;
+    if (weaponId === HOJA_ID) { a.setBlade(); return; }
     const o = await weaponObject(weaponId);
     if (o && a.weaponId === weaponId) a.setWeaponModel(o);
   }

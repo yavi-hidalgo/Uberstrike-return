@@ -3,15 +3,15 @@ import "@fontsource/saira-condensed/500.css";
 import "@fontsource/saira-condensed/700.css";
 import "@fontsource/saira-condensed/800.css";
 import { Client, type Room } from "colyseus.js";
-import { AIR_MAX, DT, EYE_HEIGHT, KEY, MAX_HP, MAX_PITCH, MAX_PLAYERS, SLIDE_EYE_HEIGHT, SPRINT_SPEED, STAMINA_MAX, STAMINA_MIN, WEAPON_KEYS, wantedSlot } from "../../shared/src/constants";
+import { AIR_MAX, DT, EYE_HEIGHT, KEY, MAX_HP, MAX_PITCH, MAX_PLAYERS, SLIDE_EYE_HEIGHT, SPRINT_SPEED, STAMINA_MAX, STAMINA_MIN, SWITCH_TICKS, WEAPON_KEYS, wantedSlot } from "../../shared/src/constants";
 import {
-  BLOOM_RECOVERY, DEFAULT_PRIMARY, DEFAULT_PRIMARY2, SLOT_COUNT, effectiveSpread, validLoadout, weaponModel, weaponStats,
+  BLOOM_RECOVERY, Combo, DEFAULT_PRIMARY, DEFAULT_PRIMARY2, GOLPES, HOJA_ID, HOJA_SLOT, SLOT_COUNT, effectiveSpread, hojaName, moveKeysFor, slotStatsOf, validLoadout, weaponModel,
   type Loadout, type WeaponStats,
 } from "../../shared/src/weapons";
 import { aimDirection, eyeHeight, rayMap, rayMapHit, staminaFrac, stepMove, type InputCmd, type MoveState } from "../../shared/src/physics";
 import type {
   BoomMsg, DamagedMsg, HitMsg, KillMsg, OtherSnapshot, PickedMsg, PickupsMsg, ProjMsg, RosterEntry, RosterMsg,
-  ShotMsg, SnapshotMsg, WelcomeMsg,
+  ShotMsg, SnapshotMsg, SwingMsg, WelcomeMsg,
 } from "../../shared/src/protocol";
 import { World, loadQuality, type Quality } from "./world";
 import { AutoResolution } from "./autores";
@@ -121,7 +121,7 @@ try {
   loadout = validLoadout(localStorage.getItem("arena.primary"), localStorage.getItem("arena.primary2"));
   look = validLook({ skin: localStorage.getItem("arena.skin") });
 } catch { /* sin storage */ }
-let slotStats: WeaponStats[] = loadout.map((id) => weaponStats(id));
+let slotStats: WeaponStats[] = slotStatsOf(loadout);
 let aiming = false;
 // Retroceso real: cada disparo sube (y desvía un poco) la mira; se recupera sola al dejar de disparar
 let recoilPitch = 0, recoilYaw = 0;
@@ -137,6 +137,10 @@ let me = {
 };
 let prevFireHeld = false;
 let localFireCooldown = 0;
+/** Secuencia de golpes con la hoja, igual que la lleva el servidor. */
+const combo = new Combo();
+/** Munición de cada arma, según lo último que dijo el servidor: al cambiar se enseña enseguida la que toca. */
+let cargas: number[] = [];
 let snapshotsReceived = 0;
 /** Ajustes del servidor a la predicción (solo para depurar). */
 const corrStats = { n: 0, big: 0, sum: 0, max: 0 };
@@ -152,7 +156,7 @@ const remoteBuffer: { t: number; others: Map<number, OtherSnapshot> }[] = [];
 const menuState = loadState();
 loadout = menuState.loadout;
 look = menuState.look;
-slotStats = loadout.map((id) => weaponStats(id));
+slotStats = slotStatsOf(loadout);
 let mouseSens = MOUSE_SENS * menuState.settings.sens;
 function applySettings(st: Settings) {
   mouseSens = MOUSE_SENS * st.sens;
@@ -187,7 +191,7 @@ const menu = createMenu($("menu"), {
   async onPlay(st, roomId) {
     loadout = validLoadout(...st.loadout);
     look = { ...st.look };
-    slotStats = loadout.map((id) => weaponStats(id));
+    slotStats = slotStatsOf(loadout);
     sfx.unlock();
     await worldReady;
     menu.setBusy("Preparando armas…");
@@ -289,6 +293,7 @@ async function connect(name: string, roomId?: string) {
   room.onMessage("snap", onSnapshot);
   room.onMessage("roster", onRoster);
   room.onMessage("shot", onRemoteShot);
+  room.onMessage("swing", onRemoteSwing);
   room.onMessage("proj", onProjectile);
   room.onMessage("boom", onBoom);
   room.onMessage("kill", onKill);
@@ -334,7 +339,8 @@ function onSnapshot(s: SnapshotMsg) {
     alive: y.alive, hp: y.hp, maxHp: y.maxHp ?? MAX_HP, ammo: y.ammo, weapon: y.weapon, switching: y.switching,
     reloading: y.reloading, respawnIn: y.respawnIn, ping: y.ping,
   };
-  world.weapon.setWeapon(y.weapon);
+  if (!wasAlive || !cargas.length) { cargas = slotStats.map((w) => w.magazine); combo.corta(); }
+  cargas[y.weapon] = y.ammo;
 
   // Reconciliación: partimos del estado oficial y repetimos los inputs que el
   // servidor aún no ha procesado. Si alguien hace trampa en su navegador,
@@ -345,12 +351,15 @@ function onSnapshot(s: SnapshotMsg) {
   if (y.alive) {
     // se repiten los inputs pendientes con el arma que el servidor tendrá en cada uno
     let w = y.weapon;
-    for (const c of pending) { c.k = speedK(w); stepMove(pred, c.keys, c.yaw, DT, boxes, c.k, c.pitch); w = weaponAfter(c.keys, w); }
+    for (const c of pending) { c.k = speedK(w); stepMove(pred, moveKeysFor(c.keys, w), c.yaw, DT, boxes, c.k, c.pitch); w = weaponAfter(c.keys, w); }
     predWeapon = w;
   } else {
     pending = [];
     predWeapon = y.weapon;
   }
+  // el arma en la mano es la que tendrá el servidor cuando procese lo que falta: así no parpadea la de antes al cambiar
+  if (predWeapon !== y.weapon) { me.weapon = predWeapon; me.switching = true; me.reloading = false; me.ammo = cargas[predWeapon]; }
+  world.weapon.setWeapon(me.weapon);
   const after = new THREE.Vector3(pred.x, pred.y, pred.z);
   const err = before.sub(after);
   corrStats.n++;
@@ -423,8 +432,9 @@ function prepareRivals() {
   const weapons = [...roster.values()].flatMap((p) => p.loadout ?? []);
   // solo si hay algo nuevo (la lista también llega con cada baja, y recompilar todo cuesta)
   const newWeapons = world.warmWeapons(weapons);
-  if (!fresh.length && !newWeapons) return;
-  const job = Promise.all([...fresh, newWeapons ?? Promise.resolve()]).then(() => world.prewarm());
+  const newBlades = world.warmBlades([...roster.values()].filter((p) => p.id !== myId).map((p) => validLook(p.look).skin));
+  if (!fresh.length && !newWeapons && !newBlades) return;
+  const job = Promise.all([...fresh, newWeapons ?? Promise.resolve(), newBlades ?? Promise.resolve()]).then(() => world.prewarm());
   warming = (warming ?? Promise.resolve()).then(() => job).catch(() => {});
 }
 
@@ -462,6 +472,17 @@ function onRemoteShot(s: ShotMsg) {
 }
 
 const lastShotSound = new Map<number, number>();
+
+/** Otro jugador empieza un ataque con la hoja: se le ve venir y suena cuando corta. */
+function onRemoteSwing(s: SwingMsg) {
+  const av = world.getAvatar(s.id), golpe = GOLPES[s.n];
+  if (!av || !golpe) return;
+  // el arma en su mano llega con un poco de retraso: si aún no la tiene, la saca ya
+  void world.setAvatarWeapon(s.id, HOJA_ID);
+  av.swing(s.n);
+  for (const c of golpe.cortes) setTimeout(() => { if (!av.dyingUntil && av.group.visible) sfx.slash(av.skin, soundAt(av.group.position.x, av.group.position.z)); }, c * DT * 1000);
+  music.bump(0.06);
+}
 
 /** Proyectil de un cañón (los propios ya se dibujan al disparar). */
 function onProjectile(m: ProjMsg) {
@@ -513,6 +534,7 @@ function onHit(h: HitMsg) {
   const hm = $("hitmarker");
   hm.classList.toggle("head", h.headshot);
   flash("hitmarker", 110);
+  if (me.weapon === HOJA_SLOT) sfx.slashHit();
   if (h.kill) sfx.kill();
   else sfx.hit(h.headshot, h.damage);
   world.damageNumber(h.victim, h.damage, h.headshot, h.kill);
@@ -652,10 +674,10 @@ function currentKeys(): number {
 /** Deslizarse (corriendo): Ctrl o C. */
 const SLIDE_KEYS = ["ControlLeft", "ControlRight", "KeyC"];
 
-/** Teclas 1 y 2 (fila de números o teclado numérico), una por ranura. */
-const SLOT_KEYS = [1, 2].map((n) => [`Digit${n}`, `Numpad${n}`]);
+/** Teclas 1, 2 y 3 (fila de números o teclado numérico), una por ranura. */
+const SLOT_KEYS = [1, 2, 3].map((n) => [`Digit${n}`, `Numpad${n}`]);
 
-/** Arma tras procesar un input, como hace el servidor (las teclas 1 y 2 la cambian). */
+/** Arma tras procesar un input, como hace el servidor (las teclas 1, 2 y 3 la cambian). */
 const weaponAfter = wantedSlot;
 const speedK = (w: number) => slotStats[w]?.speedK ?? 1;
 
@@ -685,12 +707,13 @@ function fixedTick() {
   room.send("input", { seq: cmd.seq, keys, yaw: cmd.yaw, pitch: cmd.pitch } satisfies InputCmd);
 
   if (me.alive) {
+    const moveK = moveKeysFor(keys, predWeapon);
     predWeapon = weaponAfter(keys, predWeapon);
     pending.push(cmd);
     const bx = pred.x, bz = pred.z;
     lastVy = pred.vy;
     const wasSliding = !!pred.slide, padBefore = pred.pad ?? 0;
-    stepMove(pred, keys, cmd.yaw, DT, boxes, cmd.k, cmd.pitch);
+    stepMove(pred, moveK, cmd.yaw, DT, boxes, cmd.k, cmd.pitch);
     if (pred.slide && !wasSliding) sfx.slide();
     if (pred.pad && pred.pad !== padBefore) { sfx.jumpPad(); world.padPulse(pred.pad - 1); }
     // corre de verdad solo si le queda energía (ver stepMove)
@@ -742,16 +765,23 @@ function predictLocalFire(keys: number) {
   const want = wantedSlot(keys, me.weapon);
   if (want !== me.weapon) {
     me.weapon = want;
-    me.switching = true;
+    me.switching = true; me.reloading = false; me.ammo = cargas[want] ?? 0;
     world.weapon.setWeapon(want);
-    sfx.switchWeapon();
-    localFireCooldown = 12;
+    combo.corta();
+    if (want === HOJA_SLOT) sfx.bladeOut(); else sfx.switchWeapon();
+    localFireCooldown = Math.max(localFireCooldown, SWITCH_TICKS + 1); // cuenta desde el siguiente tick, como el servidor
   }
   const w = slotStats[me.weapon];
   if (localFireCooldown > 0) localFireCooldown--;
   const held = (keys & KEY.FIRE) !== 0;
   const trigger = w.semiAuto ? held && !prevFireHeld : held;
   prevFireHeld = held;
+  // La hoja: los tiempos son los del servidor, así que el corte se ve justo cuando él lo cuenta
+  if (w.melee) {
+    if (combo.tick()) { sfx.slash(look.skin); shake = Math.min(0.03, shake + 0.012); music.bump(0.05); }
+    if (trigger && localFireCooldown === 0) { const n = combo.ataca(); localFireCooldown = GOLPES[n].ticks; world.weapon.swing(n); }
+    return;
+  }
   if ((keys & KEY.RELOAD) && me.ammo < w.magazine && !me.reloading) sfx.reload(weaponFx(loadout[me.weapon]).category);
   // gatillo sin balas: clic seco
   if (trigger && me.ammo <= 0 && !me.reloading && !me.switching && localFireCooldown === 0) { sfx.empty(); localFireCooldown = 8; }
@@ -836,7 +866,7 @@ function updateRemotes(now: number) {
     av.setSliding(sb[9] === 1);
     av.setSwimming(sb[9] === 2);
     const lo = roster.get(id)?.loadout;
-    if (lo) void world.setAvatarWeapon(id, lo[sb[7] ?? 0] ?? lo[0]);
+    if (lo) void world.setAvatarWeapon(id, sb[7] === HOJA_SLOT ? HOJA_ID : lo[sb[7] ?? 0] ?? lo[0]);
     seen.add(id);
   }
   // Los que no están en el último snapshot (muertos o fuera de la vista) se ocultan,
@@ -881,9 +911,9 @@ function updateHud() {
   fill.style.width = `${Math.min(100, (me.hp / me.maxHp) * 100)}%`;
   fill.classList.toggle("low", me.hp <= 30);
   const w = slotStats[me.weapon];
-  $("ammo").textContent = String(me.ammo);
-  $("ammo-max").textContent = `/ ${w.magazine}`;
-  $("weapon-name").textContent = (weaponModel(loadout[me.weapon])?.name ?? "").toUpperCase();
+  $("ammo").textContent = w.melee ? "∞" : String(me.ammo);
+  $("ammo-max").textContent = w.melee ? "" : `/ ${w.magazine}`;
+  $("weapon-name").textContent = (w.melee ? hojaName(look.skin) : weaponModel(loadout[me.weapon])?.name ?? "").toUpperCase();
   const zoomed = aiming && me.alive && !me.reloading && !me.switching && w.zoomFov > 0;
   // Al correr el campo de visión se abre un poco: da sensación de velocidad
   world.setZoom(zoomed ? w.zoomFov : 0, sprinting ? 5 : pred.slide ? 8 : 0, frameDt);
@@ -891,7 +921,7 @@ function updateHud() {
   // aparece la mira holográfica y, en los francotiradores, la telescópica con la distancia al objetivo
   const fovRad = (world.camera.fov * Math.PI) / 180;
   const gap = Math.max(3, Math.min(90, (Math.tan(currentSpread()) / Math.tan(fovRad / 2)) * (window.innerHeight / 2)));
-  reticles.setWeapon(weaponFx(loadout[me.weapon]));
+  reticles.setWeapon(w.melee ? null : weaponFx(loadout[me.weapon]));
   const scoped = zoomed && w.scope;
   let range: number | null = null;
   if (scoped) {
@@ -1076,7 +1106,7 @@ function frame(now: number) {
     // La cámara va al estado predicho más el trozo de tick que ya pasó, con las teclas de ahora:
     // el movimiento responde en el mismo fotograma en vez de esperar al siguiente tick.
     Object.assign(vis, pred);
-    if (me.alive && snapshotsReceived > 0) stepMove(vis, moveKeys(), aimYaw(), accumulator, boxes, speedK(predWeapon), aimPitch());
+    if (me.alive && snapshotsReceived > 0) stepMove(vis, moveKeysFor(moveKeys(), predWeapon), aimYaw(), accumulator, boxes, speedK(predWeapon), aimPitch());
     const view = new THREE.Vector3(vis.x, vis.y, vis.z).add(correction);
     // Escalones y bordillos: la altura de la cámara los sigue con suavidad en vez de dar un salto
     if (!camYReady || Math.abs(view.y - camY) > 0.9) { camY = view.y; camYReady = true; }

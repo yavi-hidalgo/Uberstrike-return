@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import {
-  CATEGORY_NAMES, WEAPON_MODELS, validLoadout, weaponModel, weaponStats, type Category, type Loadout, type WeaponStats,
+  CATEGORY_NAMES, HOJA_SLOT, WEAPON_MODELS, hojaName, validLoadout, weaponModel, weaponStats, type Category, type Loadout, type WeaponStats,
 } from "../../shared/src/weapons";
 import { SKINS, validLook, type Look } from "../../shared/src/gear";
 import { MAX_HP } from "../../shared/src/constants";
@@ -571,6 +571,8 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
       c.addEventListener("click", () => setSlot(i));
       chips.append(c);
     });
+    // la hoja del dios elegido va siempre en la tecla 3
+    chips.append(el("span", { class: "m-chip", title: "Todos la llevan siempre: tecla 3 en partida" }, `${HOJA_SLOT + 1} · ${hojaName(state.look.skin)}`));
     const count = el("output", { class: "m-bots-n" }, String(state.settings.bots));
     const step = (d: number) => {
       const i = BOT_STEPS.findIndex((n) => n >= state.settings.bots);
@@ -781,7 +783,8 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
           el("div", {}, "W A S D moverse · Shift correr · Espacio saltar"),
           el("div", {}, "Corriendo, Ctrl o C: deslizarse"),
           el("div", {}, "Clic disparar · Clic derecho apuntar · R recargar"),
-          el("div", {}, "1 2 3 4 o rueda del ratón: cambiar de arma"),
+          el("div", {}, "1, 2 o rueda del ratón: cambiar de arma"),
+          el("div", {}, "3 la hoja de tu dios: clic tras clic encadena tres golpes"),
           el("div", {}, "Tab marcador · Esc pausa")),
         el("p", { class: "m-note" }, "Estos ajustes también están en el menú de pausa (Esc) durante la partida."),
         creditsLink()),

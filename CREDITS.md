@@ -72,8 +72,8 @@ El escenario se modificó: escalado a metros reales, texturas comprimidas a WebP
 
 ## Personajes
 
-Los dioses de Fuego, Aire, Agua y Tierra (`client/public/assets/dioses`) y sus brazos en primera persona son diseño propio de Neonstrike: sus modelos,
-texturas, efectos y movimientos se hicieron para este juego. Herramientas que se usaron para crearlos:
+Los dioses de Fuego, Aire, Agua y Tierra (`client/public/assets/dioses`), sus brazos en primera persona y sus hojas de energía
+(`client/public/assets/filos`) son diseño propio de Neonstrike: sus modelos, texturas, efectos y movimientos se hicieron para este juego. Herramientas que se usaron para crearlos:
 
 - [TripoSG](https://github.com/VAST-AI-Research/TripoSG), de VAST AI (licencia MIT): volúmenes de partida.
 - [FLUX.2 klein 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B), de Black Forest Labs (licencia Apache 2.0): bocetos.

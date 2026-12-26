@@ -27,8 +27,8 @@ export interface Character {
   holdWeapon(o: THREE.Object3D | null): void;
   /** Saca la hoja de energía del dios (se carga la primera vez). */
   holdBlade(): Promise<void>;
-  /** Golpe con la hoja (alterna de derecha a izquierda y de revés). */
-  swing(): void;
+  /** Ataque `n` con la hoja (los de `GOLPES`, en el mismo orden). */
+  swing(n: number): void;
   /** Hace un ataque con la hoja; `guardia`: entre golpe y golpe se queda en guardia. */
   attack(a: Ataque | null, guardia?: boolean): void;
   /** Pasa a la postura de tiro durante unos segundos (por ejemplo, al disparar). */
@@ -136,6 +136,7 @@ async function carga(id: string): Promise<Plantilla> {
   const p: Plantilla = { id, niveles, caja: m0.matrix.clone(), material, corona: malla("corona")?.geometry ?? null, abajo, arriba, cuerpo: null as unknown as Cuerpo, crudo, nucleo, reposo, columnas };
   naturales(p);
   empuna(p);
+  codos(p);
   listas.set(id, p);
   return p;
 }
@@ -264,6 +265,27 @@ function empuna(p: Plantilla) {
     mano: m, brazos: lados, tobillo: V(pe[0], ca + pe[1], pe[2]), muslo: mu[1] - pi[1], pierna: Math.hypot(pi[1] - pe[1], pi[2] - pe[2]), cadera: ca,
     marcoP: [marco(V(0, -1, 0), nP, Q()).invert(), marco(V(0, pe[1] - pi[1], pe[2] - pi[2]).normalize(), nP, Q()).invert()],
   };
+}
+
+/**
+ * Codos: algunas posturas traen el brazo girado media vuelta sobre sí mismo, con el codo doblando al revés. Aquí se
+ * endereza: el brazo gira sobre su eje hasta que el codo dobla hacia el frente, y el antebrazo y la mano no se mueven.
+ */
+function codos(p: Plantilla) {
+  const H = p.crudo.huesos, sitio = (n: string) => { const h = H.find((x) => x[0] === n)!, q = H[h[1]][2]; return V().set(h[2][0] - q[0], h[2][1] - q[1], h[2][2] - q[2]).normalize(); };
+  const B = Q(), E = Q(), f = V();
+  ["D", "I"].forEach((l, j) => {
+    const su = sitio("Ante" + l), an = sitio("Mano" + l), ref = FRENTE.clone().addScaledVector(su, -FRENTE.dot(su)).normalize(), lado = V().crossVectors(su, ref);
+    for (const A of Object.values(p.arriba)) for (const b of new Set([A.quieto, A.corre, A.apunta])) {
+      // hacia dónde dobla, en promedio, durante toda la postura
+      let x = 0, y = 0;
+      for (let i = j * 15; i < b.length; i += NB) { f.copy(an).applyQuaternion(E.fromArray(b, i + 7)); x += f.dot(ref); y += f.dot(lado); }
+      const giro = Math.atan2(y, x);
+      if (Math.abs(giro) < 0.35) continue;
+      const R = Q().setFromAxisAngle(su, giro), inv = R.clone().invert();
+      for (let i = j * 15; i < b.length; i += NB) { B.fromArray(b, i + 3).multiply(R).toArray(b, i + 3); E.fromArray(b, i + 7).premultiply(inv).toArray(b, i + 7); }
+    }
+  });
 }
 
 // ---------- Cuentas con giros sueltos dentro de arreglos (sin crear basura en cada cuadro) ----------
@@ -404,7 +426,9 @@ class Dios implements Character {
   private rag: Ragdoll | null = null;
   // la hoja: colgada del puño, su estela y el golpe en curso (segundos que lleva; -1 si no hay)
   private filo: Filo | null = null; private estela: Estela | null = null; private conHoja = false;
-  private ataque: Ataque | null = null; private ataqueT = 0; private ataqueN = 0; private enGuardia = false;
+  private ataque: Ataque | null = null; private ataqueT = 0; private enGuardia = false;
+  /** Al encadenar golpes se parte de la postura en la que iba: cuál era y cuánto mandaba. */
+  private pc0 = new Float32Array(NC); private encadena = 0; private peso = 0;
   /** Cuánto manda el ataque en las piernas y cuánto se doblan (abre el faldón). */
   private wPiernas = 0; private dobla = 0; private pc = new Float32Array(NC);
   private menudos: THREE.Object3D[];
@@ -560,8 +584,12 @@ class Dios implements Character {
     for (const o of this.filo.menudos) this.menudos.splice(this.menudos.indexOf(o), 1);
     this.filo = null; this.estela?.corta();
   }
-  swing() { this.attack(ATAQUES[this.ataqueN++ % 2]); this.aim(1.4); }
-  attack(a: Ataque | null, guardia = false) { if (this.rag) return; this.dedos(1); this.ataque = a; this.ataqueT = 0; this.enGuardia = guardia; } // la izquierda, en puño
+  swing(n: number) { if (this.filo) this.attack(ATAQUES[n] ?? ATAQUES[0]); this.aim(1.4); }
+  attack(a: Ataque | null, guardia = false) {
+    if (this.rag) return;
+    this.encadena = this.ataque && a ? this.peso : 0; if (this.encadena) this.pc0.set(this.pc);
+    this.dedos(1); this.ataque = a; this.ataqueT = 0; this.enGuardia = guardia; // la izquierda, en puño
+  }
   /** Postura del ataque en curso (o de guardia). `libre`: cuánto pueden moverse las piernas (0 si corre o salta). */
   private actua(dt: number, libre: number) {
     const A = this.ataque, pc = this.pc;
@@ -573,8 +601,11 @@ class Dios implements Character {
       const t = this.ataqueT;
       if (t >= 1) { this.ataque = null; if (!this.enGuardia) { this.dedos(); return; } }
       curvasDe(A).cuerpo.en(Math.min(1, t), pc);
-      if (!this.enGuardia) w = suave(0, 0.15, t) * (1 - suave(0.8, 1, t));
+      const e = this.encadena;
+      if (e && t < 0.2) { const k = suave(0, 0.2, t); for (let i = 0; i < NC; i++) pc[i] = this.pc0[i] + (pc[i] - this.pc0[i]) * k; }
+      if (!this.enGuardia) w = (e + (1 - e) * suave(0, 0.15, t)) * (1 - suave(0.8, 1, t));
     } else { pc.set(GUARDIA_PLANA); const s = Math.sin(this.reloj * 1.7); pc[19] += 0.004 * s; pc[25] += 0.012 * s; }
+    this.peso = w;
     const h = this.h, C = this.p.cuerpo, wp = (this.wPiernas = w * libre), dir = (i: number, o: THREE.Vector3) => o.fromArray(pc, i).normalize();
     const giros = (i: number, o: THREE.Quaternion) => o.setFromEuler(eul.set(-pc[i + 1], pc[i], -pc[i + 2], "YXZ"));
     // cadera, tronco y cabeza

@@ -142,10 +142,10 @@ export interface BoomMsg {
   radius: number;
 }
 
-/** Golpe con la hoja de otro jugador (para la animación y el sonido). */
+/** Otro jugador empieza un ataque con la hoja (para la animación y el sonido). `n`: cuál, de `GOLPES`. */
 export interface SwingMsg {
   id: number;
-  hit: boolean;
+  n: number;
 }
 
 /** Estado de los botiquines: ids de los que están disponibles ahora. */

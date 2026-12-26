@@ -305,10 +305,12 @@ export class ViewWeapon {
   private filo: Filo | null = null;
   private estela: Estela | null = null;
   private giros = new Map<Postura, THREE.Quaternion>();
-  /** Ataque en curso, por dónde va (0..1) y cuántos lleva. */
+  /** Ataque en curso y por dónde va (0..1). */
   private ataque: Ataque | null = null;
   private golpeT = 0;
-  private golpeN = 0;
+  /** Postura de la mano en el último cuadro: si se encadena otro golpe, se parte de ella. */
+  private antes = { p: new THREE.Vector3(), q: new THREE.Quaternion(), c: new THREE.Vector3() };
+  private encadena = false; private dP = new THREE.Vector3(); private dQ = new THREE.Quaternion(); private dC = new THREE.Vector3();
   private mano = new Float32Array(NM);
   private current = 0;
   private flash: THREE.Group;
@@ -427,9 +429,13 @@ export class ViewWeapon {
     this.flashLight.intensity = fx.flashLight;
   }
 
-  /** Golpe con la hoja. Devuelve en cuántos segundos corta el aire. */
-  swing(): number { return this.attack(ATAQUES[this.golpeN++ % 2]); }
-  attack(a: Ataque): number { this.ataque = a; this.golpeT = 0; return ((a.corta[0][0] + a.corta[0][1]) / 2) * a.dura; }
+  /** Ataque `n` con la hoja (los de `GOLPES`, en el mismo orden). */
+  swing(n: number) { this.attack(ATAQUES[n] ?? ATAQUES[0]); }
+  attack(a: Ataque) {
+    this.encadena = !!this.ataque;
+    if (this.encadena) { this.dP.copy(this.antes.p); this.dQ.copy(this.antes.q); this.dC.copy(this.antes.c); }
+    this.ataque = a; this.golpeT = 0;
+  }
 
   update(dt: number, opts: { speed: number; onGround: boolean; lookDX: number; lookDY: number; reloading: boolean; visible: boolean; aiming: boolean; ads?: boolean; sprinting?: boolean; sliding?: number; reloadSeconds?: number }) {
     const a = this.active();
@@ -501,6 +507,8 @@ export class ViewWeapon {
       gP.fromArray(m, 0); gC.fromArray(m, 9); b.giro(hA.fromArray(m, 3).normalize(), hB.fromArray(m, 6).normalize(), gQ);
       hP.lerp(gP, w); hC.lerp(gC, w); hQ.slerp(gQ, w);
     }
+    if (g && this.encadena) { const k = rampa(0, 0.2, t); hP.lerpVectors(this.dP, hP, k); hC.lerpVectors(this.dC, hC, k); hQ.slerpQuaternions(this.dQ, gQ.copy(hQ), k); }
+    this.antes.p.copy(hP); this.antes.q.copy(hQ); this.antes.c.copy(hC);
     const q = 1 - w * 0.8, baja = this.switchT * this.switchT, sl = this.slideT * (1 - w);
     hA.set((bobX * 1.3 + s * 0.02 * paso) * q + this.sway.x * 1.4 - sl * 0.03, (-bobY * 1.2 + (sube - 0.6) * 0.045 * paso + aire * 0.005) * q + this.sway.y * 1.4 - baja * 0.3 - (enSuelo ? 0 : 0.015) - sl * 0.04, (sube - 0.6) * 0.03 * paso);
     hP.add(hA); hC.add(hA);

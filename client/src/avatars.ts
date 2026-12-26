@@ -55,7 +55,8 @@ export class Avatar {
   /** Deslizándose o nadando (el servidor lo dice) y cada pose, suavizada (0..1). */
   private sliding = false; private slideT = 0;
   private swimming = false; private swimT = 0;
-  private pendingWeapon: THREE.Object3D | null = null;
+  /** Lo que llevará en la mano en cuanto cargue el personaje. */
+  private pendingWeapon: THREE.Object3D | "hoja" | null = null;
   dyingUntil = 0;
   name: string;
   weaponId = "";
@@ -73,7 +74,8 @@ export class Avatar {
       const ch = this.char = buildCharacter(this.skin);
       if (!ch) return;
       this.body.add(ch.body);
-      if (this.pendingWeapon) { ch.holdWeapon(this.pendingWeapon); this.pendingWeapon = null; }
+      if (this.pendingWeapon === "hoja") void ch.holdBlade(); else if (this.pendingWeapon) ch.holdWeapon(this.pendingWeapon);
+      this.pendingWeapon = null;
     });
     // Sombra de contacto suave
     const blob = this.blob = new THREE.Mesh(
@@ -94,6 +96,14 @@ export class Avatar {
     if (this.char) this.char.holdWeapon(o);
     else this.pendingWeapon = o;
   }
+
+  /** Saca la hoja de su dios. */
+  setBlade() {
+    if (this.char) void this.char.holdBlade();
+    else this.pendingWeapon = "hoja";
+  }
+  /** Ataca con la hoja (`n`: cuál, de `GOLPES`). */
+  swing(n: number) { if (!this.dyingUntil) this.char?.swing(n); }
 
   /** Disparó: pasa un momento a la postura de tiro (culata al hombro). */
   aimPulse() { this.char?.aim(1.8); }

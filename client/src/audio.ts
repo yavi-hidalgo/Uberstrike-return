@@ -438,6 +438,22 @@ export const sfx = {
   zap: (volume: number) => { vol = volume; noise(0.12, "highpass", 2600, 0.12, 2, 2); tone(420, 0.1, 0.08, "square", 120); vol = 1; },
   /** Bala que pasa cerca. */
   whizz: () => { noise(0.14, "bandpass", 2400, 0.16, 2, 6); tone(1800, 0.12, 0.05, "sine", 700); },
+  /** Corte de la hoja: silbido de energía con un toque de su elemento. */
+  slash: (skin: string, where?: Where) => {
+    if (where && where.distance > 32) return;
+    const cerca = nearOf(where) ** 2, r = 0.94 + Math.random() * 0.12;
+    vol = where ? 0.75 * cerca : 1; synthPan = where ? where.pan * 0.8 : 0; rate = r;
+    noise(0.2, "bandpass", 1500, 0.3, 1.8, 1.3); tone(330, 0.2, 0.1, "sawtooth", 120, 0, 0.1); tone(165, 0.22, 0.14, "sine", 70);
+    if (skin === "agua") { noise(0.26, "bandpass", 780, 0.2, 1.5, 1.6, 0.03); tone(900, 0.12, 0.04, "sine", 420, 0.05); }
+    else if (skin === "aire") { noise(0.3, "bandpass", 3000, 0.16, 1.4, 5); tone(1500, 0.24, 0.03, "sine", 800); }
+    else if (skin === "tierra") { noise(0.24, "lowpass", 420, 0.34, 1.7); tone(85, 0.2, 0.18, "sine", 42); }
+    else { noise(0.24, "lowpass", 900, 0.28, 1.6); noise(0.12, "highpass", 3600, 0.08, 2, 1, 0.05); }
+    vol = 1; synthPan = 0; rate = 1;
+  },
+  /** La hoja acertó: chasquido de energía y golpe seco. */
+  slashHit: () => { noise(0.09, "highpass", 2400, 0.26, 2.4, 1.2); tone(620, 0.13, 0.16, "sawtooth", 140); tone(130, 0.16, 0.34, "sine", 48); },
+  /** Saca la hoja: la energía crece desde el puño. */
+  bladeOut: () => { noise(0.34, "bandpass", 1900, 0.14, 1.3, 2.2); tone(140, 0.32, 0.12, "sawtooth", 420, 0, 0.12); tone(280, 0.34, 0.07, "sine", 760, 0.03); },
   switchWeapon: () => { if (!play("click_switch", { rate: 0.95 + Math.random() * 0.1, gain: 0.6, wet: 0.05 })) { noise(0.05, "bandpass", 1800, 0.18, 2, 3); noise(0.04, "bandpass", 2600, 0.15, 2, 4, 0.12); } },
   /** Gatillo sin munición. */
   empty: () => { if (!play("click_empty", { gain: 0.55, wet: 0.04 })) noise(0.04, "bandpass", 2400, 0.2, 2, 4); },

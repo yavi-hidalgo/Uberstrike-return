@@ -486,6 +486,10 @@ kbd {
 /* riel: rombo y punto */
 #crosshair.k-rail .diam, #crosshair.k-rail .dot { display: block; }
 /* minigun: anillo con rayas */
+/* la hoja: un punto entre dos arcos a los lados */
+#crosshair.k-hoja .ring, #crosshair.k-hoja .dot { display: block; }
+#crosshair.k-hoja .ring { width: 34px; height: 34px; left: -17px; top: -17px; border-top-color: transparent; border-bottom-color: transparent; }
+
 #crosshair.k-minigun .ring, #crosshair.k-minigun .t, #crosshair.k-minigun .dot { display: block; }
 #crosshair.k-minigun .t { --len: 7px; }
 

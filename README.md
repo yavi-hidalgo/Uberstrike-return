@@ -78,6 +78,7 @@ Para jugar con alguien de tu misma red Wi-Fi, comparte la dirección "Network" q
 | `Espacio` | saltar |
 | `R` | recargar |
 | `1` / `2` | primera arma / segunda arma |
+| `3` | la hoja de energía de tu dios: clic tras clic encadena gancho largo, ascendente y doble gancho |
 | Rueda del ratón | cambiar de arma |
 | Clic derecho | apuntar: más precisión y zoom, pero se camina más lento (los francotiradores usan mira telescópica) |
 | `Tab` | ver el marcador |
@@ -184,6 +185,8 @@ client/src/
   avatars.ts     Jugadores rivales: posición, nombre, vida, golpes y muerte
   dioses.ts      Personajes (Fuego, Aire, Agua y Tierra): movimientos y armas en las manos
   brazos.ts      Tus brazos en primera persona: los del dios que elegiste, agarrando cada arma
+  filo.ts        Hojas de energía: la guarda, la energía animada y la estela de cada dios
+  golpes.ts      Los tres ganchos con la hoja, vistos desde los ojos y desde fuera
   mano.ts        La mano que se cierra sobre cualquier arma: busca el gatillo, apoya la palma, dobla los dedos y cuida la muñeca
   halos.ts       Efectos de los personajes: halos, llamas, gotas y chispas
   audio.ts       Sonido: disparos grabados en capas, eco según el mapa y sonido posicional
