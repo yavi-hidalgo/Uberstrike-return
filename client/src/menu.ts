@@ -189,7 +189,7 @@ class Preview {
         // entero en el cuadro: de la plataforma a la punta de la corona o el halo
         const d = Math.max(1.07 / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)), 0.95 / halfW) + 0.08;
         this.camera.position.set(0, 1.35, d);
-        this.camera.lookAt(0, 0.89, 0);
+        this.camera.lookAt(0, 0.8, 0);
       } else {
         this.weaponOnly.rotation.y = this.spin;
         // lo más cerca posible sin que el arma (1,7 m de largo al girar) se salga por los lados ni por arriba
