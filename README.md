@@ -185,6 +185,7 @@ client/src/
   avatars.ts     Jugadores rivales: posición, nombre, vida, golpes y muerte
   dioses.ts      Personajes (Fuego, Aire, Agua y Tierra): movimientos y armas en las manos
   brazos.ts      Tus brazos en primera persona: los del dios que elegiste, agarrando cada arma
+  mano.ts        La mano que se cierra sobre cualquier arma: apoya la palma, dobla los dedos y cuida la muñeca
   halos.ts       Efectos de los personajes: halos, llamas, gotas y chispas
   audio.ts       Sonido: disparos grabados en capas, eco según el mapa y sonido posicional
 ```

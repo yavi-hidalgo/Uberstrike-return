@@ -201,10 +201,11 @@ export function gripFromPoints(pts: THREE.Vector3[], kind: WeaponHold) {
 /**
  * Dónde apoya la palma izquierda en un arma larga: la altura de la parte de abajo cerca de `z`. Si ahí está
  * el cargador o una empuñadura delantera, busca el tramo liso más cercano; nunca pasa de la boca. Evita el
- * cañón pelado si cerca hay guardamanos. `alto`: cuánto mide el arma de abajo arriba en ese punto.
+ * cañón pelado si cerca hay guardamanos. Con `delante`, pide además que en ese tramo hacia la boca quepan los dedos:
+ * que nada sobresalga por debajo y que no asomen por la punta. `alto`: cuánto mide el arma de abajo arriba en ese punto.
  */
-export function puntoBajo(o: THREE.Object3D, z: number, grip: THREE.Vector3, tag: string): { y: number; z: number; alto: number } {
-  return cached(o, `palma:${tag}`, () => {
+export function puntoBajo(o: THREE.Object3D, z: number, grip: THREE.Vector3, tag: string, delante = 0): { y: number; z: number; alto: number } {
+  return cached(o, `palma:${tag}:${delante}`, () => {
     const pts = surfacePoints(o).all;
     const box = new THREE.Box3().setFromPoints(pts), N = 60, L = box.max.z - box.min.z, low = new Array<number>(N).fill(Infinity), high = new Array<number>(N).fill(-Infinity);
     for (const p of pts) { const k = Math.min(N - 1, Math.max(0, Math.floor(((p.z - box.min.z) / L) * N))); if (p.y < low[k]) low[k] = p.y; if (p.y > high[k]) high[k] = p.y; }
@@ -214,7 +215,9 @@ export function puntoBajo(o: THREE.Object3D, z: number, grip: THREE.Vector3, tag
       const zk = box.min.z + ((k + 0.5) / N) * L, y = low[k];
       if (!Number.isFinite(y) || zk > grip.z - 0.1 || zk < box.min.z + 0.05) continue;
       // cuesta alejarse del sitio de siempre, que cuelgue algo (cuanto más bajo respecto a lo alto del arma) y lo delgado
-      const c = Math.abs(zk - z0) + Math.max(0, (box.max.y - y) / alto - 0.55) * 0.5 + Math.max(0, 0.05 - (high[k] - y)) * 5;
+      let sale = 0;
+      for (let j = k; j >= 0 && (k - j) * (L / N) < delante; j--) if (Number.isFinite(low[j])) sale = Math.max(sale, y - low[j]);
+      const c = Math.abs(zk - z0) + Math.min(0.2, sale * 7) + Math.max(0, box.min.z + delante - zk) * 3 + Math.max(0, (box.max.y - y) / alto - 0.55) * 0.5 + Math.max(0, 0.05 - (high[k] - y)) * 5;
       if (c < coste) { coste = c; mejor = { y, z: zk, alto: high[k] - y }; }
     }
     return mejor;

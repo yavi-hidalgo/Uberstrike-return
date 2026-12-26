@@ -9,8 +9,9 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { DEFAULT_SKIN, SKINS } from "../../shared/src/gear";
 import { gripPoints, meleeGeometry, puntoBajo, type WeaponHold } from "./agarre";
-import { REF, cierre, tipoAgarre, type TipoArma } from "./dioses";
+import { REF, tipoAgarre, type TipoArma } from "./dioses";
 import { ktx2Loader } from "./ktx";
+import { borde, cierra, comodo, mide, MUNECA, orienta, type Medida } from "./mano";
 
 type Tipo = Exclude<TipoArma, "nada">;
 interface Crudo { huesos: [string, number[]][]; agarres: Record<Tipo, { e: number; dedos: [number[], number[]]; brazos: number[]; arma: number[]; izq?: number[] }> }
@@ -18,8 +19,16 @@ interface Crudo { huesos: [string, number[]][]; agarres: Record<Tipo, { e: numbe
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion();
 const DEDOS = ["Thumb", "Index", "Middle", "Ring", "Pinky"].flatMap((d) => [1, 2, 3].map((i) => d + i));
 /** Dónde quedan codos y hombros respecto a la cámara (fuera de la vista): derecho; el izquierdo es su espejo. */
-const CODO = { larga: [V(0.34, -0.46, 0.06), V(-0.24, -0.95, -0.24)], corta: [V(0.3, -0.5, 0.04), V(-0.3, -0.62, -0.05)] };
+const CODO = { larga: [V(0.52, -0.5, 0.08), V(-0.3, -0.6, -0.12)], corta: [V(0.3, -0.5, 0.04), V(-0.3, -0.62, -0.05)] };
 const HOMBRO = [V(0.3, -0.62, 0.3), V(-0.32, -0.95, 0)];
+
+/**
+ * Mano izquierda en las armas largas, en el espacio del arma: la palma mira arriba y a la derecha desde el borde
+ * inferior izquierdo y los nudillos van hacia delante, en línea con el antebrazo. `APOYO`: de dónde llega al arma.
+ */
+const NUDILLOS = V(0.68, 0.04, -0.73).normalize(), PALMA = V(0.5, 0.72, 0.47).normalize(), APOYO = V(-0.45, -0.89, 0).normalize();
+/** La mano derecha en la empuñadura: inclinación de los nudillos que se busca y cuánto se gira como mucho (radianes). */
+const SUBE = { nivel: -0.1, max: 0.36 };
 
 /** Cómo agarra una mano un arma: sitio y giro de la muñeca en el espacio del arma. */
 interface Mano { p: THREE.Vector3; q: THREE.Quaternion }
@@ -28,8 +37,10 @@ export interface Agarre {
   tipo: Tipo; escala: number; der: Mano;
   /** Mano izquierda: en reposo (solo armas largas) y donde toma el cargador al recargar. */
   izq: Mano | null; cargador: Mano | null;
-  /** Cuánto cierra los dedos la izquierda (cañones finos). */
-  puno: number;
+  /** Dedos de la izquierda, cerrados hasta tocar esta arma. */
+  dedos: THREE.Quaternion[] | null;
+  /** Los de la derecha sobre la empuñadura (en las cortas y blancas, los del agarre aprobado). */
+  dedosD: THREE.Quaternion[] | null;
 }
 
 class Brazo {
@@ -38,6 +49,7 @@ class Brazo {
   private B: THREE.Bone; private E: THREE.Bone; private M: THREE.Bone;
   // relación muñeca–antebrazo–brazo de la postura de apuntar aprobada
   private qE = Q(); private qM = Q(); private ante = V(); private sup = V();
+  readonly medida: Medida;
 
   constructor(geo: THREE.BufferGeometry, mat: THREE.Material, caja: THREE.Matrix4, private crudo: Crudo, private lado: 0 | 1) {
     const m = lado ? -1 : 1, huesos: THREE.Bone[] = [], pos = new Map(crudo.huesos.map(([n, p]) => [n.slice(0, -1), V(p[0] * m, p[1], p[2])]));
@@ -54,32 +66,51 @@ class Brazo {
     this.malla.bind(new THREE.Skeleton(huesos, inv), caja);
     this.malla.frustumCulled = false;
     this.malla.add(this.B);
+    this.medida = mide(geo, caja, crudo.huesos.map(([n]) => n.slice(0, -1)), pos);
   }
 
   /** Cierra los dedos como pide el arma y toma la relación natural de muñeca y codo de ese agarre. */
-  agarra(t: Tipo, puno = 0) {
+  agarra(t: Tipo, dedos: THREE.Quaternion[] | null = null) {
     const a = this.crudo.agarres[t], o = this.lado * 15;
-    DEDOS.forEach((n, i) => this.h[n].quaternion.fromArray(a.dedos[this.lado], i * 4).normalize());
-    if (puno > 0) { const c = this.crudo.agarres.hoja.dedos[0], m = this.lado ? -1 : 1; DEDOS.forEach((n, i) => this.h[n].quaternion.slerp(q1.set(c[i * 4], m * c[i * 4 + 1], m * c[i * 4 + 2], c[i * 4 + 3]).normalize(), puno)); }
+    DEDOS.forEach((n, i) => (dedos ? this.h[n].quaternion.copy(dedos[i]) : this.h[n].quaternion.fromArray(a.dedos[this.lado], i * 4).normalize()));
     this.qE.fromArray(a.brazos, o + 7).normalize(); this.qM.fromArray(a.brazos, o + 11).normalize();
   }
 
-  /** Dirección natural de la muñeca al codo en el espacio de la mano. */
-  natural(out: THREE.Vector3) { return out.copy(this.ante).negate().normalize().applyQuaternion(q1.copy(this.qM).invert()); }
+  /** Para revisar posturas: grados que se dobla la muñeca hacia el dorso (−: hacia la palma) y hacia el pulgar (−: hacia el meñique). */
+  medidas() {
+    const m = this.medida, g = 180 / Math.PI, fh = V().copy(this.ante).normalize().applyQuaternion(q1.copy(this.M.quaternion).invert());
+    return { dorso: Math.round(Math.asin(fh.dot(m.palma)) * g), pulgar: Math.round(-Math.asin(fh.dot(m.pul)) * g) };
+  }
+  get mano() { return this.M; }
+
+  /** Dirección cómoda de la muñeca al codo en el espacio de la mano. */
+  natural(out: THREE.Vector3) { return out.copy(this.medida.nud).negate(); }
 
   /**
-   * Lleva la mano a `p` con el giro `q` (en espacio de la cámara, ya sin escala). El antebrazo sale por donde
-   * pide la muñeca, llevado hacia `codo`; el brazo sigue hacia `hombro`. Los giros salen de la mano, así que
-   * la muñeca nunca se retuerce y el codo dobla siempre hacia su lado.
+   * Lleva la mano a `p` con el giro `q` (en espacio de la cámara, ya sin escala) y acomoda el brazo: el antebrazo
+   * viene de `codo` y el brazo de `hombro`. Con `aprobada` (pistola) el antebrazo sale como en la postura aprobada,
+   * llevado un tanto hacia `codo`; si no, va derecho desde `codo` y la muñeca dobla solo lo que es cómodo.
    */
-  pon(p: THREE.Vector3, q: THREE.Quaternion, codo: THREE.Vector3, hombro: THREE.Vector3, tira: number) {
-    qA.copy(q).multiply(q1.copy(this.qM).invert()); // antebrazo natural
-    d1.copy(this.ante).normalize().applyQuaternion(qA); // codo → muñeca
-    d2.copy(p).sub(codo).normalize().lerp(d1, 1 - tira).normalize();
-    qA.premultiply(q1.setFromUnitVectors(d1, d2));
+  pon(p: THREE.Vector3, q: THREE.Quaternion, codo: THREE.Vector3, hombro: THREE.Vector3, aprobada = 0) {
+    d2.copy(p).sub(codo).normalize(); // codo → muñeca
+    if (aprobada) {
+      qA.copy(q).multiply(q1.copy(this.qM).invert());
+      d1.copy(this.ante).normalize().applyQuaternion(qA);
+      d2.lerp(d1, 1 - aprobada).normalize();
+      qA.premultiply(q1.setFromUnitVectors(d1, d2));
+    } else {
+      const m = this.medida;
+      d2.applyQuaternion(q1.copy(q).invert());
+      const x = d2.dot(m.palma), y = -d2.dot(m.pul), z = Math.max(0.05, d2.dot(m.nud));
+      const a = comodo(Math.atan2(x, z), MUNECA.dorso, MUNECA.palma), b = comodo(Math.atan2(y, z), MUNECA.pulgar, MUNECA.menique);
+      d2.copy(m.nud).addScaledVector(m.palma, Math.tan(a)).addScaledVector(m.pul, -Math.tan(b)).normalize();
+      // el antebrazo gira con la mano: la muñeca se dobla pero no se retuerce
+      qA.copy(q).multiply(q1.setFromUnitVectors(d1.copy(this.ante).normalize(), d2));
+      d2.applyQuaternion(q);
+    }
     e1.copy(p).addScaledVector(d2, -this.ante.length()); // codo
     qS.copy(qA).multiply(q1.copy(this.qE).invert());
-    d1.copy(this.sup).normalize().applyQuaternion(qS); 
+    d1.copy(this.sup).normalize().applyQuaternion(qS);
     d2.multiplyScalar(0.65).add(e2.copy(e1).sub(hombro).normalize().multiplyScalar(0.35)).normalize(); // casi derecho
     qS.premultiply(q1.setFromUnitVectors(d1, d2));
     this.B.position.copy(e1).addScaledVector(d2, -this.sup.length());
@@ -135,6 +166,9 @@ export class Brazos {
     this.group.add(this.der.malla, this.izq.malla);
   }
 
+  medidas() { return [this.der.medidas(), this.izq.medidas()]; }
+  get manos() { return [this.der.mano, this.izq.mano]; }
+
   /** Resuelve dónde va cada mano en un arma (modelo con el cañón o la punta hacia -Z). */
   agarre(o: THREE.Object3D, kind: WeaponHold): Agarre {
     const pts = gripPoints(o, kind), tipo = tipoAgarre(kind, pts), A = this.crudo.agarres[tipo], ref = REF[tipo], e = A.e;
@@ -145,20 +179,30 @@ export class Brazos {
       // al espacio del pivote de la mano: la hoja hacia +Y y el filo hacia +X
       const g = meleeGeometry(o), a = V(0, 0, -1), base = (f: THREE.Vector3) => Q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(f, a, f.clone().cross(a))).invert();
       der.p.sub(pts.grip).applyQuaternion(base(FILO)); der.q.premultiply(base(FILO));
-      return { tipo, escala: 1 / e, der, izq: null, cargador: null, puno: 0 };
+      return { tipo, escala: 1 / e, der, izq: null, cargador: null, dedos: null, dedosD: null };
     }
-    const largo = this.crudo.agarres.ak, izqDe = (A.izq ?? largo.izq)!, qi = Q().fromArray(izqDe, 3).normalize();
-    let izq: Mano | null = null, puno = 0;
-    if (A.izq) {
-      const s = puntoBajo(o, pts.grip.z + ref.palma, pts.grip, tipo);
-      izq = { p: V().fromArray(A.izq).divideScalar(1e4 * e).add(suelta).add(V(0, s.y - pts.grip.y - ref.y, s.z - pts.grip.z - ref.z)), q: qi };
-      puno = cierre(s.alto);
+    const esc = 1 / e;
+    let dedosD: THREE.Quaternion[] | null = null;
+    if (kind === "rifle") {
+      // la derecha gira sobre la empuñadura hasta que los nudillos van casi a nivel: así el codo queda abajo, fuera de la culata
+      const m = this.der.medida, sube = Math.min(SUBE.max, Math.max(0, SUBE.nivel - Math.asin(d1.copy(m.nud).applyQuaternion(der.q).y)));
+      const c = m.centro.clone().multiplyScalar(esc).applyQuaternion(der.q).add(der.p);
+      q1.setFromAxisAngle(EJE_X, sube);
+      der.p.sub(c).applyQuaternion(q1).add(c); der.q.premultiply(q1);
+      dedosD = cierra(o, m, der.p, der.q, esc);
+      for (let i = 0; i < 3; i++) dedosD[i].fromArray(A.dedos[0], i * 4).normalize(); // el pulgar rodea la empuñadura, como en el agarre aprobado
+    }
+    // la izquierda: palma en el borde inferior izquierdo del guardamanos y dedos cerrados hasta tocarlo
+    const larga = kind === "rifle", m = this.izq.medida, qi = orienta(m, NUDILLOS, PALMA), palma = m.centro.clone().multiplyScalar(-esc).applyQuaternion(qi);
+    let izq: Mano | null = null, tope = 0;
+    if (larga) {
+      const s = puntoBajo(o, pts.grip.z + ref.palma + 0.025, pts.grip, tipo, 0.09);
+      const b = borde(o, s.z, s.y, APOYO);
+      izq = { p: b.p.add(palma), q: qi }; tope = b.tope;
     }
     // el cargador: lo que cuelga delante de la empuñadura; en las pistolas, la base de la empuñadura
-    const c = kind === "pistol" ? { y: pts.gripLow - 0.01, z: pts.grip.z + 0.01 } : bajoDe(o, pts.grip.z - 0.27, pts.grip.z - 0.07);
-    const de = kind === "pistol" ? REF.ak : ref; // agarre del que sale la mano izquierda: de la palma a la muñeca
-    const palma = V().fromArray(izqDe).divideScalar(1e4).sub(de.grip).sub(V(0, de.y, de.z)).divideScalar(e);
-    return { tipo, escala: 1 / e, der, izq, cargador: { p: palma.add(V(0, c.y, c.z)), q: qi }, puno };
+    const c = larga ? bajoDe(o, pts.grip.z - 0.27, pts.grip.z - 0.07) : { y: pts.gripLow - 0.01, z: pts.grip.z + 0.01 };
+    return { tipo, escala: esc, der, izq, cargador: { p: V(0, c.y, c.z).add(palma), q: qi }, dedos: izq && cierra(o, m, izq.p, izq.q, esc, APOYO, tope), dedosD };
   }
 
   /**
@@ -168,7 +212,7 @@ export class Brazos {
   coloca(arma: THREE.Matrix4, a: Agarre, recarga: number, dt: number) {
     if (a !== this.actual) {
       this.actual = a; this.nueva = true;
-      this.der.agarra(a.tipo); this.izq.agarra(a.tipo === "rail" ? "rail" : "ak", a.puno);
+      this.der.agarra(a.tipo, a.dedosD); this.izq.agarra(a.tipo === "rail" ? "rail" : "ak", a.dedos);
     }
     this.group.scale.setScalar(a.escala);
     const s = 1 / a.escala, larga = a.tipo === "ak" || a.tipo === "rail", codo = larga ? CODO.larga : CODO.corta;
@@ -186,7 +230,7 @@ export class Brazos {
     }
     this.nueva = false;
     p1.applyMatrix4(arma); qH.premultiply(qW);
-    this.der.pon(p1.multiplyScalar(s), qH, c1.copy(codo[0]).multiplyScalar(s), c2.copy(HOMBRO[0]).multiplyScalar(s), larga ? 0.55 : 0.6);
+    this.der.pon(p1.multiplyScalar(s), qH, c1.copy(codo[0]).multiplyScalar(s), c2.copy(HOMBRO[0]).multiplyScalar(s), a.tipo === "revolver" ? 0.6 : 0);
 
     // mano izquierda: en el guardamanos; al recargar baja por un cargador, lo mete y vuelve
     const u = recarga, metida = a.cargador && u >= 0;
@@ -204,7 +248,7 @@ export class Brazos {
       p1.addScaledVector(BAJA, baja); p1.y += 0.012 * Math.sin(Math.PI * Math.min(1, Math.max(0, (u - 0.74) / 0.1)));
       q2.setFromAxisAngle(EJE_Z, -0.35 * va); qH.premultiply(q2);
     }
-    this.izq.pon(p1.multiplyScalar(s), qH, c1.copy(codo[1]).multiplyScalar(s), c2.copy(HOMBRO[1]).multiplyScalar(s), 0.9);
+    this.izq.pon(p1.multiplyScalar(s), qH, c1.copy(codo[1]).multiplyScalar(s), c2.copy(HOMBRO[1]).multiplyScalar(s));
   }
 }
 
@@ -225,5 +269,5 @@ function bajoDe(o: THREE.Object3D, z0: number, z1: number): { y: number; z: numb
 
 /** Lado del filo de la espada con la que se resolvió el agarre de las hojas. */
 const FILO = V(0, -1, 0);
-const EJE_Y = V(0, 1, 0), EJE_Z = V(0, 0, 1), BAJA = V(-0.12, -0.42, 0.1);
+const EJE_X = V(1, 0, 0), EJE_Y = V(0, 1, 0), EJE_Z = V(0, 0, 1), BAJA = V(-0.12, -0.42, 0.1);
 const q1 = Q(), q2 = Q(), qA = Q(), qS = Q(), qH = Q(), qW = Q(), d1 = V(), d2 = V(), e1 = V(), e2 = V(), p1 = V(), p2 = V(), c1 = V(), c2 = V(), pW = V(), sW = V();

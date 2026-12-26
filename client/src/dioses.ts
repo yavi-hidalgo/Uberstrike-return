@@ -8,6 +8,7 @@
 // Ejes: el personaje mira a -Z, su derecha es +X y el piso está en y = 0.
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { comodo, MUNECA } from "./mano";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { DEFAULT_SKIN, SKINS } from "../../shared/src/gear";
 import type { MeleeStyle } from "../../shared/src/weapons";
@@ -130,8 +131,75 @@ async function carga(id: string): Promise<Plantilla> {
     arriba[k] = { dur: a.dur, vel: a.vel, e: a.e, dedos: [f32(a.dedos[0], 1e4), f32(a.dedos[1], 1e4)], corre: f32(a.corre, 1e4), quieto: f32(a.quieto, 1e4), apunta: f32(a.apunta ?? a.quieto, 1e4), arma: tres(a.arma), izq: tres(a.izq), tronco: a.tronco ? f32(a.tronco, 1e4) : null };
   }
   const p: Plantilla = { id, niveles, caja: m0.matrix.clone(), material, corona: malla("corona")?.geometry ?? null, abajo, arriba, crudo, nucleo, reposo, columnas };
+  naturales(p);
   listas.set(id, p);
   return p;
+}
+
+/**
+ * Muñecas de las armas largas: donde la pose las dobla más de lo cómodo, la mano gira sobre el sitio que agarra
+ * y el brazo la sigue. El arma se queda donde estaba.
+ */
+function naturales(p: Plantilla) {
+  const H = p.crudo.huesos, sitio = (n: string) => { const h = H.find((x) => x[0] === n)!, q = H[h[1]][2]; return V().set(h[2][0] - q[0], h[2][1] - q[1], h[2][2] - q[2]); };
+  const lados = ["D", "I"].map((l) => {
+    const de = (n: string) => sitio(n + l), nud = V(), pul = de("Index1").sub(de("Pinky1")), curva = V();
+    for (const d of ["Index", "Middle", "Ring", "Pinky"]) { nud.add(de(d + 1)); curva.add(de(d + 3).normalize()).sub(de(d + 2).normalize()); }
+    const eje = nud.multiplyScalar(0.7 / 4).clone(); nud.normalize();
+    pul.addScaledVector(nud, -pul.dot(nud)).normalize();
+    const palma = V().crossVectors(pul, nud); if (curva.dot(palma) < 0) palma.negate();
+    const B = new THREE.Object3D(), E = new THREE.Object3D(), M = new THREE.Object3D(), q0 = Q(), p0 = V();
+    E.position.copy(de("Ante")); M.position.copy(de("Mano"));
+    return { nud, pul, palma, eje: eje.addScaledVector(palma, 0.035), B, E, M, q0, p0 };
+  });
+  type Lado = (typeof lados)[number];
+  const lee = (L: Lado, a: Arr, i: number) => {
+    L.B.position.fromArray(a, i); L.B.quaternion.fromArray(a, i + 3); L.E.quaternion.fromArray(a, i + 7); L.M.quaternion.fromArray(a, i + 11);
+    L.q0.copy(L.B.quaternion).multiply(L.E.quaternion); L.p0.copy(L.E.position).applyQuaternion(L.B.quaternion).add(L.B.position).add(q3V.copy(L.M.position).applyQuaternion(L.q0)); L.q0.multiply(L.M.quaternion);
+  };
+  /** Suma a `d` por dónde le llega el antebrazo a la mano, visto desde ella. */
+  const llega = (L: Lado, d: THREE.Vector3) => d.add(q3V.copy(L.M.position).normalize().applyQuaternion(q3.copy(L.M.quaternion).invert()));
+  /** Giro de la mano sobre el arma que deja la muñeca dentro de lo cómodo. */
+  const alivia = (L: Lado, d: THREE.Vector3) => {
+    d.normalize();
+    const n = d.dot(L.nud), a = comodo(Math.atan2(d.dot(L.palma), n), MUNECA.dorso, MUNECA.palma), b = comodo(Math.atan2(-d.dot(L.pul), n), MUNECA.pulgar, MUNECA.menique);
+    return Q().setFromUnitVectors(L.nud.clone().addScaledVector(L.palma, Math.tan(a)).addScaledVector(L.pul, -Math.tan(b)).normalize(), d);
+  };
+  for (const t of ["ak", "rail"] as const) for (const c of ["quieto", "corre", "apunta"] as const) {
+    const A = p.arriba[t], b = A[c], arma = A.arma![c], izq = A.izq![c], [D, I] = lados, N = b.length / NB;
+    // al sostener el arma el codo derecho no pasa de la altura de la muñeca (tapaba la cara)
+    if (c !== "corre") {
+      lee(D, b, 0);
+      const s = D.B.position, w = D.p0.clone().sub(s), e = D.E.position.clone().applyQuaternion(D.B.quaternion), eje = w.clone().normalize(), al = e.dot(eje), radio = e.clone().addScaledVector(eje, -al);
+      const abajo = V().set(0, -1, 0).addScaledVector(eje, eje.y), tope = w.y - 0.01;
+      const gira = V().crossVectors(radio, abajo).dot(eje) < 0 ? -1 : 1;
+      let an = 0; while (an < 2 && q3V.copy(e).applyAxisAngle(eje, gira * an).y > tope) an += 0.02;
+      if (an) { D.B.quaternion.premultiply(Q().setFromAxisAngle(eje, gira * an)); alcanza(D.B, D.E, D.M, D.p0, D.q0); D.B.quaternion.toArray(b, 3); D.E.quaternion.toArray(b, 7); D.M.quaternion.toArray(b, 11); }
+    }
+    for (let vez = 0; vez < 3; vez++) {
+      const d = V();
+      for (let k = 0; k < N; k++) { lee(D, b, k * NB); llega(D, d); }
+      let R = alivia(D, d), corre = D.eje.clone().sub(D.eje.clone().applyQuaternion(R));
+      for (let k = 0; k < N; k++) {
+        const i = k * NB; lee(D, b, i);
+        alcanza(D.B, D.E, D.M, D.p0.add(q3V.copy(corre).applyQuaternion(D.q0)), D.q0.multiply(R));
+        D.B.quaternion.toArray(b, i + 3); D.E.quaternion.toArray(b, i + 7); D.M.quaternion.toArray(b, i + 11);
+      }
+      // el arma, vista desde la mano ya girada, sigue en su sitio
+      const inv = R.clone().invert();
+      q3V.fromArray(arma, 0).sub(corre).applyQuaternion(inv).toArray(arma, 0); q3.fromArray(arma, 3).premultiply(inv).toArray(arma, 3);
+      // la izquierda va donde la lleva el arma
+      const pose = (k: number) => {
+        lee(D, b, k * NB); lee(I, b, k * NB + 15);
+        q3V.fromArray(arma, 0).applyQuaternion(D.q0).add(D.p0); q3.fromArray(arma, 3).premultiply(D.q0);
+        alcanza(I.B, I.E, I.M, V().fromArray(izq, 0).applyQuaternion(q3).add(q3V), Q().fromArray(izq, 3).premultiply(q3));
+      };
+      d.set(0, 0, 0);
+      for (let k = 0; k < N; k++) { pose(k); llega(I, d); }
+      R = alivia(I, d); corre = I.eje.clone().sub(I.eje.clone().applyQuaternion(R));
+      q3.fromArray(izq, 3); q3V.fromArray(izq, 0).add(corre.applyQuaternion(q3)).toArray(izq, 0); q3.multiply(R).toArray(izq, 3);
+    }
+  }
 }
 
 // ---------- Cuentas con giros sueltos dentro de arreglos (sin crear basura en cada cuadro) ----------
@@ -504,4 +572,4 @@ function alcanza(B: THREE.Object3D, E: THREE.Object3D, M: THREE.Object3D, meta: 
   E.quaternion.copy(kR.copy(B.quaternion).invert().multiply(kQ));
   M.quaternion.copy(kQ.invert().multiply(giro));
 }
-const kE2 = V();
+const kE2 = V(), q3V = V();

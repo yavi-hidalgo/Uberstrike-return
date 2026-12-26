@@ -38,7 +38,11 @@ for (let i = 0; i < celdas.length; i++) {
   cam.position.set(cx.x + Math.sin(a) * d, y + n("sube", 0.25), cx.z - Math.cos(a) * d); cam.lookAt(cx.x + n("mx"), y, cx.z + n("mz"));
   if (c.lod) ch.body.traverse((o) => { if (o.isLOD) { o.autoUpdate = false; const L = o.children.filter((x) => x.isSkinnedMesh); L.forEach((x, j) => { x.visible = j === n("lod"); }); } });
   if (c.solo) ch.body.traverse((o) => { if (o.isLOD && c.solo === "arma") o.visible = false; });
-  r.info.reset(); r.render(s, cam); window.__datos.push({ ...c, llamadas: r.info.render.calls, tris: r.info.render.triangles });
+  // cuánto dobla cada muñeca (grados): hacia el dorso (−: la palma) y hacia el pulgar (−: el meñique)
+  const mun = ["D", "I"].map((l) => { const V = () => new THREE.Vector3(), b = (n) => ch.body.getObjectByName(n + l), nud = V(), k = V(), pul = b("Index1").position.clone().sub(b("Pinky1").position);
+    for (const d of ["Index", "Middle", "Ring", "Pinky"]) { nud.add(b(d + 1).position); k.add(b(d + 3).position.clone().normalize()).sub(b(d + 2).position.clone().normalize()); } nud.normalize(); pul.addScaledVector(nud, -pul.dot(nud)).normalize();
+    const palma = V().crossVectors(pul, nud); if (k.dot(palma) < 0) palma.negate(); const d = b("Mano").position.clone().normalize().applyQuaternion(b("Mano").quaternion.clone().invert()), g = (x) => Math.round((Math.atan2(x, d.dot(nud)) * 180) / Math.PI); return [g(d.dot(palma)), g(-d.dot(pul))]; });
+  r.info.reset(); r.render(s, cam); window.__datos.push({ ...c, mun, llamadas: r.info.render.calls, tris: r.info.render.triangles });
   ctx.drawImage(r.domElement, (i % cols) * W, Math.floor(i / cols) * H); s.remove(ch.body);
 }
 window.__done = true;
