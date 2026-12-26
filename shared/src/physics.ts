@@ -193,7 +193,7 @@ function ledgeAhead(s: MoveState, fwdX: number, fwdZ: number, boxes: Box[], T: T
 }
 
 /** Avanza un tick de simulación. Modifica `s` en el lugar. */
-/** `speedK` multiplica la velocidad según el arma en la mano (arma blanca: más rápido; minigun: más lento). */
+/** `speedK` multiplica la velocidad según el arma en la mano (minigun: más lento). */
 /** `pitch` (hacia dónde mira, arriba o abajo) solo cuenta nadando: se nada en la dirección de la mirada. */
 export function stepMove(s: MoveState, keys: number, yaw: number, dt: number, boxes: Box[] = MAP_BOXES, speedK = 1, pitch = 0): void {
   const T = terrainOf.get(boxes);

@@ -6,7 +6,6 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { fixLoader } from "./gltffix";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { buildKestrel } from "./weapon";
-import { pistolModel } from "./props";
 
 const loader = fixLoader(new GLTFLoader());
 loader.setMeshoptDecoder(MeshoptDecoder);
@@ -14,23 +13,17 @@ loader.setKTX2Loader(ktx2Loader);
 const templates = new Map<string, Promise<THREE.Object3D | null>>();
 
 /**
- * Correcciones de orientación de modelos que no vienen con el cañón (o la hoja) hacia -Z.
- * En las armas blancas, -Z es la punta o la cabeza y +Z el mango.
+ * Correcciones de orientación de modelos que no vienen con el cañón hacia -Z.
  *  - flip: está al revés (giro de 180° alrededor de Y).
  *  - roll: está boca abajo, con la empuñadura hacia arriba (giro de 180° alrededor del cañón).
- *  - upright: viene de pie, con la punta hacia +Y (se tumba hacia -Z).
  *  - hide: mallas sobrantes que se quitan (por nombre).
  *  - length: largo real en metros, para modelos que vienen a otra escala.
  */
-const MODEL_FIX: Record<string, { flip?: boolean; roll?: boolean; upright?: boolean; hide?: string[]; length?: number }> = {
-  "75ba882dd7": { flip: true }, // Palanca: el gancho arriba, se sujeta por el extremo recto
-  "0c15905a8d": { flip: true }, // Espada futurista
-  "d0c12e5781": { upright: true }, // Espadón futurista
-  // Armas de fuego, comprobadas por el gatillo y la empuñadura (abajo, el gatillo delante de la
+const MODEL_FIX: Record<string, { flip?: boolean; roll?: boolean; hide?: string[]; length?: number }> = {
+  // Comprobadas por el gatillo y la empuñadura (abajo, el gatillo delante de la
   // empuñadura) y comparadas con la foto de cada autor en Sketchfab
   "2e9bf75870": { flip: true }, // Apec Tactical SMG
   "0d654ecfd3": { flip: true }, // Dystopian Shotgun 24g
-  "a2f03e4836": { flip: true }, // Bullpup Revolver
   "5929e6949d": { roll: true }, // Sci-fi Super Shotgun: la empuñadura curva iba arriba
   "11d1839686": { roll: true }, // Quad Barrel Plasma Gun: el riel iba abajo y la culata arriba
   "9fcfabb9cf": { flip: true, roll: true }, // Sci-fi Assault Riffle: culata delante y mira debajo
@@ -75,12 +68,6 @@ async function loadTemplate(id: string): Promise<THREE.Object3D | null> {
     k.scale.setScalar(0.82);
     return center(k);
   }
-  if (id === "service_pistol") {
-    const p = pistolModel();
-    if (!p) return null;
-    p.rotation.y = Math.PI / 2; // el modelo de Poly Haven apunta a +X
-    return center(p);
-  }
   try {
     const g = await loader.loadAsync(`${import.meta.env.BASE_URL}assets/weapons/${id}.glb`);
     const fix = MODEL_FIX[id];
@@ -91,7 +78,6 @@ async function loadTemplate(id: string): Promise<THREE.Object3D | null> {
     }
     if (fix?.flip) g.scene.rotation.y += Math.PI;
     if (fix?.roll) g.scene.rotation.z += Math.PI;
-    if (fix?.upright) g.scene.rotation.x -= Math.PI / 2;
     if (fix?.length) {
       g.scene.updateMatrixWorld(true);
       const len = new THREE.Box3().setFromObject(g.scene).getSize(new THREE.Vector3()).z;

@@ -47,27 +47,8 @@ export const MAX_HP = 100;
 export const RESPAWN_MS = 3000;
 export const MAX_PLAYERS = 12;
 
-export interface WeaponDef {
-  id: "rifle" | "pistol";
-  name: string;
-  damage: number;
-  headshotDamage: number;
-  fireIntervalTicks: number;
-  semiAuto: boolean; // hay que soltar el gatillo entre disparos
-  range: number;
-  magazine: number;
-  reloadTicks: number;
-}
-
-export const WEAPONS: WeaponDef[] = [
-  { id: "rifle", name: "Kestrel AR-7", damage: 20, headshotDamage: 40, fireIntervalTicks: 4, semiAuto: false, range: 120, magazine: 30, reloadTicks: 45 },
-  { id: "pistol", name: "Pistola de servicio", damage: 26, headshotDamage: 52, fireIntervalTicks: 5, semiAuto: true, range: 80, magazine: 12, reloadTicks: 33 },
-];
 /** Tiempo para cambiar de arma (ticks). */
 export const SWITCH_TICKS = 12;
-
-/** Compatibilidad: el arma principal. */
-export const WEAPON = WEAPONS[0];
 
 // Bits del campo "keys" de cada input.
 export const KEY = {
@@ -82,13 +63,11 @@ export const KEY = {
   WEAPON2: 256,
   SPRINT: 512,
   AIM: 1024,
-  WEAPON3: 2048,
   SLIDE: 4096,
-  WEAPON4: 8192,
 } as const;
-export const KEY_MASK = 16383;
+export const KEY_MASK = Object.values(KEY).reduce<number>((m, k) => m | k, 0);
 /** Teclas de cambio de arma, en el orden de las ranuras. */
-export const WEAPON_KEYS = [KEY.WEAPON1, KEY.WEAPON2, KEY.WEAPON3, KEY.WEAPON4] as const;
+export const WEAPON_KEYS = [KEY.WEAPON1, KEY.WEAPON2] as const;
 
 /** Ranura pedida por las teclas, o la actual si no se pulsa ninguna. */
 export function wantedSlot(keys: number, current: number): number {

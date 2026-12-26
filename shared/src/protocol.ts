@@ -23,8 +23,8 @@ export interface SelfSnapshot {
   hp: number;
   maxHp: number; // 100 + lo que suma el equipo
   alive: boolean;
-  ammo: number; // del arma en mano (-1 = arma blanca, sin munición)
-  weapon: number; // 0 = principal, 1 = principal 2, 2 = pistola, 3 = arma blanca
+  ammo: number; // del arma en mano
+  weapon: number; // ranura en mano (0 o 1)
   switching: boolean;
   reloading: boolean;
   respawnIn: number; // ms, 0 si está vivo
@@ -46,7 +46,7 @@ export interface RosterEntry {
   kills: number;
   deaths: number;
   alive: boolean;
-  loadout: [string, string, string, string]; // ids de las dos principales, la pistola y el arma blanca
+  loadout: [string, string]; // ids de las dos armas
   look: Look; // qué dios es
   maxHp: number;
   /** Jugador controlado por el servidor (no cuenta para «Jugar otra vez»). */
@@ -89,7 +89,7 @@ export interface ShotMsg {
   id: number;
   from: [number, number, number];
   to: [number, number, number];
-  /** Arma con la que disparó (0 = principal, 1 = pistola): define el efecto visual. */
+  /** Ranura con la que disparó: define el efecto visual. */
   slot: number;
 }
 
@@ -140,12 +140,6 @@ export interface BoomMsg {
   slot: number;
   pos: [number, number, number];
   radius: number;
-}
-
-/** Golpe con arma blanca de otro jugador (para el sonido y la animación). */
-export interface SwingMsg {
-  id: number;
-  hit: boolean;
 }
 
 /** Estado de los botiquines: ids de los que están disponibles ahora. */

@@ -107,7 +107,7 @@ test("estadísticas: al terminar la partida se suman a la cuenta y al ranking", 
   await sleep(200);
   const sr: any = matchMaker.getLocalRoomById(room.roomId);
   const p: any = sr.players.get(room.sessionId);
-  p.kills = 5; p.botKills = 5; p.deaths = 2; p.bestStreak = 4; p.weaponKills = { [p.loadout[0]]: 5 };
+  p.kills = 5; p.botKills = 5; p.deaths = 2; p.bestStreak = 4; p.weaponKills = { [p.loadout[0]]: 2, "778d3dfe4c": 3 }; // la katana ya no está en el juego: no puede ser la favorita
   sr.endRound(p);
   const perfil = (await api("perfil", { token })).data;
   assert.equal(perfil.games, 1);

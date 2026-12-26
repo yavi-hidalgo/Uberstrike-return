@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import {
-  CATEGORY_NAMES, MELEE_STYLES, SLOT_MELEE, SLOT_PRIMARY, SLOT_PRIMARY2, WEAPON_MODELS, validLoadout, weaponModel, weaponStats, type Category, type Loadout, type WeaponStats,
+  CATEGORY_NAMES, WEAPON_MODELS, validLoadout, weaponModel, weaponStats, type Category, type Loadout, type WeaponStats,
 } from "../../shared/src/weapons";
 import { SKINS, validLook, type Look } from "../../shared/src/gear";
 import { MAX_HP } from "../../shared/src/constants";
@@ -25,7 +25,7 @@ const num = (k: string, d: number) => { const v = parseFloat(store.get(k) ?? "")
 export function loadState(): MenuState {
   return {
     name: store.get("name") ?? "",
-    loadout: validLoadout(store.get("primary"), store.get("primary2"), store.get("secondary"), store.get("melee")),
+    loadout: validLoadout(store.get("primary"), store.get("primary2")),
     look: validLook({ skin: store.get("skin") }),
     settings: { sens: num("sens", 1), volume: num("volume", 0.8), music: num("music", 0.5), bots: num("bots", 3) },
   };
@@ -33,7 +33,7 @@ export function loadState(): MenuState {
 
 function saveState(s: MenuState) {
   store.set("name", s.name);
-  store.set("primary", s.loadout[0]); store.set("primary2", s.loadout[1]); store.set("secondary", s.loadout[2]); store.set("melee", s.loadout[3]);
+  store.set("primary", s.loadout[0]); store.set("primary2", s.loadout[1]);
   store.set("skin", s.look.skin);
   store.set("sens", String(s.settings.sens)); store.set("volume", String(s.settings.volume)); store.set("music", String(s.settings.music)); store.set("bots", String(s.settings.bots));
 }
@@ -48,7 +48,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string,
 // ---------- Estadísticas en barras ----------
 function bars(st: WeaponStats): [string, number][] {
   const dmg = st.projectile ? st.projectile.splash + st.damage * 0.3 : st.damage * st.pellets;
-  const reach = st.meleeRange > 0 ? st.meleeRange / 3.2 * 0.12 : Math.min(1, (st.falloffMin >= 0.9 ? st.range : st.falloffEnd) / 220);
+  const reach = Math.min(1, (st.falloffMin >= 0.9 ? st.range : st.falloffEnd) / 220);
   return [
     ["Daño", Math.min(1, dmg / 130)],
     ["Cadencia", Math.min(1, (30 / st.fireIntervalTicks) / 16)],
@@ -62,7 +62,6 @@ function describe(id: string): string {
   if (!m) return "";
   const st = weaponStats(id);
   const rate = Math.round(30 / st.fireIntervalTicks * 10) / 10;
-  if (st.meleeRange > 0) return `Arma blanca ${m.melee === "light" ? "ligera" : m.melee === "heavy" ? "pesada" : "media"}${m.meleeStyle ? `: ataca con ${MELEE_STYLES[m.meleeStyle].name}` : ""}. Daño ${st.damage}, ${rate} golpes por segundo, alcance ${st.meleeRange} m. Corres un ${Math.round((st.speedK - 1) * 100)} % más rápido con ella en la mano.`;
   if (st.projectile) return `Cañón de ${m.cannon === "plasma" ? "plasma" : "cohetes"}. Impacto directo ${st.damage}; la explosión hace hasta ${st.projectile.splash} en ${st.projectile.radius} m (también a ti). Cargador ${st.magazine}.`;
   if (m.cannon === "minigun") return `Minigun. Daño ${st.damage} por bala, ${rate} disparos por segundo, cargador ${st.magazine}. Te vuelve un ${Math.round((1 - st.speedK) * 100)} % más lento.`;
   if (m.cannon === "rail") return `Cañón de riel. Rayo instantáneo de ${st.damage} de daño (${st.headshotDamage} a la cabeza). Cargador ${st.magazine}, recarga lenta.`;
@@ -141,8 +140,7 @@ class Preview {
     }
     const w = await weaponObject(weaponId);
     if (token !== this.token) return;
-    const cat = weaponModel(weaponId)?.category;
-    this.char?.holdWeapon(w, cat === "melee" ? "melee" : cat === "pistol" ? "pistol" : "rifle");
+    this.char?.holdWeapon(w);
   }
 
   async setWeapon(id: string) {
@@ -309,16 +307,12 @@ const IGPU_HELP = "Son los gráficos integrados del procesador. Si tu PC tambié
 
 type Tab = "jugar" | "armas" | "ajustes" | "creditos" | OnlineTab;
 const isOnline = (t: Tab): t is OnlineTab => (ONLINE_TABS as string[]).includes(t);
-// Ranuras del equipo (teclas 1 a 4 en partida): dos principales, pistola y arma blanca
-const SLOT_NAMES = ["Principal 1", "Principal 2", "Pistola", "Arma blanca"];
-const PRIMARY_CATS: Category[] = ["rifle", "smg", "shotgun", "sniper", "cannon"];
-const SLOT_CATS: Category[][] = [PRIMARY_CATS, PRIMARY_CATS, ["pistol"], ["melee"]];
-/** La otra ranura principal (o -1 si la ranura no es principal). */
-const otherPrimary = (i: number): number => (i === SLOT_PRIMARY ? SLOT_PRIMARY2 : i === SLOT_PRIMARY2 ? SLOT_PRIMARY : -1);
+// Ranuras del equipo (teclas 1 y 2 en partida)
+const SLOT_NAMES = ["Arma 1", "Arma 2"];
+const CATS: Category[] = ["rifle", "smg", "shotgun", "sniper", "cannon"];
 const CATEGORY_PLURAL: Record<Category, string> = {
-  rifle: "Rifles", smg: "Subfusiles", shotgun: "Escopetas", sniper: "Francotiradores", pistol: "Pistolas", melee: "Armas blancas", cannon: "Cañones",
+  rifle: "Rifles", smg: "Subfusiles", shotgun: "Escopetas", sniper: "Francotiradores", cannon: "Cañones",
 };
-const MELEE_WEIGHT: Record<string, string> = { light: "Ligera", medium: "Media", heavy: "Pesada" };
 const BOT_STEPS = [0, 1, 2, 3, 4, 6, 8];
 const QUALITY_NAMES: Record<string, string> = { low: "Baja", medium: "Media", high: "Alta" };
 const MAP_MODE = "Todos contra todos";
@@ -481,9 +475,9 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
 
   const equip = (id: string) => {
     if (state.loadout[slot] === id) return;
-    // las dos principales no pueden ser la misma: si ya va en la otra, se intercambian
-    const o = otherPrimary(slot);
-    if (o >= 0 && state.loadout[o] === id) state.loadout[o] = state.loadout[slot];
+    // las dos no pueden ser la misma: si ya va en la otra ranura, se intercambian
+    const o = 1 - slot;
+    if (state.loadout[o] === id) state.loadout[o] = state.loadout[slot];
     state.loadout[slot] = id;
     focusWeapon = id;
     change();
@@ -503,13 +497,12 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
     const m = weaponModel(id)!;
     const img = el("img", { alt: "", width: "240", height: "150", loading: "lazy" });
     thumbs.attach(img, `w:${id}`, () => weaponObject(id), "side");
-    const tag = m.category === "melee" ? MELEE_WEIGHT[m.melee ?? "medium"] : CATEGORY_NAMES[m.category];
     const b = el("button", { type: "button", class: "m-card", "data-id": id, title: `${m.name}: clic para ver · doble clic para equipar` },
       img,
       el("span", { class: "m-card-badge" }, "Equipada"),
       m.futuristic ? el("span", { class: "m-card-fut", title: "Arma de energía" }, "⚡") : null,
       el("span", { class: "m-card-name" }, m.name),
-      el("span", { class: "m-card-sub" }, tag));
+      el("span", { class: "m-card-sub" }, CATEGORY_NAMES[m.category]));
     b.addEventListener("click", () => inspect(id));
     b.addEventListener("dblclick", () => equip(id));
     return b;
@@ -525,8 +518,8 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
       ? el("span", { class: "m-equipped" }, `✓ Equipada · ${SLOT_NAMES[slot]}`)
       : el("button", { type: "button", class: "m-equip" }, `Equipar · ${SLOT_NAMES[slot]}`);
     if (!equipped) action.addEventListener("click", () => equip(focusWeapon));
-    const o = otherPrimary(slot);
-    const swap = !equipped && o >= 0 && state.loadout[o] === focusWeapon;
+    const o = 1 - slot;
+    const swap = !equipped && state.loadout[o] === focusWeapon;
     stageInfo.append(
       el("div", { class: "m-info-head" },
         el("div", {}, el("h2", {}, m.name),
@@ -534,7 +527,7 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
         action),
       statBars(focusWeapon, state.loadout[slot]),
       ...(!equipped && cur ? [el("p", { class: "m-info-vs" }, el("u"), `marca blanca: tu ${cur.name}`)] : []),
-      ...(swap && cur ? [el("p", { class: "m-info-vs" }, `Ya la llevas de ${SLOT_NAMES[o].toLowerCase()}: al equiparla, la ${cur.name} pasa a esa ranura.`)] : []),
+      ...(swap && cur ? [el("p", { class: "m-info-vs" }, `Ya la llevas en ${SLOT_NAMES[o].toLowerCase()}: al equiparla, la ${cur.name} pasa a esa ranura.`)] : []),
       el("p", { class: "m-info-text" }, describe(focusWeapon)),
     );
   }
@@ -542,24 +535,18 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
   /** Armas que se ven en la pestaña actual del Arsenal, en orden: por tipo, primero las clásicas. */
   function arsenalList(): string[] {
     const out: string[] = [];
-    for (const cat of SLOT_CATS[slot]) {
+    for (const cat of CATS) {
       for (const fut of [false, true]) {
         for (const w of WEAPON_MODELS) {
-          if (w.category !== cat || w.futuristic !== fut) continue;
-          if (filter !== "all" && (slot === SLOT_MELEE ? (w.melee ?? "medium") !== filter : w.category !== filter)) continue;
-          out.push(w.id);
+          if (w.category === cat && w.futuristic === fut && (filter === "all" || filter === cat)) out.push(w.id);
         }
       }
     }
     return out;
   }
 
-  /** Pestañas de la ranura: tipos de arma para la principal y peso para las armas blancas. */
-  function arsenalFilters(): [string, string][] {
-    if (otherPrimary(slot) >= 0) return [["all", "Todas"], ...PRIMARY_CATS.map((c): [string, string] => [c, CATEGORY_PLURAL[c]])];
-    if (slot === SLOT_MELEE) return [["all", "Todas"], ["light", "Ligeras"], ["medium", "Medias"], ["heavy", "Pesadas"]];
-    return [];
-  }
+  /** Pestañas del Arsenal: tipos de arma. */
+  const FILTERS: [string, string][] = [["all", "Todas"], ...CATS.map((c): [string, string] => [c, CATEGORY_PLURAL[c]])];
 
   const back = () => {
     const b = el("button", { type: "button", class: "m-back", title: "Volver" }, "←", el("span", {}, " Volver"));
@@ -604,11 +591,11 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
   }
 
   function renderArsenal() {
-    // Barra del equipo: una casilla por ranura con el arma que lleva (tecla 1 a 4 en partida)
+    // Barra del equipo: una casilla por ranura con el arma que lleva (tecla 1 o 2 en partida)
     const slots = el("div", { class: "m-seg m-loadout" });
     SLOT_NAMES.forEach((n, i) => {
       const b = el("button", { type: "button", class: i === slot ? "on" : "" },
-        el("small", {}, `${i + 1} · ${n.replace(/ \d$/, "")}`), el("span", {}));
+        el("small", {}, n), el("span", {}));
       b.addEventListener("click", () => setSlot(i));
       slots.append(b);
     });
@@ -618,11 +605,9 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
       b.setAttribute("title", `${SLOT_NAMES[i]}: ${name} (tecla ${i + 1} en partida)`);
     });
     const ids = arsenalList();
-    const fl = arsenalFilters();
     const filters = el("div", { class: "m-tabs", role: "tablist" });
-    for (const [key, label] of fl) {
-      const n = key === "all" ? null : WEAPON_MODELS.filter((w) => slot === SLOT_MELEE ? w.category === "melee" && (w.melee ?? "medium") === key : w.category === key).length;
-      const total = n ?? WEAPON_MODELS.filter((w) => SLOT_CATS[slot].includes(w.category)).length;
+    for (const [key, label] of FILTERS) {
+      const total = key === "all" ? WEAPON_MODELS.length : WEAPON_MODELS.filter((w) => w.category === key).length;
       const b = el("button", { type: "button", role: "tab", class: key === filter ? "on" : "", "aria-selected": key === filter ? "true" : "false", title: `${total} ${total === 1 ? "arma" : "armas"}` }, label);
       b.addEventListener("click", () => setFilter(key));
       filters.append(b);
@@ -658,8 +643,8 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
       grid.querySelectorAll<HTMLElement>(".m-card").forEach((c) => {
         const id = c.dataset.id!;
         c.classList.toggle("on", id === focusWeapon);
-        const o = otherPrimary(slot);
-        const other = o >= 0 && id === state.loadout[o];
+        const o = 1 - slot;
+        const other = id === state.loadout[o];
         c.classList.toggle("equipped", id === state.loadout[slot] || other);
         c.classList.toggle("other", other);
         c.querySelector(".m-card-badge")!.textContent = other ? `En la ${o + 1}` : "Equipada";
@@ -714,9 +699,7 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
     const i = ids.indexOf(focusWeapon);
     page = i >= 0 ? Math.floor(i / perPage) : 0;
     arsenal = { fill, mark, dispose: () => ro.disconnect() };
-    left.append(el("div", { class: "m-panel-head" }, back(), slots));
-    if (fl.length) left.append(filters);
-    left.append(view, pager);
+    left.append(el("div", { class: "m-panel-head" }, back(), slots), filters, view, pager);
     fill(0);
   }
 
@@ -732,7 +715,7 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
     render();
   };
 
-  // teclado en el Arsenal: flechas para moverse, Enter para equipar, Q/E para cambiar de pestaña, 1-4 de ranura
+  // teclado en el Arsenal: flechas para moverse, Enter para equipar, Q/E para cambiar de pestaña, 1 y 2 de ranura
   document.addEventListener("keydown", (e) => {
     if (tab !== "armas" || root.classList.contains("hidden") || e.altKey || e.ctrlKey || e.metaKey) return;
     const t = e.target as HTMLElement | null;
@@ -753,13 +736,11 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
         equip(focusWeapon);
         return;
       case "q": case "Q": case "e": case "E": {
-        const fl = arsenalFilters();
-        if (!fl.length) return;
-        const k = fl.findIndex(([key]) => key === filter);
-        setFilter(fl[(k + (e.key.toLowerCase() === "e" ? 1 : -1) + fl.length) % fl.length][0]);
+        const k = FILTERS.findIndex(([key]) => key === filter);
+        setFilter(FILTERS[(k + (e.key.toLowerCase() === "e" ? 1 : -1) + FILTERS.length) % FILTERS.length][0]);
         return;
       }
-      case "1": case "2": case "3": case "4": setSlot(Number(e.key) - 1); return;
+      case "1": case "2": setSlot(Number(e.key) - 1); return;
       default: return;
     }
     e.preventDefault();

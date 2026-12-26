@@ -3,7 +3,7 @@
 // francotiradores (óptica en las armas normales, digital en las de energía, con la distancia).
 import type { WeaponFx } from "./fx";
 
-export type Reticle = "rifle" | "smg" | "pistol" | "shotgun" | "sniper" | "launcher" | "plasma" | "rail" | "minigun" | "melee";
+export type Reticle = "rifle" | "smg" | "shotgun" | "sniper" | "launcher" | "plasma" | "rail" | "minigun";
 
 export function reticleOf(fx: Pick<WeaponFx, "category" | "cannon">): Reticle {
   if (fx.cannon === "rocket") return "launcher";
@@ -11,10 +11,8 @@ export function reticleOf(fx: Pick<WeaponFx, "category" | "cannon">): Reticle {
   if (fx.cannon === "rail") return "rail";
   if (fx.cannon === "minigun") return "minigun";
   switch (fx.category) {
-    case "melee": return "melee";
     case "shotgun": return "shotgun";
     case "smg": return "smg";
-    case "pistol": return "pistol";
     case "sniper": return "sniper";
     default: return "rifle";
   }
@@ -46,8 +44,6 @@ function adsBody(k: Reticle): string {
   switch (k) {
     case "smg": // punto con tres trazos a 120°
       return `<circle r="2.6" class="f"/><path d="M0 -16 V -9 M13.9 8 L7.8 4.5 M-13.9 8 L-7.8 4.5" class="s"/>`;
-    case "pistol": // punto con dos barras laterales
-      return `<circle r="2.8" class="f"/><path d="M-18 0 H-9 M9 0 H18" class="s"/>`;
     case "shotgun": // anillo grande en cuatro arcos (con cortes arriba, abajo y a los lados) y punto
       return arcs(40, 4, 0.22) + `<circle r="2.4" class="f"/>`;
     case "launcher": // chevrón con marcas de caída

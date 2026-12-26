@@ -5,13 +5,13 @@ import "@fontsource/saira-condensed/800.css";
 import { Client, type Room } from "colyseus.js";
 import { AIR_MAX, DT, EYE_HEIGHT, KEY, MAX_HP, MAX_PITCH, MAX_PLAYERS, SLIDE_EYE_HEIGHT, SPRINT_SPEED, STAMINA_MAX, STAMINA_MIN, WEAPON_KEYS, wantedSlot } from "../../shared/src/constants";
 import {
-  BLOOM_RECOVERY, CATEGORY_NAMES, DEFAULT_MELEE, DEFAULT_PRIMARY, DEFAULT_PRIMARY2, DEFAULT_SECONDARY, SLOT_COUNT, WEAPON_MODELS, effectiveSpread, validLoadout, weaponModel, weaponStats,
-  type Category, type Loadout, type WeaponStats,
+  BLOOM_RECOVERY, DEFAULT_PRIMARY, DEFAULT_PRIMARY2, SLOT_COUNT, effectiveSpread, validLoadout, weaponModel, weaponStats,
+  type Loadout, type WeaponStats,
 } from "../../shared/src/weapons";
 import { aimDirection, eyeHeight, rayMap, rayMapHit, staminaFrac, stepMove, type InputCmd, type MoveState } from "../../shared/src/physics";
 import type {
   BoomMsg, DamagedMsg, HitMsg, KillMsg, OtherSnapshot, PickedMsg, PickupsMsg, ProjMsg, RosterEntry, RosterMsg,
-  ShotMsg, SnapshotMsg, SwingMsg, WelcomeMsg,
+  ShotMsg, SnapshotMsg, WelcomeMsg,
 } from "../../shared/src/protocol";
 import { World, loadQuality, type Quality } from "./world";
 import { AutoResolution } from "./autores";
@@ -24,7 +24,6 @@ import { createMenu, loadState, type Settings } from "./menu";
 import { music } from "./music";
 import { Reticles } from "./reticles";
 import { setRagdollWorld } from "./ragdoll";
-import { styleOf, swingSeconds } from "./meleestyles";
 import { SERVER_URL, sessionToken } from "./enlinea";
 import { createRadar } from "./radar";
 
@@ -116,10 +115,10 @@ let wasSwimming = false;
 let wasUnderwater = false;
 
 // Equipamiento elegido en el menú (el servidor lo vuelve a validar)
-let loadout: Loadout = [DEFAULT_PRIMARY, DEFAULT_PRIMARY2, DEFAULT_SECONDARY, DEFAULT_MELEE];
+let loadout: Loadout = [DEFAULT_PRIMARY, DEFAULT_PRIMARY2];
 let look: Look = validLook(undefined);
 try {
-  loadout = validLoadout(localStorage.getItem("arena.primary"), localStorage.getItem("arena.primary2"), localStorage.getItem("arena.secondary"), localStorage.getItem("arena.melee"));
+  loadout = validLoadout(localStorage.getItem("arena.primary"), localStorage.getItem("arena.primary2"));
   look = validLook({ skin: localStorage.getItem("arena.skin") });
 } catch { /* sin storage */ }
 let slotStats: WeaponStats[] = loadout.map((id) => weaponStats(id));
@@ -271,7 +270,7 @@ $("pause-exit").addEventListener("click", () => {
 
 async function connect(name: string, roomId?: string) {
   const client = new Client(SERVER_URL);
-  const options = { name, token: sessionToken(), primary: loadout[0], primary2: loadout[1], secondary: loadout[2], melee: loadout[3], ...look, map: mapDef.id, bots: menuState.settings.bots };
+  const options = { name, token: sessionToken(), primary: loadout[0], primary2: loadout[1], ...look, map: mapDef.id, bots: menuState.settings.bots };
   room = roomId ? await client.joinById(roomId, options) : await client.joinOrCreate("arena", options);
 
   room.onMessage("welcome", (m: WelcomeMsg) => {
@@ -292,24 +291,6 @@ async function connect(name: string, roomId?: string) {
   room.onMessage("shot", onRemoteShot);
   room.onMessage("proj", onProjectile);
   room.onMessage("boom", onBoom);
-  room.onMessage("swing", (m: SwingMsg) => {
-    const o = remoteBuffer.length ? remoteBuffer[remoteBuffer.length - 1].others.get(m.id) : undefined;
-    const where = o ? soundAt(o[1], o[3]) : { distance: 20, pan: 0 };
-    const id = roster.get(m.id)?.loadout?.[2] ?? "";
-    // cada rival alterna sus variantes de golpe (golpe y revés...) igual que se ve en primera persona
-    const n = (remoteSwings.get(m.id) ?? 0) + 1;
-    remoteSwings.set(m.id, n);
-    const style = weaponModel(id)?.meleeStyle;
-    const dur = swingSeconds(weaponStats(id).fireIntervalTicks * DT, style);
-    const whoosh = styleOf(style).whoosh;
-    const cuts = whoosh[n % whoosh.length].map((t) => t * dur);
-    world.getAvatar(m.id)?.meleeSwing(style, dur, n);
-    if (where.distance < 25) {
-      const kind = meleeKind(id);
-      sfx.meleeSwing(id, kind, cuts, where);
-      if (m.hit) sfx.meleeImpact(id, kind, where, cuts[cuts.length - 1] + 0.07);
-    }
-  });
   room.onMessage("kill", onKill);
   room.onMessage("hit", onHit);
   room.onMessage("damaged", onDamaged);
@@ -447,11 +428,6 @@ function prepareRivals() {
   warming = (warming ?? Promise.resolve()).then(() => job).catch(() => {});
 }
 
-/** Material de un arma blanca (para su sonido si no tiene voz propia). */
-const meleeKind = (id: string | undefined) => weaponModel(id ?? "")?.meleeKind ?? "blade";
-/** Cuántos golpes lleva cada rival (para alternar sus variantes de golpe). */
-const remoteSwings = new Map<number, number>();
-
 /** Distancia y dirección (izquierda/derecha) de un sonido respecto a donde miro. */
 function soundAt(x: number, z: number) {
   const dx = x - pred.x, dz = z - pred.z;
@@ -537,8 +513,6 @@ function onHit(h: HitMsg) {
   const hm = $("hitmarker");
   hm.classList.toggle("head", h.headshot);
   flash("hitmarker", 110);
-  // golpe de arma blanca: se oye el objeto contra el cuerpo (hoja, madera, metal o energía)
-  if (slotStats[me.weapon]?.meleeRange > 0) sfx.meleeImpact(loadout[me.weapon], meleeKind(loadout[me.weapon]));
   if (h.kill) sfx.kill();
   else sfx.hit(h.headshot, h.damage);
   world.damageNumber(h.victim, h.damage, h.headshot, h.kill);
@@ -635,7 +609,7 @@ window.addEventListener("keydown", (e) => {
 window.addEventListener("beforeunload", (e) => {
   if (room && !leaving) { e.preventDefault(); e.returnValue = ""; }
 });
-// Rueda del ratón: abajo pasa a la siguiente arma, arriba a la anterior (1 → 2 → 3 → 4 → 1)
+// Rueda del ratón: cambia de arma
 let lastWheel = 0;
 document.addEventListener("wheel", (e) => {
   if (!room || document.pointerLockElement !== canvas || e.deltaY === 0) return;
@@ -678,10 +652,10 @@ function currentKeys(): number {
 /** Deslizarse (corriendo): Ctrl o C. */
 const SLIDE_KEYS = ["ControlLeft", "ControlRight", "KeyC"];
 
-/** Teclas 1 a 4 (fila de números o teclado numérico), una por ranura. */
-const SLOT_KEYS = [1, 2, 3, 4].map((n) => [`Digit${n}`, `Numpad${n}`]);
+/** Teclas 1 y 2 (fila de números o teclado numérico), una por ranura. */
+const SLOT_KEYS = [1, 2].map((n) => [`Digit${n}`, `Numpad${n}`]);
 
-/** Arma tras procesar un input, como hace el servidor (las teclas 1 a 4 la cambian). */
+/** Arma tras procesar un input, como hace el servidor (las teclas 1 y 2 la cambian). */
 const weaponAfter = wantedSlot;
 const speedK = (w: number) => slotStats[w]?.speedK ?? 1;
 
@@ -778,15 +752,6 @@ function predictLocalFire(keys: number) {
   const held = (keys & KEY.FIRE) !== 0;
   const trigger = w.semiAuto ? held && !prevFireHeld : held;
   prevFireHeld = held;
-  // Arma blanca: solo el golpe (el servidor decide si acierta)
-  if (w.meleeRange > 0) {
-    if (!trigger || localFireCooldown > 0 || me.switching) return;
-    localFireCooldown = w.fireIntervalTicks;
-    const cuts = world.swing(w.fireIntervalTicks * DT);
-    sfx.meleeSwing(loadout[me.weapon], meleeKind(loadout[me.weapon]), cuts);
-    shake = Math.min(0.05, shake + 0.006);
-    return;
-  }
   if ((keys & KEY.RELOAD) && me.ammo < w.magazine && !me.reloading) sfx.reload(weaponFx(loadout[me.weapon]).category);
   // gatillo sin balas: clic seco
   if (trigger && me.ammo <= 0 && !me.reloading && !me.switching && localFireCooldown === 0) { sfx.empty(); localFireCooldown = 8; }
@@ -916,9 +881,8 @@ function updateHud() {
   fill.style.width = `${Math.min(100, (me.hp / me.maxHp) * 100)}%`;
   fill.classList.toggle("low", me.hp <= 30);
   const w = slotStats[me.weapon];
-  const noAmmo = me.ammo < 0 || w.meleeRange > 0;
-  $("ammo").textContent = noAmmo ? "—" : String(me.ammo);
-  $("ammo-max").textContent = noAmmo ? "" : `/ ${w.magazine}`;
+  $("ammo").textContent = String(me.ammo);
+  $("ammo-max").textContent = `/ ${w.magazine}`;
   $("weapon-name").textContent = (weaponModel(loadout[me.weapon])?.name ?? "").toUpperCase();
   const zoomed = aiming && me.alive && !me.reloading && !me.switching && w.zoomFov > 0;
   // Al correr el campo de visión se abre un poco: da sensación de velocidad
@@ -935,7 +899,7 @@ function updateHud() {
     const t = rayMap(cam.position.x, cam.position.y, cam.position.z, d.x, d.y, d.z, 400, boxes);
     range = t < 399 ? t : null;
   }
-  reticles.update({ gap, ads: zoomed && !w.scope && w.meleeRange <= 0, scoped, range, zoom: Math.tan((72 * Math.PI) / 360) / Math.tan(fovRad / 2) });
+  reticles.update({ gap, ads: zoomed && !w.scope, scoped, range, zoom: Math.tan((72 * Math.PI) / 360) / Math.tan(fovRad / 2) });
   for (let i = 0; i < SLOT_COUNT; i++) $(`slot-${i + 1}`).classList.toggle("active", me.weapon === i);
   $("reload").classList.toggle("hidden", !me.reloading);
   // FPS y ping a la vista: así se distingue si el "lag" es la red (ping alto) o el PC (pocos FPS)

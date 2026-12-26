@@ -14,7 +14,7 @@ Recursos de terceros, todos con licencias libres. Textos de las licencias:
 | Tipografía Saira Condensed (paquete `@fontsource/saira-condensed`) | Omnibus-Type | SIL Open Font License 1.1 |
 | Texturas fotográficas: Snow 01, Cracked Concrete Wall, Rock Face 03, Wood Planks Dirt, Metal Plate, Stone Tiles 02 | Poly Haven (varios autores) | CC0 1.0 |
 | Cielo HDRI Rogland Clear Night (iluminación) | Poly Haven | CC0 1.0 |
-| Modelos 3D: Barrel 01, Barrel 03, Metal Jerrycan, Portable Generator, Utility Box 01/02, Metal Tool Chest, Barrel Stove, Wooden Crate 01, Lantern 01, Street Lamp 02, Rock 09, Stone 01, Fir Sapling Medium, Service Pistol | Poly Haven (varios autores) | CC0 1.0 |
+| Modelos 3D: Barrel 01, Barrel 03, Metal Jerrycan, Portable Generator, Utility Box 01/02, Metal Tool Chest, Barrel Stove, Wooden Crate 01, Lantern 01, Street Lamp 02, Rock 09, Stone 01, Fir Sapling Medium | Poly Haven (varios autores) | CC0 1.0 |
 | Motor 3D Three.js | mrdoob y colaboradores | MIT |
 | Postprocesado (`postprocessing`) | Raoul van Rüschen | Zlib |
 | Servidor multijugador Colyseus | Endel Dreyer y colaboradores | MIT |
@@ -41,32 +41,12 @@ Recursos de terceros, todos con licencias libres. Textos de las licencias:
 | RENEGADE Rail Gun | Francotirador | Bl4ckGh0st | [sketchfab](https://sketchfab.com/3d-models/none-1bfcf07c52914e55a5853e6835d917f5) |
 | Sci-FI Sniper Rifle | Francotirador | Matija Švaco | [sketchfab](https://sketchfab.com/3d-models/none-2d1bef3aa9ae47c5aee26cc3f032ab31) |
 | Sniper Railgun Mk-3 | Francotirador | ReiSakisaka | [sketchfab](https://sketchfab.com/3d-models/none-dafa37e0394b44399929aced2dbcd264) |
-| Sci-fi pistol | Pistola | Eugen Vahrushin | [sketchfab](https://sketchfab.com/3d-models/none-c23394d709d14772adf355da84408edc) |
 | Honey Badger | Rifle | bagusmars | [sketchfab](https://sketchfab.com/3d-models/none-0328770df6fb4496ace40192b9d3793f) |
 | ARM-A1 | Rifle | Frostoise | [sketchfab](https://sketchfab.com/3d-models/none-187a36444ab646438cff3ef1f6fa90db) |
 | Sci-fi rifle M13-Gaus | Rifle | DigitalTales | [sketchfab](https://sketchfab.com/3d-models/none-648847589fec4ecc9b91d7cdcc9c4d84) |
 | Subfusil futurista | Subfusil | Anatomy by Doctor Jana | [sketchfab](https://sketchfab.com/3d-models/none-39f1767e68834396b9ea1beea41c0abf) |
 | Minebea PM-9 | Subfusil | 8sianDude | [sketchfab](https://sketchfab.com/3d-models/none-9f37aafc02f44e07967703c30e0ec22b) |
 | SV-98M Sniper rifle | Francotirador | AlexFinsher | [sketchfab](https://sketchfab.com/3d-models/none-bf79b7f1d4304123823bb345848de80f) |
-| Desert Eagle | Pistola | javadbayat | [sketchfab](https://sketchfab.com/3d-models/none-32838f1430494894911b077ab281b6a7) |
-| Bullpup Revolver | Pistola | igor.tesV | [sketchfab](https://sketchfab.com/3d-models/none-a2f03e4836124c82a69098dd09fa726c) |
-| Revólver Navy Colt 1851 | Pistola | Johan Pindeville | [sketchfab](https://sketchfab.com/3d-models/none-c254bb8ee01a4d9db9e6bbdc652d6c11) |
-| Revólver | Pistola | Mik Santos | [sketchfab](https://sketchfab.com/3d-models/none-6e62a5c020024d47aac3782910e40d13) |
-| Katana Oni Koroshi | Arma blanca | Sky_Hunter | [sketchfab](https://sketchfab.com/3d-models/none-778d3dfe4cc549dd93c9bdc5ad78a420) |
-| Soulsucker | Arma blanca | tuomaspaul | [sketchfab](https://sketchfab.com/3d-models/none-6b27a5a86dad4d13a6ff02ab5a1dcbce) |
-| Bate con clavos | Arma blanca | _ | [sketchfab](https://sketchfab.com/3d-models/none-425e6efd8d81408fa63ff2c2962840d1) |
-| Palanca | Arma blanca | Superior | [sketchfab](https://sketchfab.com/3d-models/none-75ba882dd7114eca8d58b73e303cd269) |
-| Levitron, espadón | Arma blanca | Wawann | [sketchfab](https://sketchfab.com/3d-models/none-b91d50762282401cacbdbf8e563f8a4c) |
-| Bate | Arma blanca | Pablo88 | [sketchfab](https://sketchfab.com/3d-models/none-48095b439ec5464db93337b2c3457fcc) |
-| Machete | Arma blanca | Belonosoff | [sketchfab](https://sketchfab.com/3d-models/none-340a3bed238f48b0aa169c38e1e75066) |
-| Katana No Name | Arma blanca | Wawann | [sketchfab](https://sketchfab.com/3d-models/none-80d9caaa1fa04502af666135196456e1) |
-| Espadón futurista | Arma blanca | Kai Xiang | [sketchfab](https://sketchfab.com/3d-models/none-d0c12e5781b7400fb8268452cde79533) |
-| Neon Blade | Arma blanca | Wawann | [sketchfab](https://sketchfab.com/3d-models/none-e3caffae38ff43aea3476cea700b6a00) |
-| Pala vieja | Arma blanca | Oliver Triplett | [sketchfab](https://sketchfab.com/3d-models/none-5ea945cb4d9a4bd387fb9d6ed74527f1) |
-| Espada futurista | Arma blanca | mazazaker | [sketchfab](https://sketchfab.com/3d-models/none-0c15905a8d51444b91a20ba2c311fbc2) |
-| Katana futurista | Arma blanca | SkillingBlack21 | [sketchfab](https://sketchfab.com/3d-models/none-23975f3cbb484a91b8c699a5bae9f1f8) |
-| Pala | Arma blanca | MaX3Dd | [sketchfab](https://sketchfab.com/3d-models/none-a402ec2c06d04bd09b301c2a76d2f630) |
-| Khopesh futurista | Arma blanca | valterjherson1 | [sketchfab](https://sketchfab.com/3d-models/none-b60ea3fea9fa4cecbbdb47b37db64f25) |
 | Lightgun improvisado | Cañón | Christian Rudorff | [sketchfab](https://sketchfab.com/3d-models/none-e2c072b89454484bace2b7675f7577a2) |
 | Minigun M134 | Cañón | Alexander_Borisevich | [sketchfab](https://sketchfab.com/3d-models/none-8f008c3e18934707a834cde8c72364f5) |
 | Minigun futurista | Cañón | Andy B | [sketchfab](https://sketchfab.com/3d-models/none-3cc4cac6aa614f0fbe4a0c46db2a2c8e) |
@@ -205,21 +185,13 @@ según el mapa.
 | `rocket`, `plasma_a`, `plasma_b` | [4 projectile launches](https://opengameart.org/content/4-projectile-launches) | Michel Baradari | CC BY 3.0 |
 | `explode_big`, `explode_small` | [2 High Quality Explosions](https://opengameart.org/content/2-high-quality-explosions) | Michel Baradari | CC BY 3.0 |
 | `click_switch`, `click_empty` | [2 metal weapon clicks](https://opengameart.org/content/2-metal-weapon-clicks) | Michel Baradari | CC BY 3.0 |
-| `rifle_sks_*`, `pistol_cz_*`, `sniper_mosin_*` | [Gunshot Sounds](https://opengameart.org/content/gunshot-sounds) | Vincent Sevedge | CC0 |
+| `rifle_sks_*`, `sniper_mosin_*` | [Gunshot Sounds](https://opengameart.org/content/gunshot-sounds) | Vincent Sevedge | CC0 |
 | `rifle_lmg` | [Light Machine Gun](https://opengameart.org/content/light-machine-gun) | KuraiWolf | CC BY 4.0 |
 | `shotgun_10g`, `pump`, `bolt` | [Shotgun Shoot + Reload](https://opengameart.org/content/shotgun-shoot-reload) (de SoundBible) | Mike Koenig | CC BY 3.0 |
 | `e_rifle_a`, `e_rifle_b` | [Futuristic Weapons / Assault Rifle](https://opengameart.org/content/futuristic-weapons-assault-rifle) | Michael Klier | CC BY-SA 3.0 |
 | `e_shotgun` | [Futuristic Shotgun](https://opengameart.org/content/futuristic-shotgun) | Michael Klier | CC BY-SA 3.0 |
 | `e_sniper` | [Futuristic Sniper Rifle](https://opengameart.org/content/futuristic-sniper-rifle) | Michael Klier | CC BY-SA 3.0 |
-| `reload_rifle`, `reload_pistol`, `reload_shotgun` | [Gun reload sounds](https://opengameart.org/content/gun-reload-sounds) | SpringySpringo | CC0 |
-| `air_*` (golpes de aire de las armas blancas) | [Swish - bamboo stick weapon swhoshes](https://opengameart.org/content/swish-bamboo-stick-weapon-swhoshes) | qubodup (Iwan Gabovitch) | CC0 |
-| `crack_*` | [35 wooden cracks/hits/destructions](https://opengameart.org/content/35-wooden-crackshitsdestructions) | Independent.nu | CC0 |
-| `bong_*`, `clank_*` | [27 Metal Audio Samples SFX](https://opengameart.org/content/27-metal-audio-samples-sfx) | blacklodgegames | CC0 |
-| `melee_hit` | [3 Melee sounds](https://opengameart.org/content/3-melee-sounds) | qubodup, editado por remaxim | CC0 |
-| `slice_*` | [80 CC0 RPG SFX](https://opengameart.org/content/80-cc0-rpg-sfx) | rubberduck | CC0 |
-| `wood_*`, `metal_*` | [100 CC0 metal and wood SFX](https://opengameart.org/content/100-cc0-metal-and-wood-sfx) | rubberduck | CC0 |
-| `flesh_*` | [40 wet towel club/pound/hit/attack sounds](https://opengameart.org/content/40-wet-towel-clubpoundhitattack-sounds) | qubodup | CC0 |
-| `thud_heavy` | [37 hits/punches](https://opengameart.org/content/37-hitspunches) | Independent.nu | CC0 |
+| `reload_rifle`, `reload_shotgun` | [Gun reload sounds](https://opengameart.org/content/gun-reload-sounds) | SpringySpringo | CC0 |
 
 Los archivos `e_*` derivan de obras CC BY-SA 3.0 y se distribuyen bajo esa misma licencia.
 

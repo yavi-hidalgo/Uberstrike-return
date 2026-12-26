@@ -49,9 +49,7 @@ const BALLISTIC: Record<Category, Omit<WeaponFx, "category" | "energy" | "color"
   smg: { flashSize: 0.7, flashLight: 16, flashTime: 0.035, tracer: "bullet", width: 0.012, impact: 0.7, smoke: 0, casing: true, recoilUp: 0.0055, recoilSide: 0.004, kick: 0.6, shake: 0.002 },
   shotgun: { flashSize: 1.9, flashLight: 45, flashTime: 0.07, tracer: "pellet", width: 0.01, impact: 0.6, smoke: 5, casing: true, recoilUp: 0.05, recoilSide: 0.012, kick: 2.2, shake: 0.02 },
   sniper: { flashSize: 1.7, flashLight: 40, flashTime: 0.06, tracer: "vapor", width: 0.03, impact: 2.2, smoke: 4, casing: true, recoilUp: 0.07, recoilSide: 0.01, kick: 2.6, shake: 0.028 },
-  melee: { flashSize: 0, flashLight: 0, flashTime: 0, tracer: "bullet", width: 0, impact: 0.8, smoke: 0, casing: false, recoilUp: 0, recoilSide: 0, kick: 0, shake: 0.006 },
   cannon: { flashSize: 2.2, flashLight: 55, flashTime: 0.09, tracer: "bullet", width: 0.03, impact: 2.5, smoke: 7, casing: false, recoilUp: 0.06, recoilSide: 0.012, kick: 2.4, shake: 0.03 },
-  pistol: { flashSize: 0.75, flashLight: 18, flashTime: 0.04, tracer: "bullet", width: 0.012, impact: 0.8, smoke: 0, casing: true, recoilUp: 0.02, recoilSide: 0.006, kick: 1.5, shake: 0.006 },
 };
 
 // Las armas de energía patean menos, no sueltan casquillos y dejan rayos de color
@@ -60,8 +58,6 @@ const ENERGY: Record<Category, Partial<WeaponFx>> = {
   smg: { tracer: "bolt", width: 0.035, flashSize: 0.6, flashTime: 0.05, impact: 0.8 },
   shotgun: { tracer: "beam", width: 0.03, flashSize: 1.7, flashTime: 0.1, impact: 0.8, smoke: 0 },
   sniper: { tracer: "rail", width: 0.09, flashSize: 1.6, flashTime: 0.12, impact: 2.6, smoke: 0 },
-  pistol: { tracer: "bolt", width: 0.04, flashSize: 0.7, flashTime: 0.06, impact: 1 },
-  melee: {},
   cannon: {},
 };
 

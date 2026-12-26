@@ -6,9 +6,9 @@ import { WebSocketTransport } from "@colyseus/ws-transport";
 import { Client, type Room } from "colyseus.js";
 import { ArenaRoom, FRAG_LIMIT, INTERMISSION_MS, REMATCH_DELAY_MS } from "../src/ArenaRoom";
 import { DT, KEY, MOVE_SPEED, SWITCH_TICKS, VISIBILITY_GRACE_MS } from "../../shared/src/constants";
-import { DEFAULT_MELEE, DEFAULT_PRIMARY, DEFAULT_PRIMARY2, DEFAULT_SECONDARY, WEAPON_MODELS, weaponStats } from "../../shared/src/weapons";
+import { CATEGORY_NAMES, DEFAULT_PRIMARY, DEFAULT_PRIMARY2, WEAPON_MODELS, weaponStats } from "../../shared/src/weapons";
 const WEAPON = weaponStats(DEFAULT_PRIMARY);
-const PISTOL = weaponStats(DEFAULT_SECONDARY);
+const ESCOPETA = weaponStats(DEFAULT_PRIMARY2);
 import type { SnapshotMsg } from "../../shared/src/protocol";
 
 const PORT = 2600 + Math.floor(Math.random() * 300);
@@ -199,33 +199,34 @@ test("cadencia de disparo limitada aunque se mande FIRE en cada input", async ()
   await a.room.leave().catch(() => {});
 });
 
-test("cambio de arma y pistola semiautomática: mantener el gatillo dispara solo una vez", async () => {
-  const a = await join("Pistolero");
+test("cambio de arma y escopeta semiautomática: mantener el gatillo dispara solo una vez", async () => {
+  const a = await join("Escopetero");
   const p = serverPlayer(a);
   Object.assign(p.move, { x: -27, y: 0, z: -12, vy: 0, onGround: true });
   let seq = 1;
-  a.room.send("input", { seq: seq++, keys: KEY.WEAPON3, yaw: 0, pitch: 0 });
+  a.room.send("input", { seq: seq++, keys: KEY.WEAPON2, yaw: 0, pitch: 0 });
   for (let i = 0; i < SWITCH_TICKS + 2; i++) {
     a.room.send("input", { seq: seq++, keys: 0, yaw: 0, pitch: 0 });
     await sleep(DT * 1000);
   }
-  assert.equal(p.weapon, 2);
-  // Gatillo mantenido 1 segundo: la pistola solo dispara una vez
+  assert.equal(p.weapon, 1);
+  assert.ok(ESCOPETA.semiAuto && ESCOPETA.fireIntervalTicks < 30);
+  // Gatillo mantenido 1 segundo: la escopeta solo dispara una vez
   for (let i = 0; i < 30; i++) {
     a.room.send("input", { seq: seq++, keys: KEY.FIRE, yaw: 0, pitch: 0 });
     await sleep(DT * 1000);
   }
   await sleep(200);
-  assert.equal(p.ammo[2], PISTOL.magazine - 1);
+  assert.equal(p.ammo[1], ESCOPETA.magazine - 1);
   assert.equal(p.ammo[0], WEAPON.magazine, "el rifle no se toca");
-  assert.equal(a.last!.you.weapon, 2);
+  assert.equal(a.last!.you.weapon, 1);
   await a.room.leave();
 });
 
-test("dos armas principales: la tecla 2 saca la segunda y cada una tiene su cargador", async () => {
+test("dos armas: la tecla 2 saca la segunda y cada una tiene su cargador", async () => {
   const a = await join("Doble", undefined, { primary: "f32fe06215", primary2: "3a5f98f75e" }); // AR-181 y SMG-M32
   const p = serverPlayer(a);
-  assert.deepEqual(p.loadout.slice(0, 2), ["f32fe06215", "3a5f98f75e"]);
+  assert.deepEqual(p.loadout, ["f32fe06215", "3a5f98f75e"]);
   const smg = weaponStats("3a5f98f75e");
   Object.assign(p.move, { x: -27, y: 0, z: -12, vy: 0, onGround: true });
   let seq = 1;
@@ -241,19 +242,18 @@ test("dos armas principales: la tecla 2 saca la segunda y cada una tiene su carg
   }
   a.room.send("input", { seq: seq++, keys: 0, yaw: 0, pitch: 0 });
   await sleep(200);
-  assert.ok(p.ammo[1] < smg.magazine, "la segunda principal gasta su cargador");
+  assert.ok(p.ammo[1] < smg.magazine, "la segunda gasta su cargador");
   assert.equal(p.ammo[0], WEAPON.magazine, "la primera no se toca");
   await a.room.leave();
 });
 
-test("equipamiento: el servidor rechaza armas inventadas o en la ranura equivocada", async () => {
-  const a = await join("Tramposo", undefined, { primary: "arma_inventada", primary2: "32838f1430", secondary: "f32fe06215", melee: "f32fe06215" });
+test("equipamiento: el servidor rechaza armas inventadas y las que ya no están en el juego", async () => {
+  const a = await join("Tramposo", undefined, { primary: "arma_inventada", primary2: "32838f1430", secondary: "32838f1430", melee: "778d3dfe4c" });
   const p = serverPlayer(a);
-  assert.equal(p.loadout.length, 4);
-  assert.equal(p.loadout[0], DEFAULT_PRIMARY, "arma desconocida -> la predeterminada");
-  assert.equal(p.loadout[1], DEFAULT_PRIMARY2, "una pistola no puede ir de segunda principal");
-  assert.equal(p.loadout[2], DEFAULT_SECONDARY, "un rifle no puede ir en la ranura de pistola");
-  assert.equal(p.loadout[3], DEFAULT_MELEE, "un rifle no es un arma blanca");
+  assert.deepEqual(p.loadout, [DEFAULT_PRIMARY, DEFAULT_PRIMARY2], "arma desconocida o quitada (una pistola) -> la predeterminada");
+  // las teclas 3 y 4 de antes (bits 2048 y 8192) ya no cambian de arma
+  for (const keys of [2048, 8192]) { a.room.send("input", { seq: keys, keys, yaw: 0, pitch: 0 }); await sleep(120); }
+  assert.equal(p.weapon, 0);
   await a.room.leave();
   // la misma arma dos veces: la segunda se cambia por otra
   const b = await join("Repetido", undefined, { primary: DEFAULT_PRIMARY2, primary2: DEFAULT_PRIMARY2 });
@@ -400,48 +400,13 @@ test("contenedores abiertos: se entra por la hoja abierta y el fondo detiene las
   assert.ok(Math.abs((s.z + t) - (c.z + c.d / 2 - 0.14)) < 0.05);
 });
 
-test("armas blancas: cada una con su forma de atacar (alcance y ancho del golpe)", () => {
-  const melee = WEAPON_MODELS.filter((m) => m.category === "melee");
-  assert.ok(melee.every((m) => m.meleeStyle), "todas las armas blancas tienen forma de atacar");
-  const slash = weaponStats("778d3dfe4c"), thrust = weaponStats("0c15905a8d"), sweep = weaponStats("48095b439e");
-  // la estocada llega más lejos pero es estrecha; el barrido es más ancho (coseno más bajo)
-  assert.ok(thrust.meleeRange > slash.meleeRange && thrust.meleeCone > slash.meleeCone);
-  assert.ok(sweep.meleeCone < slash.meleeCone && sweep.meleeRange === slash.meleeRange);
-});
-
-test("arma blanca: ranura 4, golpea de cerca, no gasta munición y da más velocidad", async () => {
-  const a = await join("Samurai", undefined, { melee: "778d3dfe4c" }); // katana (clase media)
-  const b = await join("Blanco3", a.room.roomId);
-  const pa = serverPlayer(a), pb = serverPlayer(b);
-  const k = weaponStats("778d3dfe4c");
-  assert.ok(k.meleeRange > 2 && k.speedK > 1);
-  Object.assign(pa.move, { x: -27, y: 0, z: -12, vy: 0, onGround: true, vx: 0, vz: 0 });
-  Object.assign(pb.move, { x: -27, y: 0, z: -10, vy: 0, onGround: true, vx: 0, vz: 0 }); // a 2 m
-  await sleep(400);
-  let seq = 0;
-  a.room.send("input", { seq: ++seq, keys: KEY.WEAPON4, yaw: Math.PI, pitch: 0 });
-  // mientras cambia de arma sigue mandando inputs, como un cliente de verdad (30 por segundo)
-  for (let i = 0; i < 18; i++) { await sleep(DT * 1000); a.room.send("input", { seq: ++seq, keys: 0, yaw: Math.PI, pitch: 0 }); }
-  await sleep(100);
-  assert.equal(a.last!.you.weapon, 3);
-  assert.equal(a.last!.you.ammo, -1, "el arma blanca no tiene munición");
-  a.room.send("input", { seq: ++seq, keys: KEY.FIRE, yaw: Math.PI, pitch: 0 });
-  await sleep(300);
-  const hit = a.events.find((e) => e.type === "hit");
-  assert.ok(hit, "el golpe debe acertar a 2 m");
-  assert.equal(hit!.msg.damage, k.damage);
-  assert.equal(pb.hp, 100 - k.damage);
-  // a 6 m no llega
-  Object.assign(pb.move, { x: -27, y: 0, z: -6 });
-  a.events.length = 0;
-  await sleep(900);
-  a.room.send("input", { seq: ++seq, keys: 0, yaw: Math.PI, pitch: 0 });
-  await sleep(100);
-  a.room.send("input", { seq: ++seq, keys: KEY.FIRE, yaw: Math.PI, pitch: 0 });
-  await sleep(300);
-  assert.ok(!a.events.find((e) => e.type === "hit"), "fuera de alcance no acierta");
-  await a.room.leave();
-  await b.room.leave();
+test("no quedan pistolas ni armas cuerpo a cuerpo: todas disparan y tienen cargador", () => {
+  assert.deepEqual(Object.keys(CATEGORY_NAMES).sort(), ["cannon", "rifle", "shotgun", "smg", "sniper"]);
+  for (const m of WEAPON_MODELS) {
+    assert.ok(m.category in CATEGORY_NAMES, m.name);
+    const w = weaponStats(m.id);
+    assert.ok(w.magazine > 0 && w.reloadTicks > 0 && w.range > 20, m.name);
+  }
 });
 
 test("cañón de cohetes: el proyectil viaja, explota y hace daño en área (también a su dueño)", async () => {

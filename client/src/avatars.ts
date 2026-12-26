@@ -2,8 +2,6 @@
 import * as THREE from "three";
 import { MAX_HP, PLAYER_HEIGHT, RESPAWN_MS } from "../../shared/src/constants";
 import { validLook, type Look } from "../../shared/src/gear";
-import { weaponModel, type MeleeStyle } from "../../shared/src/weapons";
-import type { WeaponHold } from "./agarre";
 import { buildCharacter, loadSkin, type Character } from "./dioses";
 import type { RagdollPush } from "./ragdoll";
 import { softSprite } from "./textures";
@@ -75,7 +73,7 @@ export class Avatar {
       const ch = this.char = buildCharacter(this.skin);
       if (!ch) return;
       this.body.add(ch.body);
-      if (this.pendingWeapon) { ch.holdWeapon(this.pendingWeapon, this.holdKind()); this.pendingWeapon = null; }
+      if (this.pendingWeapon) { ch.holdWeapon(this.pendingWeapon); this.pendingWeapon = null; }
     });
     // Sombra de contacto suave
     const blob = this.blob = new THREE.Mesh(
@@ -91,21 +89,14 @@ export class Avatar {
     this.group.add(this.tag);
   }
 
-  private holdKind(): WeaponHold {
-    const c = weaponModel(this.weaponId)?.category;
-    return c === "melee" ? "melee" : c === "pistol" ? "pistol" : "rifle";
-  }
-
   /** Pone el arma en sus manos (si el personaje aún no cargó, al estar listo). */
   setWeaponModel(o: THREE.Object3D) {
-    if (this.char) this.char.holdWeapon(o, this.holdKind());
+    if (this.char) this.char.holdWeapon(o);
     else this.pendingWeapon = o;
   }
 
   /** Disparó: pasa un momento a la postura de tiro (culata al hombro). */
   aimPulse() { this.char?.aim(1.8); }
-  /** Golpe con el arma blanca (los demás ven su forma de atacar). */
-  meleeSwing(style: MeleeStyle | undefined, seconds: number, variant: number) { this.char?.swing(style, seconds, variant); }
 
   setName(name: string) {
     if (name === this.name) return;

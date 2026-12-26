@@ -1,15 +1,12 @@
-// Puntos de agarre de las armas: dónde va cada mano y, en las blancas, hacia dónde mira el filo.
+// Puntos de agarre de las armas: dónde va cada mano.
 // Se calculan a partir de la forma del modelo (cañón hacia -Z, arriba +Y) y se guardan por modelo.
 import * as THREE from "three";
 
-export type WeaponHold = "rifle" | "pistol" | "melee";
-
 /**
- * Puntos de agarre de un arma (en su propio espacio: cañón o punta hacia -Z), medidos sobre su malla:
- *  - grip: empuñadura (la parte que sobresale hacia abajo detrás del cargador, o el mango);
- *  - fore: guardamanos, donde va la mano izquierda;
+ * Puntos de agarre de un arma (en su propio espacio: cañón hacia -Z), medidos sobre su malla:
+ *  - grip: empuñadura (la parte que sobresale hacia abajo detrás del cargador);
  *  - stock: final de la culata, que se apoya en el hombro;
- *  - grip2: segunda mano en armas blancas largas.
+ *  - hueco: centro del hueco del gatillo (null si no se ve uno claro).
  */
 // ---- Caché de los análisis de cada arma (todas las copias de un modelo comparten su geometría) ----
 const analysisCache = new WeakMap<object, Map<string, unknown>>();
@@ -38,12 +35,11 @@ function cached<T>(o: THREE.Object3D, tag: string, compute: () => T): T {
 }
 
 /** Puntos de agarre (se calculan una vez por modelo de arma: cada cambio de arma de un bot era un tirón). */
-export function gripPoints(o: THREE.Object3D, kind: WeaponHold) {
-  return cached(o, `grip:${kind}`, () => gripPointsRaw(o, kind));
+export function gripPoints(o: THREE.Object3D) {
+  return cached(o, "grip", () => gripPointsRaw(o));
 }
 
-function gripPointsRaw(o: THREE.Object3D, kind: WeaponHold) {
-  if (kind === "melee") return { ...gripFromPoints(surfacePoints(o).all, kind), hueco: null };
+function gripPointsRaw(o: THREE.Object3D) {
   o.updateMatrixWorld(true);
   const pts: THREE.Vector3[] = [];
   o.traverse((c) => {
@@ -53,7 +49,7 @@ function gripPointsRaw(o: THREE.Object3D, kind: WeaponHold) {
     const step = Math.max(1, Math.floor(pos.count / 6000));
     for (let i = 0; i < pos.count; i += step) pts.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld));
   });
-  const g = gripFromPoints(pts, kind), e = kind === "rifle" ? trasGatillo(o, pts) : null;
+  const g = gripFromPoints(pts), e = trasGatillo(o, pts);
   if (e) { g.grip.y = e.y; g.grip.z = e.z; }
   return { ...g, hueco: e && e.hueco };
 }
@@ -152,9 +148,8 @@ function trasGatillo(o: THREE.Object3D, pts: THREE.Vector3[]): { y: number; z: n
 }
 
 /**
- * Vértices del modelo (en coordenadas del mundo) más puntos a lo largo de las aristas largas: un mango
- * cilíndrico de pocos polígonos sólo tiene vértices en sus extremos, y sin estos puntos su tramo
- * central parecería vacío.
+ * Vértices del modelo (en coordenadas del mundo) más puntos a lo largo de las aristas largas: una pieza de
+ * pocos polígonos sólo tiene vértices en sus extremos, y sin estos puntos su tramo central parecería vacío.
  */
 function surfacePoints(o: THREE.Object3D, budget = 8000) {
   o.updateMatrixWorld(true);
@@ -166,7 +161,6 @@ function surfacePoints(o: THREE.Object3D, budget = 8000) {
     const step = Math.max(1, Math.floor(pos.count / budget));
     for (let i = 0; i < pos.count; i += step) pts.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld));
   }
-  const verts = pts.length;
   const seg = new THREE.Box3().setFromPoints(pts).getSize(new THREE.Vector3()).length() / 50;
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
   const along = (p: THREE.Vector3, q: THREE.Vector3) => {
@@ -186,111 +180,34 @@ function surfacePoints(o: THREE.Object3D, budget = 8000) {
       along(a, b); along(b, c); along(c, a);
     }
   }
-  return { verts: pts.slice(0, verts), all: pts };
+  return pts;
 }
 
-/**
- * Geometría de un arma blanca (punta hacia -Z, mango hacia +Z): empuñadura, largo y hacia qué lado
- * está el filo (vector perpendicular a la hoja). En hojas curvas (katana, khopesh) el filo es el lado
- * convexo; en hojas rectas, el lado más delgado (el lomo es más grueso). Si da igual (doble filo o
- * arma roma), devuelve el lado ancho de la hoja.
- */
-export function meleeGeometry(o: THREE.Object3D) {
-  return cached(o, "melee", () => meleeGeometryRaw(o));
-}
-
-function meleeGeometryRaw(o: THREE.Object3D) {
-  const { verts: pts, all } = surfacePoints(o);
-  const box = new THREE.Box3().setFromPoints(pts), L = box.max.z - box.min.z;
-  const grip = gripFromPoints(all, "melee").grip;
-  // la hoja: desde un poco antes de la empuñadura hasta casi la punta
-  const blade = pts.filter((p) => p.z < grip.z - 0.12 * L && p.z > box.min.z + 0.03 * L);
-  const edge = new THREE.Vector3(0, 1, 0);
-  if (blade.length < 20) return { grip, edge, length: L };
-  // ejes de la sección (plano XY): el ancho de la hoja y su grosor
-  let cx = 0, cy = 0;
-  for (const p of blade) { cx += p.x; cy += p.y; }
-  cx /= blade.length; cy /= blade.length;
-  let xx = 0, xy = 0, yy = 0;
-  for (const p of blade) { const x = p.x - cx, y = p.y - cy; xx += x * x; xy += x * y; yy += y * y; }
-  const ang = 0.5 * Math.atan2(2 * xy, xx - yy);
-  const w = new THREE.Vector3(Math.cos(ang), Math.sin(ang), 0); // ancho
-  const t = new THREE.Vector3(-w.y, w.x, 0); // grosor
-  // centro de cada tramo a lo largo del ancho: una hoja curva se aparta de la cuerda hacia el lado convexo
-  const N = 14, z0 = Math.min(...blade.map((p) => p.z)), z1 = Math.max(...blade.map((p) => p.z));
-  const lo = new Array<number>(N).fill(Infinity), hi = new Array<number>(N).fill(-Infinity);
-  for (const p of blade) {
-    const k = Math.min(N - 1, Math.max(0, Math.floor(((p.z - z0) / (z1 - z0 || 1)) * N)));
-    const u = p.x * w.x + p.y * w.y;
-    lo[k] = Math.min(lo[k], u); hi[k] = Math.max(hi[k], u);
-  }
-  const mid = lo.map((v, k) => (Number.isFinite(v) ? (v + hi[k]) / 2 : NaN));
-  const ks = mid.map((v, k) => [k, v] as const).filter(([, v]) => !Number.isNaN(v));
-  if (ks.length >= 4) {
-    const [k0, v0] = ks[0], [k1, v1] = ks[ks.length - 1];
-    let dev = 0, n = 0;
-    for (const [k, v] of ks.slice(1, -1)) { dev += v - (v0 + ((v1 - v0) * (k - k0)) / (k1 - k0)); n++; }
-    dev /= Math.max(1, n);
-    if (Math.abs(dev) > 0.01 * L) return { grip, edge: w.clone().multiplyScalar(Math.sign(dev)), length: L };
-  }
-  // hoja recta: el lado más delgado es el filo
-  let thickPos = 0, nPos = 0, thickNeg = 0, nNeg = 0;
-  for (const p of blade) {
-    const k = Math.min(N - 1, Math.max(0, Math.floor(((p.z - z0) / (z1 - z0 || 1)) * N)));
-    const half = (hi[k] - lo[k]) / 2 || 1, u = (p.x * w.x + p.y * w.y - mid[k]) / half;
-    const th = Math.abs(p.x * t.x + p.y * t.y - (cx * t.x + cy * t.y));
-    if (u > 0.55) { thickPos += th; nPos++; } else if (u < -0.55) { thickNeg += th; nNeg++; }
-  }
-  const tp = thickPos / Math.max(1, nPos), tn = thickNeg / Math.max(1, nNeg);
-  if (Math.abs(tp - tn) > 0.12 * Math.max(tp, tn)) edge.copy(w).multiplyScalar(tp < tn ? 1 : -1);
-  else edge.copy(w);
-  return { grip, edge, length: L };
-}
-
-/** Lo mismo que `gripPoints`, a partir de los vértices del arma (cañón hacia -Z, arriba +Y). */
-export function gripFromPoints(pts: THREE.Vector3[], kind: WeaponHold) {
+/** Empuñadura y culata a partir de los vértices del arma (cañón hacia -Z, arriba +Y). */
+function gripFromPoints(pts: THREE.Vector3[]) {
   const box = new THREE.Box3().setFromPoints(pts), size = box.getSize(new THREE.Vector3());
   const N = 40, low = new Array<number>(N).fill(Infinity), high = new Array<number>(N).fill(-Infinity);
-  const left = new Array<number>(N).fill(Infinity), right = new Array<number>(N).fill(-Infinity);
   for (const v of pts) {
     const k = Math.min(N - 1, Math.max(0, Math.floor(((v.z - box.min.z) / size.z) * N)));
     if (v.y < low[k]) low[k] = v.y;
     if (v.y > high[k]) high[k] = v.y;
-    if (v.x < left[k]) left[k] = v.x;
-    if (v.x > right[k]) right[k] = v.x;
   }
   const zAt = (k: number) => box.min.z + ((k + 0.5) / N) * size.z; // k = 0 en la boca del cañón
   const kOf = (f: number) => Math.min(N - 1, Math.max(0, Math.floor(f * N)));
   const midY = (k: number) => (Number.isFinite(low[k]) ? (low[k] + high[k]) / 2 : box.min.y + size.y / 2);
-  const midX = (k: number) => (Number.isFinite(left[k]) ? (left[k] + right[k]) / 2 : 0);
   const lowest = (f0: number, f1: number) => {
     let best = -1;
     for (let k = kOf(f0); k <= kOf(f1); k++) if (Number.isFinite(low[k]) && (best < 0 || low[k] < low[best] - 1e-4)) best = k;
     return best < 0 ? kOf((f0 + f1) / 2) : best;
   };
   const body = box.min.y + size.y * 0.62; // altura del cajón del arma
-  if (kind === "melee") {
-    const long = size.z > 0.75;
-    const kG = kOf(1 - (long ? 0.17 : Math.max(0.06, 0.1 * size.z)) / size.z);
-    // en el centro del mango (algunas armas no están centradas en X: el mango va de lado)
-    const grip = new THREE.Vector3(midX(kG), midY(kG), zAt(kG));
-    const kG2 = kOf(1 - 0.06 / size.z);
-    return { grip, grip2: long ? new THREE.Vector3(midX(kG2), midY(kG2), zAt(kG2)) : null, fore: null, stock: grip, gripLow: grip.y };
-  }
-  if (kind === "pistol") {
-    const kG = lowest(0.55, 0.97);
-    const grip = new THREE.Vector3(0, (low[kG] + body) / 2, zAt(kG));
-    return { grip, grip2: null, fore: null, stock: grip, gripLow: low[kG] };
-  }
-  // rifle: la empuñadura es lo más bajo entre el 55 % y el 86 % del largo (desde la boca)
+  // la empuñadura es lo más bajo entre el 55 % y el 86 % del largo (desde la boca)
   const kG = lowest(0.55, 0.86);
   const grip = new THREE.Vector3(0, (low[kG] + body) / 2, zAt(kG));
-  const kF = Math.max(kOf(0.12), kOf((grip.z - box.min.z - Math.min(0.36, size.z * 0.42)) / size.z));
-  const fore = new THREE.Vector3(0, (Number.isFinite(low[kF]) ? low[kF] : box.min.y + size.y * 0.4) + 0.012, zAt(kF));
   let kS = N - 1;
   while (kS > 0 && !Number.isFinite(low[kS])) kS--;
   const stock = new THREE.Vector3(0, midY(kS), box.max.z - 0.01);
-  return { grip, grip2: null, fore, stock, gripLow: low[kG] };
+  return { grip, stock };
 }
 
 /**
@@ -301,7 +218,7 @@ export function gripFromPoints(pts: THREE.Vector3[], kind: WeaponHold) {
  */
 export function puntoBajo(o: THREE.Object3D, z: number, grip: THREE.Vector3, tag: string, delante = 0): { y: number; z: number; alto: number } {
   return cached(o, `palma:${tag}:${delante}`, () => {
-    const pts = surfacePoints(o).all;
+    const pts = surfacePoints(o);
     const box = new THREE.Box3().setFromPoints(pts), N = 60, L = box.max.z - box.min.z, low = new Array<number>(N).fill(Infinity), high = new Array<number>(N).fill(-Infinity);
     for (const p of pts) { const k = Math.min(N - 1, Math.max(0, Math.floor(((p.z - box.min.z) / L) * N))); if (p.y < low[k]) low[k] = p.y; if (p.y > high[k]) high[k] = p.y; }
     const alto = box.max.y - box.min.y, z0 = Math.min(grip.z - 0.12, Math.max(box.min.z + Math.min(0.1, L * 0.12), z));

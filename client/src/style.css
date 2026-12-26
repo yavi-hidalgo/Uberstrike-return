@@ -472,9 +472,6 @@ kbd {
 #crosshair.k-smg .t, #crosshair.k-smg .ring, #crosshair.k-smg .dot { display: block; }
 #crosshair.k-smg .t { --len: 5px; }
 #crosshair.k-smg .ring { opacity: 0.45; border-width: 1px; }
-/* pistola: tres rayas (sin la de arriba) y punto */
-#crosshair.k-pistol .t2, #crosshair.k-pistol .t3, #crosshair.k-pistol .t4, #crosshair.k-pistol .dot { display: block; }
-#crosshair.k-pistol .t { --len: 7px; }
 /* escopeta: el cono de perdigones como círculo, con marcas cortas por fuera */
 #crosshair.k-shotgun .ring, #crosshair.k-shotgun .t, #crosshair.k-shotgun .dot { display: block; }
 #crosshair.k-shotgun .t { --len: 5px; }
@@ -491,8 +488,6 @@ kbd {
 /* minigun: anillo con rayas */
 #crosshair.k-minigun .ring, #crosshair.k-minigun .t, #crosshair.k-minigun .dot { display: block; }
 #crosshair.k-minigun .t { --len: 7px; }
-/* arma blanca: un punto un poco mayor */
-#crosshair.k-melee .dot { display: block; width: 5px; height: 5px; left: -2.5px; top: -2.5px; }
 
 #hitmarker {
   position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px; opacity: 0;

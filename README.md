@@ -30,7 +30,7 @@ Las texturas son escaneos fotográficos de Poly Haven (CC0) con color, relieve y
 
 ## Armería
 
-Antes de entrar eliges en el menú **dos armas principales** (distintas), una **pistola** y un **arma blanca**. Hay armas realistas y futuristas:
+Antes de entrar eliges en el menú **dos armas** distintas. Hay armas realistas y futuristas:
 
 | Tipo | Cómo se juega |
 |---|---|
@@ -38,7 +38,6 @@ Antes de entrar eliges en el menú **dos armas principales** (distintas), una **
 | Subfusil | Muy rápido, poco alcance |
 | Escopeta | 8 perdigones por disparo, demoledora de cerca |
 | Francotirador | Mucho daño, mira con zoom (clic derecho) |
-| Pistola | Semiautomática, arma de respaldo |
 
 Cada modelo tiene pequeñas diferencias de daño, cadencia y cargador; las futuristas pegan algo más fuerte con menos balas. El servidor valida la elección y calcula la dispersión de cada perdigón, así que no se puede hacer trampa con el arma. Los autores de los modelos están en [CREDITS.md](CREDITS.md).
 
@@ -78,8 +77,8 @@ Para jugar con alguien de tu misma red Wi-Fi, comparte la dirección "Network" q
 | Clic izquierdo | disparar |
 | `Espacio` | saltar |
 | `R` | recargar |
-| `1` / `2` / `3` / `4` | primera principal / segunda principal / pistola / arma blanca |
-| Rueda del ratón | arma siguiente (abajo) o anterior (arriba) |
+| `1` / `2` | primera arma / segunda arma |
+| Rueda del ratón | cambiar de arma |
 | Clic derecho | apuntar: más precisión y zoom, pero se camina más lento (los francotiradores usan mira telescópica) |
 | `Tab` | ver el marcador |
 | `Esc` | pausa: ajustes de sensibilidad y volumen, y salir al menú |

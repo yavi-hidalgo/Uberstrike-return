@@ -4,9 +4,6 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { bulletHoleSprite, flashSprite, softSprite } from "./textures";
 import { ParticlePool } from "./billboards";
 import type { Agarre, Brazos } from "./brazos";
-import { meleeGeometry, type WeaponHold } from "./agarre";
-import { bladeQuat, motionAt, styleOf, swingSeconds } from "./meleestyles";
-import type { MeleeStyle } from "../../shared/src/weapons";
 
 const gunmetal = () => new THREE.MeshStandardMaterial({ color: 0x2a2e33, metalness: 0.85, roughness: 0.36 });
 const polymerTan = () => new THREE.MeshStandardMaterial({ color: 0x8a7a5e, metalness: 0, roughness: 0.72 });
@@ -279,17 +276,13 @@ function rnd(x0: number, x1: number, y0: number, y1: number, z0: number, z1: num
 }
 
 const mArma = new THREE.Matrix4();
-const qTmp = new THREE.Quaternion();
+/** Giro del arma en reposo: se ve un poco su costado. */
+const YAW = 0.32, ROLL = -0.07, PITCH = -0.06;
 
 /** Arma en primera persona: balanceo al caminar, inercia, retroceso, recarga, cambio de arma y fogonazo. */
 export class ViewWeapon {
   readonly root = new THREE.Group(); // colgado de la cámara
-  private slots: ({ group: THREE.Group; muzzle: THREE.Object3D; ejector: THREE.Object3D; base: THREE.Vector3; kick: number; yaw?: number; roll?: number; pitch?: number; melee?: boolean; pivot?: THREE.Group; style?: MeleeStyle; agarre?: Agarre; recarga?: number } | null)[] = [null, null, null, null];
-  /** Golpe del arma blanca: 1 al empezar, baja a 0. */
-  private swingT = 0;
-  private swingDur = 0.3;
-  /** Variante del golpe en curso (los estilos alternan, por ejemplo, golpe y revés). */
-  private swingN = 0;
+  private slots: ({ group: THREE.Group; muzzle: THREE.Object3D; ejector: THREE.Object3D; base: THREE.Vector3; kick: number; agarre?: Agarre } | null)[] = [null, null];
   /** Segundos que lleva recargando (-1 si no). */
   private recargaT = -1;
   /** Brazos del dios elegido: se dibujan junto al arma y la siguen. */
@@ -338,7 +331,7 @@ export class ViewWeapon {
    * Coloca un modelo de arma (normalizado: cañón hacia -Z, centrado, tamaño real) en una ranura.
    * La posición se calcula con su tamaño para que cualquier arma quede bien encuadrada.
    */
-  setSlotModel(slot: number, model: THREE.Object3D, anchors: { size: THREE.Vector3; box: THREE.Box3; muzzle: THREE.Vector3; ejector: THREE.Vector3 }, opts: { kind?: WeaponHold; style?: MeleeStyle } = {}) {
+  setSlotModel(slot: number, model: THREE.Object3D, anchors: { size: THREE.Vector3; box: THREE.Box3; muzzle: THREE.Vector3; ejector: THREE.Vector3 }) {
     const old = this.slots[slot];
     if (old) this.root.remove(old.group);
     model.traverse((o) => { o.castShadow = false; o.receiveShadow = false; });
@@ -349,38 +342,14 @@ export class ViewWeapon {
     const ejector = new THREE.Object3D();
     ejector.position.copy(anchors.ejector);
     group.add(muzzle, ejector);
-    const len = anchors.size.z, kind = opts.kind ?? (len < 0.4 ? "pistol" : "rifle");
-    const agarre = this.brazos?.agarre(model, kind);
-    if (kind === "melee") {
-      // Arma blanca: cuelga de un pivote en la mano derecha; el golpe la hace girar desde ahí con el filo
-      // por delante, y el brazo la sigue.
-      const geo = meleeGeometry(model);
-      group.remove(model);
-      const orient = new THREE.Group();
-      // espacio del pivote: la hoja hacia +Y y el filo hacia +X
-      const a = new THREE.Vector3(0, 0, -1), e = geo.edge.clone().normalize();
-      orient.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(e, a, e.clone().cross(a))).invert();
-      model.position.copy(geo.grip).negate();
-      orient.add(model);
-      const pivot = new THREE.Group();
-      pivot.add(orient);
-      group.add(pivot);
-      group.visible = slot === this.current;
-      this.root.add(group);
-      this.slots[slot] = { group, muzzle, ejector, base: new THREE.Vector3(), kick: 0, melee: true, pivot, style: opts.style, agarre };
-      this.applyMeleePose(pivot, 1, opts.style);
-      return;
-    }
-    const pistol = kind === "pistol";
+    const len = anchors.size.z, agarre = this.brazos?.agarre(model);
     // Encuadre: la parte trasera del arma cerca de la cámara, el borde superior un poco por debajo
     // del centro de la pantalla y girada unos grados hacia dentro para que se vea su costado. Queda lo
     // bastante lejos para que se vean las dos manos.
-    const rear = pistol ? 0.33 : 0.16;
-    const top = pistol ? 0.075 : 0.05;
-    const base = new THREE.Vector3(pistol ? 0.13 : 0.15, -top - anchors.box.max.y, -(rear + len / 2));
+    const base = new THREE.Vector3(0.15, -0.05 - anchors.box.max.y, -(0.16 + len / 2));
     group.visible = slot === this.current;
     this.root.add(group);
-    this.slots[slot] = { group, muzzle, ejector, base, kick: pistol ? 0.14 : len > 1.05 ? 0.1 : 0.06, yaw: pistol ? 0.28 : 0.32, roll: -0.07, pitch: -0.06, agarre, recarga: pistol ? 0.05 : -0.01 };
+    this.slots[slot] = { group, muzzle, ejector, base, kick: len > 1.05 ? 0.1 : 0.06, agarre };
     if (slot === this.current) this.attachFlash();
   }
 
@@ -408,30 +377,6 @@ export class ViewWeapon {
   ejectorWorld(): THREE.Vector3 {
     const a = this.active();
     return a ? a.ejector.getWorldPosition(new THREE.Vector3()) : this.root.getWorldPosition(new THREE.Vector3());
-  }
-
-  /** Pose del arma blanca en la fase `ph` del golpe (0 = empieza, 1 = terminado / en reposo). */
-  private applyMeleePose(pivot: THREE.Group, ph: number, style: MeleeStyle | undefined) {
-    // la trayectoria depende de la forma de atacar del arma (ver meleestyles.ts); se acerca al centro lo
-    // justo para que la mano y el mango se vean
-    const m = styleOf(style);
-    const { a, b, t } = motionAt(m.variants[this.swingN % m.variants.length], ph);
-    pivot.quaternion.slerpQuaternions(bladeQuat(a), qTmp.copy(bladeQuat(b)), t);
-    const p = pivot.position.lerpVectors(a.p, b.p, t);
-    p.set(p.x - 0.08, p.y * 0.52, p.z * 0.6 - 0.27);
-  }
-
-  /**
-   * Golpe con el arma blanca (`interval`: segundos entre golpes). Devuelve en qué momentos (segundos
-   * desde ahora) la hoja corta el aire, para que el sonido coincida con la animación.
-   */
-  swing(interval: number): number[] {
-    const style = this.active()?.style;
-    const m = styleOf(style);
-    this.swingN = (this.swingN + 1) % 1024;
-    this.swingT = 1;
-    this.swingDur = swingSeconds(interval, style);
-    return m.whoosh[this.swingN % m.whoosh.length].map((t) => t * this.swingDur);
   }
 
   /** Fogonazo y golpe del arma, según su perfil de efectos. */
@@ -481,28 +426,17 @@ export class ViewWeapon {
     const sl = this.slideT;
     this.root.position.set(
       b.x * (1 - this.aimT) * (1 - ads * 0.92) + bobX + this.sway.x - this.reloadT * 0.05 + run * 0.03 + runX - sl * 0.025,
-      b.y - bobY + this.sway.y + this.reloadT * (a.recarga ?? 0) - this.switchT * 0.25 - this.aimT * 0.1 + (opts.onGround ? 0 : -0.015) + ads * 0.022 - run * 0.05 + runY - sl * 0.035,
+      b.y - bobY + this.sway.y - this.reloadT * 0.01 - this.switchT * 0.25 - this.aimT * 0.1 + (opts.onGround ? 0 : -0.015) + ads * 0.022 - run * 0.05 + runY - sl * 0.035,
       b.z + Math.min(1.4, k) * 0.045 + ads * 0.05,
     );
     const aimK = (1 - this.aimT) * (1 - ads * 0.9);
-    if (a.melee && a.pivot) {
-      // Tajo: tomar impulso sobre el hombro derecho, cortar en diagonal hacia abajo a la izquierda y volver
-      this.swingT = Math.max(0, this.swingT - dt / this.swingDur);
-      this.applyMeleePose(a.pivot, this.swingT > 0 ? 1 - this.swingT : 1, a.style);
-      this.root.position.set(bobX + this.sway.x + runX, -bobY + this.sway.y - this.switchT * 0.3 + (opts.onGround ? 0 : -0.015) - run * 0.03 + runY - sl * 0.04, 0);
-      this.root.rotation.set(-this.switchT * 0.8 + this.sway.y * 0.6 + runPitch, this.sway.x * 1.5 + runYaw, bobX * 2 + runRoll + sl * 0.3);
-      this.flash.visible = false;
-      this.flashLight.intensity = 0;
-      this.sostiene(a, dt, -1);
-      return;
-    }
     this.root.rotation.set(
-      k * a.kick * (1 - ads * 0.4) + this.reloadT * 0.3 - this.switchT * 0.8 + (a.pitch ?? 0) * aimK - run * 0.18 + runPitch + sl * 0.05,
-      this.sway.x * 1.5 + (a.yaw ?? 0) * aimK + run * 0.5 + runYaw,
-      this.reloadT * -0.4 + bobX * 2 + (a.roll ?? 0) * aimK - run * 0.25 + runRoll + sl * 0.35 * (1 - ads * 0.7),
+      k * a.kick * (1 - ads * 0.4) + this.reloadT * 0.3 - this.switchT * 0.8 + PITCH * aimK - run * 0.18 + runPitch + sl * 0.05,
+      this.sway.x * 1.5 + YAW * aimK + run * 0.5 + runYaw,
+      this.reloadT * -0.4 + bobX * 2 + ROLL * aimK - run * 0.25 + runRoll + sl * 0.35 * (1 - ads * 0.7),
     );
 
-    this.sostiene(a, dt, this.recargaT < 0 ? -1 : Math.min(1, this.recargaT / (opts.reloadSeconds ?? 1.5)));
+    this.sostiene(a, this.recargaT < 0 ? -1 : Math.min(1, this.recargaT / (opts.reloadSeconds ?? 1.5)));
     this.flashTime -= dt;
     if (this.flashTime <= 0) {
       this.flash.visible = false;
@@ -511,12 +445,11 @@ export class ViewWeapon {
   }
 
   /** Lleva las manos al arma tal como quedó en este cuadro. */
-  private sostiene(a: { group: THREE.Group; pivot?: THREE.Group; agarre?: Agarre }, dt: number, recarga: number) {
+  private sostiene(a: { group: THREE.Group; agarre?: Agarre }, recarga: number) {
     this.manos.visible = this.root.visible && !!a.agarre;
     if (!this.manos.visible) return;
     this.root.updateMatrix(); a.group.updateMatrix();
     mArma.multiplyMatrices(this.root.matrix, a.group.matrix);
-    if (a.pivot) { a.pivot.updateMatrix(); mArma.multiply(a.pivot.matrix); }
-    this.brazos!.coloca(mArma, a.agarre!, recarga, dt);
+    this.brazos!.coloca(mArma, a.agarre!, recarga);
   }
 }

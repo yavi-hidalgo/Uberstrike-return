@@ -1,4 +1,4 @@
-// Modelos 3D reales (Poly Haven, CC0): objetos del mapa, árboles, rocas, farolas y la pistola.
+// Modelos 3D reales (Poly Haven, CC0): objetos del mapa, árboles, rocas y farolas.
 import * as THREE from "three";
 import { ktx2Loader } from "./ktx";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -10,7 +10,7 @@ import { softSprite } from "./textures";
 const MODEL_FILES = [
   "Barrel_01", "barrel_03", "metal_jerrycan", "portable_generator", "utility_box_01", "utility_box_02",
   "metal_tool_chest", "barrel_stove", "wooden_crate_01", "Lantern_01", "street_lamp_02",
-  "rock_09", "stone_01", "fir_sapling", "service_pistol",
+  "rock_09", "stone_01", "fir_sapling",
 ] as const;
 
 const models = new Map<string, THREE.Object3D>();
@@ -134,23 +134,6 @@ export function buildProps(quality: "low" | "medium" | "high"): THREE.Group {
     warmLight(group, f.x + head.x, 3.1 + head.y, f.z + head.z, 9, 13, quality !== "low");
   }
   return group;
-}
-
-/** Pistola para primera persona: la variante con cachas de madera, sin cargadores sueltos. */
-export function pistolModel(): THREE.Object3D | null {
-  const src = models.get("service_pistol");
-  if (!src) return null;
-  const g = new THREE.Group();
-  for (const c of src.children) {
-    if (/_a$/.test(c.name) && !/magazine|bullet/.test(c.name)) g.add(c.clone(true));
-  }
-  if (g.children.length === 0) return null;
-  // Centrar en el origen (el modelo trae las dos variantes separadas)
-  const box = new THREE.Box3().setFromObject(g);
-  const c = box.getCenter(new THREE.Vector3());
-  g.children.forEach((ch) => ch.position.sub(new THREE.Vector3(c.x, box.min.y, c.z)));
-  g.traverse((o) => { o.castShadow = false; o.receiveShadow = false; });
-  return g;
 }
 
 /** ¿Hay modelos cargados? (si fallan, el mapa conserva sus versiones generadas por código). */

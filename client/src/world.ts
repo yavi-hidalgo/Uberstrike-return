@@ -22,7 +22,7 @@ import { Tracers } from "./tracers";
 import { GlowBatch } from "./billboards";
 import { weaponFx, type WeaponFx } from "./fx";
 import type { Look } from "../../shared/src/gear";
-import { WEAPON_MODELS, weaponModel } from "../../shared/src/weapons";
+import { WEAPON_MODELS } from "../../shared/src/weapons";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { N8AOPostPass } from "n8ao";
@@ -647,8 +647,7 @@ export class World {
     this.weapon.setBrazos(brazos);
     armas.forEach((o, slot) => {
       if (!o) return;
-      const def = weaponModel(loadout[slot]), kind = def?.category === "melee" ? "melee" : def?.category === "pistol" ? "pistol" : "rifle";
-      this.weapon.setSlotModel(slot, o, weaponAnchors(o), { kind, style: def?.meleeStyle });
+      this.weapon.setSlotModel(slot, o, weaponAnchors(o));
     });
   }
 
@@ -829,10 +828,6 @@ export class World {
     if (!lit) this.projLight.intensity = 0;
     if (this.boomT > 0) { this.boomT -= dt; this.boomLight.intensity = Math.max(0, 160 * (this.boomT / 0.22)); }
   }
-
-  /** Golpe del arma blanca en primera persona. */
-  /** Golpe propio con el arma blanca; devuelve cuándo corta el aire la hoja (segundos). */
-  swing(interval: number) { return this.weapon.swing(interval); }
 
   /** Número de daño flotando sobre el jugador al que se acertó, y salpicadura. */
   damageNumber(victimId: number, damage: number, headshot: boolean, kill: boolean) {
