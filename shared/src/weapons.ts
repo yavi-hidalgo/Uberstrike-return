@@ -26,8 +26,6 @@ export interface WeaponModel {
   meleeStyle?: MeleeStyle;
   /** Cañón: cohete o plasma (proyectil con explosión), riel (rayo) o minigun. */
   cannon?: CannonKind;
-  /** Pack de brazos animados en primera persona (los demás jugadores ven `thirdPerson`). */
-  arms?: { thirdPerson: string; back: number; up: number; arm: number; muzzle: [number, number, number] };
 }
 
 export interface WeaponStats {

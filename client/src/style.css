@@ -612,12 +612,17 @@ body:has(#scoreboard:not(.hidden)) #radar { display: none; }
 #air-bar.out em { color: #ffb3bf; }
 @keyframes airp { 50% { box-shadow: 0 0 0 4px rgba(255, 77, 106, 0.35); } }
 
-#bottom-right { position: absolute; right: 26px; bottom: 22px; text-align: right; display: grid; justify-items: end; }
+/* borde oscuro en las letras: detrás pasan el arma y los brazos, y así se leen sin taparlos */
+#bottom-right {
+  position: absolute; right: 26px; bottom: 22px; text-align: right; display: grid; justify-items: end;
+  text-shadow: 0 0 2px #060b16, 0 0 3px #060b16, 0 0 5px #060b16, 0 0 9px rgba(6, 11, 22, 0.9);
+}
+#bottom-right .weapon-name, #bottom-right #ammo-max { color: #c9d6ea; }
 .ammo-line { display: flex; align-items: baseline; gap: 6px; }
 #ammo { font-size: 58px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
 #ammo-max { font-size: 24px; color: var(--muted); font-weight: 600; }
 .weapon-name { font-size: 15px; letter-spacing: 3px; color: var(--muted); }
-.slots { display: flex; gap: 10px; font-size: 13px; letter-spacing: 1px; color: rgba(255, 255, 255, 0.4); margin-top: 2px; }
+.slots { display: flex; gap: 10px; font-size: 13px; letter-spacing: 1px; color: rgba(255, 255, 255, 0.72); margin-top: 2px; }
 .slots .active { color: var(--accent); }
 #reload { color: var(--accent); font-weight: 700; letter-spacing: 2px; font-size: 15px; }
 

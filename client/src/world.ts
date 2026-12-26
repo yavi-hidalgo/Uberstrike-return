@@ -16,7 +16,7 @@ import { ShotEffects, ViewWeapon } from "./weapon";
 import { Avatar } from "./avatars";
 import { buildProps, hasModel, loadPropModels } from "./props";
 import { weaponAnchors, weaponObject } from "./weaponmodels";
-import { ArmsViewModel } from "./fparms";
+import { loadBrazos } from "./brazos";
 import { photoTexturesReady, softSprite } from "./textures";
 import { Tracers } from "./tracers";
 import { GlowBatch } from "./billboards";
@@ -641,17 +641,15 @@ export class World {
     if (batch) this.scene.add(batch);
   }
 
-  /** Carga y coloca en primera persona el arma principal y la pistola elegidas. */
-  async equip(loadout: string[]) {
-    await Promise.all(loadout.map(async (id, slot) => {
-      const def = weaponModel(id);
-      if (def?.arms) {
-        const arms = await ArmsViewModel.load(def);
-        if (arms) { this.weapon.setSlotArms(slot, arms); return; }
-      }
-      const o = await weaponObject(id);
-      if (o) this.weapon.setSlotModel(slot, o, weaponAnchors(o), { melee: def?.category === "melee", style: def?.meleeStyle });
-    }));
+  /** Carga y coloca en primera persona los brazos del dios elegido y sus armas. */
+  async equip(loadout: string[], skin: string) {
+    const [brazos, ...armas] = await Promise.all([loadBrazos(skin), ...loadout.map((id) => weaponObject(id))]);
+    this.weapon.setBrazos(brazos);
+    armas.forEach((o, slot) => {
+      if (!o) return;
+      const def = weaponModel(loadout[slot]), kind = def?.category === "melee" ? "melee" : def?.category === "pistol" ? "pistol" : "rifle";
+      this.weapon.setSlotModel(slot, o, weaponAnchors(o), { kind, style: def?.meleeStyle });
+    });
   }
 
   /** Arma que lleva en la mano un rival (se carga la primera vez que se ve). */
@@ -694,7 +692,7 @@ export class World {
    * atraviesa las paredes, porque se dibuja encima del mundo.
    */
   private setupWeaponScene() {
-    this.weaponScene.add(this.weapon.root);
+    this.weaponScene.add(this.weapon.root, this.weapon.manos);
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.weaponScene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     this.weaponScene.environmentIntensity = 0.55;

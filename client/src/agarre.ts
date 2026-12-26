@@ -108,11 +108,10 @@ function meleeGeometryRaw(o: THREE.Object3D) {
   const { verts: pts, all } = surfacePoints(o);
   const box = new THREE.Box3().setFromPoints(pts), L = box.max.z - box.min.z;
   const grip = gripFromPoints(all, "melee").grip;
-  const { hilt, guardR } = hiltLength(all, grip, L);
   // la hoja: desde un poco antes de la empuñadura hasta casi la punta
   const blade = pts.filter((p) => p.z < grip.z - 0.12 * L && p.z > box.min.z + 0.03 * L);
   const edge = new THREE.Vector3(0, 1, 0);
-  if (blade.length < 20) return { grip, edge, length: L, hilt, guardR };
+  if (blade.length < 20) return { grip, edge, length: L };
   // ejes de la sección (plano XY): el ancho de la hoja y su grosor
   let cx = 0, cy = 0;
   for (const p of blade) { cx += p.x; cy += p.y; }
@@ -137,7 +136,7 @@ function meleeGeometryRaw(o: THREE.Object3D) {
     let dev = 0, n = 0;
     for (const [k, v] of ks.slice(1, -1)) { dev += v - (v0 + ((v1 - v0) * (k - k0)) / (k1 - k0)); n++; }
     dev /= Math.max(1, n);
-    if (Math.abs(dev) > 0.01 * L) return { grip, edge: w.clone().multiplyScalar(Math.sign(dev)), length: L, hilt, guardR };
+    if (Math.abs(dev) > 0.01 * L) return { grip, edge: w.clone().multiplyScalar(Math.sign(dev)), length: L };
   }
   // hoja recta: el lado más delgado es el filo
   let thickPos = 0, nPos = 0, thickNeg = 0, nNeg = 0;
@@ -150,33 +149,7 @@ function meleeGeometryRaw(o: THREE.Object3D) {
   const tp = thickPos / Math.max(1, nPos), tn = thickNeg / Math.max(1, nNeg);
   if (Math.abs(tp - tn) > 0.12 * Math.max(tp, tn)) edge.copy(w).multiplyScalar(tp < tn ? 1 : -1);
   else edge.copy(w);
-  return { grip, edge, length: L, hilt, guardR };
-}
-
-/**
- * Distancia desde la mano hasta donde termina el mango (la guarda, o donde el arma se ensancha) a lo
- * largo del arma, para que en primera persona esa parte nunca entre en la vista.
- */
-function hiltLength(pts: THREE.Vector3[], grip: THREE.Vector3, L: number) {
-  const N = 80, bin = L / N, zTop = grip.z + 0.05 * L;
-  const lo = Array.from({ length: N }, () => [Infinity, Infinity]), hi = Array.from({ length: N }, () => [-Infinity, -Infinity]);
-  for (const p of pts) {
-    const k = Math.floor((zTop - p.z) / bin);
-    if (k < 0 || k >= N) continue;
-    lo[k][0] = Math.min(lo[k][0], p.x); lo[k][1] = Math.min(lo[k][1], p.y);
-    hi[k][0] = Math.max(hi[k][0], p.x); hi[k][1] = Math.max(hi[k][1], p.y);
-  }
-  const span = lo.map((l, k) => (Number.isFinite(l[0]) ? Math.max(hi[k][0] - l[0], hi[k][1] - l[1]) : 0));
-  // ancho del mango alrededor de la mano (tramos con vértices dentro de ±5 % del largo)
-  const near = span.slice(0, Math.ceil((0.1 * L) / bin)).filter((v) => v > 0).sort((a, b) => a - b);
-  const gripW = near.length ? near[Math.floor(near.length / 2)] : 0.04;
-  const start = Math.ceil((0.05 * L) / bin);
-  let end = Math.floor((0.4 * L) / bin);
-  for (let k = start; k < N && k <= end; k++) if (span[k] > 1.7 * gripW) { end = k; break; }
-  const d = (end + 1) * bin - 0.05 * L; // desde la mano hasta el borde lejano de ese tramo
-  // radio de la guarda (lo más ancho del mango), para el margen con el borde de la pantalla
-  const guardR = Math.min(0.2, Math.max(0.03, Math.max(...span.slice(0, end + 1)) / 2));
-  return { hilt: Math.min(0.55, Math.max(0.16, d + 0.04 * L)), guardR };
+  return { grip, edge, length: L };
 }
 
 /** Lo mismo que `gripPoints`, a partir de los vértices del arma (cañón hacia -Z, arriba +Y). */
@@ -227,21 +200,22 @@ export function gripFromPoints(pts: THREE.Vector3[], kind: WeaponHold) {
 
 /**
  * Dónde apoya la palma izquierda en un arma larga: la altura de la parte de abajo cerca de `z`. Si ahí está
- * el cargador o una empuñadura delantera, busca el tramo liso más cercano; nunca pasa de la boca.
+ * el cargador o una empuñadura delantera, busca el tramo liso más cercano; nunca pasa de la boca. Evita el
+ * cañón pelado si cerca hay guardamanos. `alto`: cuánto mide el arma de abajo arriba en ese punto.
  */
-export function puntoBajo(o: THREE.Object3D, z: number, grip: THREE.Vector3, tag: string): { y: number; z: number } {
+export function puntoBajo(o: THREE.Object3D, z: number, grip: THREE.Vector3, tag: string): { y: number; z: number; alto: number } {
   return cached(o, `palma:${tag}`, () => {
     const pts = surfacePoints(o).all;
-    const box = new THREE.Box3().setFromPoints(pts), N = 60, L = box.max.z - box.min.z, low = new Array<number>(N).fill(Infinity);
-    for (const p of pts) { const k = Math.min(N - 1, Math.max(0, Math.floor(((p.z - box.min.z) / L) * N))); if (p.y < low[k]) low[k] = p.y; }
+    const box = new THREE.Box3().setFromPoints(pts), N = 60, L = box.max.z - box.min.z, low = new Array<number>(N).fill(Infinity), high = new Array<number>(N).fill(-Infinity);
+    for (const p of pts) { const k = Math.min(N - 1, Math.max(0, Math.floor(((p.z - box.min.z) / L) * N))); if (p.y < low[k]) low[k] = p.y; if (p.y > high[k]) high[k] = p.y; }
     const alto = box.max.y - box.min.y, z0 = Math.min(grip.z - 0.12, Math.max(box.min.z + Math.min(0.1, L * 0.12), z));
-    let mejor = { y: grip.y + 0.06, z: z0 }, coste = Infinity;
+    let mejor = { y: grip.y + 0.06, z: z0, alto: 0.08 }, coste = Infinity;
     for (let k = 0; k < N; k++) {
       const zk = box.min.z + ((k + 0.5) / N) * L, y = low[k];
       if (!Number.isFinite(y) || zk > grip.z - 0.1 || zk < box.min.z + 0.05) continue;
-      // cuesta alejarse del sitio de siempre y que cuelgue algo (cuanto más bajo respecto a lo alto del arma)
-      const c = Math.abs(zk - z0) + Math.max(0, (box.max.y - y) / alto - 0.55) * 0.5;
-      if (c < coste) { coste = c; mejor = { y, z: zk }; }
+      // cuesta alejarse del sitio de siempre, que cuelgue algo (cuanto más bajo respecto a lo alto del arma) y lo delgado
+      const c = Math.abs(zk - z0) + Math.max(0, (box.max.y - y) / alto - 0.55) * 0.5 + Math.max(0, 0.05 - (high[k] - y)) * 5;
+      if (c < coste) { coste = c; mejor = { y, z: zk, alto: high[k] - y }; }
     }
     return mejor;
   });

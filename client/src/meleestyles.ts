@@ -45,7 +45,7 @@ const cutDir = (from: THREE.Vector3, to: THREE.Vector3) => to.clone().sub(from).
 interface Pose { b: THREE.Vector3; p: THREE.Vector3 }
 
 /** Mitad del campo de visión del arma en primera persona (su cámara es de 60°) y proporción de referencia. */
-export const VIEW_TAN = Math.tan((60 * Math.PI) / 360);
+const VIEW_TAN = Math.tan((60 * Math.PI) / 360);
 const ASPECT = 16 / 9;
 
 /**

@@ -192,7 +192,7 @@ const menu = createMenu($("menu"), {
     sfx.unlock();
     await worldReady;
     menu.setBusy("Preparando armas…");
-    await world.equip(loadout);
+    await world.equip(loadout, look.skin);
     await world.prewarm(); // armas en primera persona: listas antes del primer cambio de arma
     menu.setBusy("Conectando…");
     await connect(st.name.trim() || "Jugador", roomId);

@@ -49,7 +49,7 @@ export interface Movimiento {
 }
 
 // ---------- Datos de cada dios ----------
-type TipoArma = "nada" | "ak" | "rail" | "revolver" | "hoja";
+export type TipoArma = "nada" | "ak" | "rail" | "revolver" | "hoja";
 type Conjunto = "corre" | "quieto" | "apunta";
 interface CrudoArriba { dur: number; vel: number; e: number; dedos: [number[], number[]]; corre: number[]; quieto: number[]; apunta?: number[]; arma?: Partial<Record<Conjunto, number[]>>; izq?: Partial<Record<Conjunto, number[]>>; tronco?: number[] }
 interface Crudo {
@@ -75,12 +75,22 @@ const GA = [3, 7, 11, 15, 19, 23, 27, 31, 35, 39], GB = [3, 7, 11, 18, 22, 26];
  * Armas con las que se resolvieron los agarres: su empuñadura y, desde ella, dónde apoya la palma izquierda
  * (`palma`: a qué distancia hacia la boca se busca; `y`, `z`: el apoyo encontrado en esa arma).
  */
-const REF: Record<Exclude<TipoArma, "nada">, { grip: THREE.Vector3; palma: number; y: number; z: number }> = {
+export const REF: Record<Exclude<TipoArma, "nada">, { grip: THREE.Vector3; palma: number; y: number; z: number }> = {
   ak: { grip: new THREE.Vector3(0, -0.0297, 0.1781), palma: -0.3563, y: 0.0685, z: -0.3602 },
   rail: { grip: new THREE.Vector3(0, -0.0631, 0.1094), palma: -0.375, y: 0.0116, z: -0.3698 },
   revolver: { grip: new THREE.Vector3(0, -0.019, 0.0371), palma: 0, y: 0, z: 0 },
   hoja: { grip: new THREE.Vector3(0, -0.0129, 0.3375), palma: 0, y: 0, z: 0 },
 };
+
+/** Con qué agarre se lleva un arma: las largas con la empuñadura adelantada (francotiradores, cañones) van como el fusil de riel. */
+export function tipoAgarre(kind: WeaponHold, pts: { grip: THREE.Vector3; stock: THREE.Vector3 }): Exclude<TipoArma, "nada"> {
+  if (kind === "melee") return "hoja";
+  if (kind === "pistol") return "revolver";
+  return pts.stock.z - pts.grip.z > 0.4 ? "rail" : "ak";
+}
+
+/** Cuánto se cierran los dedos de la mano izquierda según lo grueso que es el guardamanos (0 = como en el fusil, 1 = puño). */
+export const cierre = (alto: number) => Math.min(1, Math.max(0, (0.075 - alto) / 0.04));
 
 const f32 = (a: number[], e: number) => Float32Array.from(a, (x) => x / e);
 const plantillas = new Map<string, Promise<Plantilla | null>>();
@@ -244,8 +254,10 @@ class Dios implements Character {
   }
   private mallas: THREE.SkinnedMesh[];
 
-  private dedos() {
+  /** Postura de los dedos con el arma actual; `puno` cierra más la izquierda sobre los cañones finos. */
+  private dedos(puno = 0) {
     this.p.arriba[this.tipo].dedos.forEach((d, l) => DEDOS.forEach((n, i) => this.h[n + "DI"[l]].quaternion.fromArray(d, i * 4)));
+    if (puno > 0) { const c = this.p.arriba.hoja.dedos[0]; DEDOS.forEach((n, i) => this.h[n + "I"].quaternion.slerp(q1.set(c[i * 4], -c[i * 4 + 1], -c[i * 4 + 2], c[i * 4 + 3]).normalize(), puno)); }
   }
 
   dispose() { this.esq.dispose(); }
@@ -345,9 +357,7 @@ class Dios implements Character {
     this.sujeta = null; this.golpe = null; this.resueltas.clear();
     if (!o) { this.tipo = "nada"; this.dedos(); return; }
     const pts = gripPoints(o, kind);
-    let tipo: Exclude<TipoArma, "nada"> = kind === "melee" ? "hoja" : kind === "pistol" ? "revolver" : "ak";
-    // las armas largas con la empuñadura adelantada (francotiradores, cañones) van como el fusil de riel
-    if (kind === "rifle" && pts.stock.z - pts.grip.z > 0.4) tipo = "rail";
+    const tipo = tipoAgarre(kind, pts);
     this.tipo = tipo; this.dedos();
     const A = this.p.arriba[tipo], ref = REF[tipo];
     // la palma izquierda va bajo el guardamanos de esta arma (sin meterse en el cargador)
@@ -355,6 +365,7 @@ class Dios implements Character {
     if (A.izq) {
       const s = puntoBajo(o, pts.grip.z + ref.palma, pts.grip, tipo);
       this.izqMueve.set(0, s.y - pts.grip.y - ref.y, s.z - pts.grip.z - ref.z).multiplyScalar(A.e);
+      this.dedos(cierre(s.alto));
     }
     // `sujeta` mira a +Z (así espera el arma la caída por física); dentro, el arma con su cañón a -Z
     const g = new THREE.Group(), vuelta = new THREE.Group();
