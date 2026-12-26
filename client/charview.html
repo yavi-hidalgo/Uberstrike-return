@@ -12,6 +12,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { buildCharacter, loadSkin } from "/src/dioses.ts";
 import { weaponObject } from "/src/weaponmodels.ts";
 import { ATAQUES } from "/src/golpes.ts";
+import { CARRERAS } from "/src/carreras.ts";
 import { initKTX2 } from "/src/ktx.ts";
 const q = new URLSearchParams(location.search), W = +(q.get("w") || 300), H = +(q.get("h") || 420);
 const celdas = (q.get("c") || "fuego;aire;agua;tierra").split(";").map((x) => { const [dios, ...r] = x.split(","); return { dios, ...Object.fromEntries(r.map((y) => { const [k, v] = y.split("="); return [k, v ?? "1"]; })) }; });
@@ -31,7 +32,9 @@ for (let i = 0; i < celdas.length; i++) {
   else if (c.arma) { const o = await weaponObject(c.arma); if (o) ch.holdWeapon(o); await new Promise((r) => setTimeout(r, 350)); }
   const m = { speed: n("vel"), airborne: !!n("aire"), slide: n("desliza"), swim: n("nada"), dir: (n("dir") * Math.PI) / 180 };
   if (n("apunta")) ch.aim(100);
+  if (c.correr) ch.estilo(CARRERAS.find((x) => x.id === c.correr) ?? null);
   const pasos = 60, t = n("t", 1.5); for (let j = 0; j < pasos; j++) ch.update(t / pasos, m);
+  if (c.fase !== undefined) { for (let j = 0; j < 40; j++) { ch.fase = n("fase"); ch.update(1e-6, m); ch.esq.giros.set(ch.f); } }
   s.add(ch.body);
   if (c.golpe) { const a = ATAQUES.find((x) => x.id === c.ataque) ?? ATAQUES[0], N = Math.round(n("golpe") * a.dura * 120); ch.attack(null, true); for (let j = 0; j < 30; j++) ch.update(1 / 60, m); if (N) ch.attack(a, true); for (let j = 0; j < N; j++) ch.update(1 / 120, m); s.updateMatrixWorld(true);
     const V = (x) => ch.body.getObjectByName(x).getWorldPosition(new THREE.Vector3()), g = (a, b, c) => { const p = V(b), u = V(a).sub(p), v = V(c).sub(p); return Math.round(180 - (u.angleTo(v) * 180) / Math.PI); }, f = ch.filo.punta.clone().applyMatrix4(ch.filo.grupo.matrixWorld);

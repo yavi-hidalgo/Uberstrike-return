@@ -4,7 +4,7 @@
 <body style="margin:0;background:#111">
 <!-- Herramienta de desarrollo: muestra las armas y los brazos tal como se ven en primera persona.
      Uso: /viewmodel.html?c=<celda>;<celda>…&w=640&h=360&cols=3  (sin `c`, una arma de cada tipo)
-     Celda: fuego,id=<arma, o "hoja">[,ataque=<id>,golpe=momento 0..1][,estado=quieto|corre|ads|desliza|salta][,rec=0..1]
+     Celda: fuego,id=<arma, o "hoja">[,ataque=<id>,golpe=momento 0..1][,correr=<id>,fase=0..1][,estado=quieto|corre|ads|desliza|salta][,rec=0..1]
            [,vista=izq|der|arriba|abajo|frente] [,mano=izq|der][,dist=m] (cámara por fuera, para revisar muñecas y codos) -->
 
 <canvas id="out"></canvas>
@@ -14,6 +14,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { ViewWeapon } from "/src/weapon.ts";
 import { loadBrazos } from "/src/brazos.ts";
 import { ATAQUES } from "/src/golpes.ts";
+import { CARRERAS } from "/src/carreras.ts";
 import { weaponAnchors, weaponObject } from "/src/weaponmodels.ts";
 import { WEAPON_MODELS } from "../shared/src/weapons.ts";
 
@@ -44,7 +45,9 @@ for (const [i, c] of celdas.entries()) {
   if (o) vw.setSlotModel(0, o, weaponAnchors(o));
   if (c.id === "hoja") { await vw.setHoja(c.dios); vw.setWeapon(2); }
   const e = c.estado ?? "quieto", rec = +(c.rec ?? -1), paso = (dt, reloading) => vw.update(dt, { speed: e === "corre" ? 8 : 0, onGround: e !== "salta", lookDX: 0, lookDY: 0, reloading, visible: true, aiming: false, ads: e === "ads", sprinting: e === "corre", sliding: e === "desliza" ? 1 : 0, reloadSeconds: 2 });
+  if (c.correr) vw.estilo(CARRERAS.find((x) => x.id === c.correr) ?? null);
   for (let k = 0; k < 60; k++) paso(1 / 60, false);
+  if (c.fase !== undefined) { vw.bobT = 2 * Math.PI * +c.fase; paso(1e-6, false); }
   if (rec >= 0) for (let k = 0; k < Math.round(rec * 120); k++) paso(1 / 60, true);
   if (c.golpe) { const a = ATAQUES.find((x) => x.id === c.ataque) ?? ATAQUES[0]; vw.attack(a); for (let k = 0; k < Math.round(+c.golpe * a.dura * 120); k++) paso(1 / 120, false); }
   if (c.saca) { vw.setWeapon(0); vw.setWeapon(2); for (let k = 0; k < Math.round(+c.saca * 120); k++) paso(1 / 120, false); }

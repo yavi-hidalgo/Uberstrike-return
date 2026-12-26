@@ -4,6 +4,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { bulletHoleSprite, flashSprite, softSprite } from "./textures";
 import { ParticlePool } from "./billboards";
 import type { Agarre, Brazos } from "./brazos";
+import type { Carrera } from "./carreras";
 import { HOJA_SLOT } from "../../shared/src/weapons";
 import { Estela, type Filo } from "./filo";
 import { ATAQUES, corte, curvasDe, NM, REPOSO as MANO_REPOSO, type Ataque } from "./golpes";
@@ -429,6 +430,9 @@ export class ViewWeapon {
     this.flashLight.intensity = fx.flashLight;
   }
 
+  /** Manera de correr con la hoja (`null`: la de siempre). */
+  estilo(c: Carrera | null) { this.carrera = c; }
+  private carrera: Carrera | null = null;
   /** Ataque `n` con la hoja (los de `GOLPES`, en el mismo orden). */
   swing(n: number) { this.attack(ATAQUES[n] ?? ATAQUES[0]); }
   attack(a: Ataque) {
@@ -501,7 +505,10 @@ export class ViewWeapon {
     const g = this.ataque, t = this.golpeT, w = g ? rampa(0, 0.12, t) * (1 - rampa(0.85, 1, t)) : 0;
     // corriendo, el brazo se mece con los pasos; quieto, respira
     const run = rampa(0, 1, this.sprintT), s = Math.sin(this.bobT), sube = Math.abs(Math.cos(this.bobT)), paso = run * moving, aire = Math.sin(RELOJ.value * 1.5) * (1 - moving);
-    hP.lerpVectors(REPOSO.p, HOMBRO.p, run); hC.lerpVectors(REPOSO.codo, HOMBRO.codo, run); hQ.slerpQuaternions(giro(REPOSO), giro(HOMBRO), run);
+    if (this.carrera && run > 0) {
+      const [p, h, m, c] = this.carrera.mano(s, 2 * sube * sube * (moving > 0.05 ? 1 : 0)); b.giro(hA.fromArray(h).normalize(), hB.fromArray(m).normalize(), gQ);
+      hP.lerpVectors(REPOSO.p, gP.fromArray(p), run); hC.lerpVectors(REPOSO.codo, gC.fromArray(c), run); hQ.slerpQuaternions(giro(REPOSO), gQ, run);
+    } else { hP.lerpVectors(REPOSO.p, HOMBRO.p, run); hC.lerpVectors(REPOSO.codo, HOMBRO.codo, run); hQ.slerpQuaternions(giro(REPOSO), giro(HOMBRO), run); }
     if (w > 0) {
       const m = curvasDe(g!).mano.en(t, this.mano);
       gP.fromArray(m, 0); gC.fromArray(m, 9); b.giro(hA.fromArray(m, 3).normalize(), hB.fromArray(m, 6).normalize(), gQ);

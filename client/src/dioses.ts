@@ -13,6 +13,7 @@ import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { DEFAULT_SKIN, SKINS } from "../../shared/src/gear";
 import { gripPoints, puntoBajo } from "./agarre";
 import { cargaFilo, creaFilo, Estela, type Filo } from "./filo";
+import { cicloDe, MUESTRAS, NR, pliegue, velocidad, type Carrera } from "./carreras";
 import { ATAQUES, corte, curvasDe, GUARDIA_PLANA, NC, type Ataque } from "./golpes";
 import { RELOJ, efectosDios, type Efectos } from "./halos";
 import { ktx2Loader } from "./ktx";
@@ -31,6 +32,8 @@ export interface Character {
   swing(n: number): void;
   /** Hace un ataque con la hoja; `guardia`: entre golpe y golpe se queda en guardia. */
   attack(a: Ataque | null, guardia?: boolean): void;
+  /** Manera de correr con la hoja (`null`: la de siempre). */
+  estilo(c: Carrera | null): void;
   /** Pasa a la postura de tiro durante unos segundos (por ejemplo, al disparar). */
   aim(seconds?: number): void;
   /** Al morir: el cuerpo cae por física y el arma se suelta. */
@@ -432,6 +435,8 @@ class Dios implements Character {
   /** Cuánto manda el ataque en las piernas y cuánto se doblan (abre el faldón). */
   private wPiernas = 0; private dobla = 0; private pc = new Float32Array(NC);
   private menudos: THREE.Object3D[];
+  /** Manera de correr elegida, su ciclo y el faldón de cada momento. */
+  private carrera: { c: Carrera; ciclo: Arr; falda: Arr } | null = null; private pr = new Float32Array(NR);
 
   constructor(private p: Plantilla) {
     const H = p.crudo.huesos, falda = new THREE.Bone(), lista: THREE.Bone[] = [];
@@ -479,14 +484,19 @@ class Dios implements Character {
     // al ir de lado la cadera gira hacia donde va; hacia atrás, las piernas corren al revés
     const dir = m.dir ?? 0, atras = Math.abs(dir) > 1.75, lado = atras ? dir - Math.sign(dir) * Math.PI : dir;
     this.rumbo = ir(this.rumbo, vel > 0.6 && des < 0.5 ? Math.max(-0.95, Math.min(0.95, lado)) : 0, 9);
-    const ritmo = Math.min(1.5, Math.max(0.55, Math.pow(Math.max(vel, 0.01) / A.vel, 0.62)));
-    this.fase = (this.fase + (dt / A.dur) * ritmo * (atras ? -1 : 1) + 1) % 1;
+    const est = this.tipo === "hoja" ? this.carrera : null, natural = est ? velocidad(est.c.paso) : A.vel, dur = est ? 1 / est.c.paso.hz : A.dur;
+    const ritmo = (this.ritmo = Math.min(1.5, Math.max(0.55, Math.pow(Math.max(vel, 0.01) / natural, 0.62))));
+    this.fase = (this.fase + (dt / dur) * ritmo * (atras ? -1 : 1) + 1) % 1;
 
     // --- cadera, tronco, cabeza, piernas y faldón ---
     const C = p.abajo.corre, x = this.fase * C.n, i0 = Math.floor(x) % C.n, i1 = (i0 + 1) % C.n, t = x - Math.floor(x), nf = f.length;
     const base = p.abajo[this.tipo === "nada" ? "quieto" : "guardia"];
     mezcla(a, C.d, i0 * NA, C.d, i1 * NA, t, NA, GA);
     for (let i = 0; i < nf; i++) f[i] = C.f[i0 * nf + i] + (C.f[i1 * nf + i] - C.f[i0 * nf + i]) * t;
+    if (est) { // el faldón que pide esta manera de correr
+      const M = est.falda, y = this.fase * MUESTRAS, m0 = Math.floor(y) % MUESTRAS, m1 = (m0 + 1) % MUESTRAS, u = y - Math.floor(y);
+      for (let i = 0; i < nf; i++) f[i] = M[m0 * nf + i] + (M[m1 * nf + i] - M[m0 * nf + i]) * u;
+    }
     const pon = (c: Ciclo, k: number, w: number) => {
       if (w < 0.002) return;
       mezcla(a, a, 0, c.d, k * NA, w, NA, GA);
@@ -539,6 +549,7 @@ class Dios implements Character {
       h["Ante" + s].quaternion.fromArray(b, w + 7); h["Mano" + s].quaternion.fromArray(b, w + 11);
     }
     this.arma(wc, wa);
+    if (est) this.corre(est.ciclo, this.wCorre * (1 - this.wAire) * (1 - des) * (1 - nado), 1 - wa);
     this.actua(dt, (1 - this.wCorre) * (1 - this.wAire) * (1 - des) * (1 - nado));
     this.hombreras();
     this.brilla(dt);
@@ -606,7 +617,7 @@ class Dios implements Character {
       if (!this.enGuardia) w = (e + (1 - e) * suave(0, 0.15, t)) * (1 - suave(0.8, 1, t));
     } else { pc.set(GUARDIA_PLANA); const s = Math.sin(this.reloj * 1.7); pc[19] += 0.004 * s; pc[25] += 0.012 * s; }
     this.peso = w;
-    const h = this.h, C = this.p.cuerpo, wp = (this.wPiernas = w * libre), dir = (i: number, o: THREE.Vector3) => o.fromArray(pc, i).normalize();
+    const h = this.h, C = this.p.cuerpo, wp = (this.wPiernas = w * libre);
     const giros = (i: number, o: THREE.Quaternion) => o.setFromEuler(eul.set(-pc[i + 1], pc[i], -pc[i + 2], "YXZ"));
     // cadera, tronco y cabeza
     giros(21, qCad); giros(24, qPec);
@@ -622,12 +633,17 @@ class Dios implements Character {
     h.Cintura.quaternion.slerp(q1.copy(q3).invert().multiply(qCin), w);
     h.Pecho.quaternion.slerp(q1.copy(qCin).invert().multiply(qPec), w);
     q1.slerpQuaternions(UNO, qPec, 0.3); h.Cabeza.quaternion.slerp(q2.copy(qPec).invert().multiply(q1), w);
-    // brazos, desde el espacio del cuerpo al del pecho
-    const inv = qArma.copy(qPec).invert();
+    this.brazos(pc, qArma.copy(qPec).invert(), w);
+  }
+  /** Brazos a partir de sus direcciones; `inv` las lleva al espacio del pecho. */
+  private brazos(pc: Arr, inv: THREE.Quaternion, w: number, carrera = false) {
+    const h = this.h, C = this.p.cuerpo, dir = (i: number, o: THREE.Vector3) => o.fromArray(pc, i).normalize();
     for (let l = 0; l < 2; l++) {
       const B = C.brazos[l], s = "DI"[l], i = l ? 12 : 0, u = dir(i, aU).applyQuaternion(inv), f = dir(i + 3, aF).applyQuaternion(inv);
       // el plano en que dobla el codo (con el brazo casi recto, el natural: el codo abajo y afuera)
-      aN.copy(f).addScaledVector(u, -f.dot(u)); aP.set(l ? 0.5 : -0.5, 0.85, -0.1).applyQuaternion(inv); aN.addScaledVector(aP.addScaledVector(u, -aP.dot(u)), 0.12);
+      aN.copy(f).addScaledVector(u, -f.dot(u));
+      if (carrera) aP.fromArray(pliegue([u.x, u.y, u.z], l ? -1 : 1)); else aP.set(l ? 0.5 : -0.5, 0.85, -0.1).applyQuaternion(inv);
+      aN.addScaledVector(aP.addScaledVector(u, -aP.dot(u)), 0.12);
       aN.crossVectors(u, aN).normalize();
       marco(u, aN, qB).multiply(B.codo); marco(f, aN, qE).multiply(B.codoA);
       if (l) qM.copy(B.mano);
@@ -646,17 +662,63 @@ class Dios implements Character {
   }
   /** Para revisar posturas: giro del antebrazo en radianes: 0 con el pulgar arriba, + palma abajo, - palma arriba (hasta ±1,5). */
   torsion = 0;
-  /** Lleva un pie a su sitio en el suelo: la rodilla dobla hacia donde miran la cadera y el pie. `aC`: cadera; `qCad`: su giro. */
+  /** Metros por segundo que avanzan los pies ahora mismo (para que el suelo no patine en los visores). */
+  get avance() { const e = this.carrera; return (e ? velocidad(e.c.paso) : this.p.arriba.hoja.vel) * this.ritmo; }
+  private ritmo = 1;
+  estilo(c: Carrera | null) {
+    if (!c) { this.carrera = null; return; }
+    const ciclo = cicloDe(c, this.p.cuerpo.tobillo.y, PUNTA), nf = this.f.length, falda = new Float32Array(MUESTRAS * nf);
+    // el faldón se toma de las posturas ya resueltas en las que las piernas van parecidas
+    const p = this.p, ref: { r: number[]; f: Arr; i: number }[] = [], rasgos = (q: Arr, o: number) => [0, 12].flatMap((l) => { q1.fromArray(q, o + l); v1.set(0, -1, 0).applyQuaternion(q1); return [Math.atan2(-v1.z, -v1.y), 2 * Math.acos(Math.min(1, Math.abs(q[o + l + 7])))]; });
+    for (const k of ["corre", "aire", "desliza", "guardia", "quieto"]) { const a = p.abajo[k]; for (let i = 0; i < a.n; i++) ref.push({ r: rasgos(a.d, i * NA + 19), f: a.f, i: i * nf }); }
+    const q = new Float32Array(24), h = this.h, bruto = new Float32Array(falda.length);
+    for (let j = 0; j < MUESTRAS; j++) {
+      this.corre(ciclo.subarray(j * NR, (j + 1) * NR), 1, 0, true);
+      ["D", "I"].forEach((s, l) => { h["Muslo" + s].quaternion.toArray(q, l * 12); h["Pierna" + s].quaternion.toArray(q, l * 12 + 4); });
+      const r = rasgos(q, 0), d = ref.map((x) => (x.r[0] - r[0]) ** 2 + (x.r[2] - r[2]) ** 2 + 0.35 * ((x.r[1] - r[1]) ** 2 + (x.r[3] - r[3]) ** 2)), s2 = 0.012 + Math.min(...d) * 0.5;
+      let t = 0; const w = d.map((x) => { const y = Math.exp(-x / (2 * s2)); t += y; return y; });
+      ref.forEach((x, k) => { const y = w[k] / t; if (y > 1e-4) for (let i = 0; i < nf; i++) bruto[j * nf + i] += x.f[x.i + i] * y; });
+    }
+    for (let j = 0; j < MUESTRAS; j++) for (let i = 0; i < nf; i++) { const e = (k: number) => bruto[((j + k + MUESTRAS) % MUESTRAS) * nf + i]; falda[j * nf + i] = (e(-2) + 2 * e(-1) + 3 * e(0) + 2 * e(1) + e(2)) / 9; }
+    this.carrera = { c, ciclo, falda };
+  }
+  /** Pone la carrera elegida: `w`, cuánto manda en el cuerpo; `wb`, en los brazos. `suelto`: `ciclo` es un solo momento. */
+  private corre(ciclo: Arr, w: number, wb: number, suelto = false) {
+    if (w < 0.002) return;
+    const R = this.pr, h = this.h, giros = (i: number, o: THREE.Quaternion) => o.setFromEuler(eul.set(-R[i + 1], R[i], -R[i + 2], "YXZ"));
+    if (suelto) R.set(ciclo);
+    else { const x = this.fase * MUESTRAS, a = (Math.floor(x) % MUESTRAS) * NR, b = ((Math.floor(x) + 1) % MUESTRAS) * NR, t = x - Math.floor(x); for (let i = 0; i < NR; i++) R[i] = ciclo[a + i] + (ciclo[b + i] - ciclo[a + i]) * t; }
+    giros(21, qCad); giros(24, qPec); aC.fromArray(R, 18);
+    for (let l = 0; l < 2; l++) { aP.fromArray(R, 30 + l * 4); this.pata(l, -(l ? -1 : 1) * this.pie(), R[33 + l * 4], w); }
+    qCin.slerpQuaternions(qCad, qPec, 0.5);
+    const q = q3, cab = qArma; giros(27, cab);
+    // de lado, la cadera gira hacia donde va y el pecho la sigue a medias
+    qB.setFromAxisAngle(EJE_Y, this.rumbo); qE.setFromAxisAngle(EJE_Y, this.rumbo * 0.45);
+    q.copy(qB).multiply(qCad); h.Cadera.position.lerp(aC, w); h.Cadera.quaternion.slerp(q, w);
+    qCin.premultiply(qE); qPec.premultiply(qE);
+    h.Cintura.quaternion.slerp(q1.copy(q).invert().multiply(qCin), w);
+    h.Pecho.quaternion.slerp(q1.copy(qCin).invert().multiply(qPec), w);
+    h.Cabeza.quaternion.slerp(q1.copy(qPec).invert().multiply(cab), w);
+    if (wb > 0.002) this.brazos(R, UNO, w * wb, true);
+  }
+  /** Cuánto se abren las puntas de los pies al correr. */
+  private pie() { return ((this.carrera?.c.paso.abre ?? 5) * Math.PI) / 180; }
+  /** Lleva un pie a su sitio en el suelo, desde estar parado. */
   private pisa(l: number, i: number, w: number) {
-    const C = this.p.cuerpo, pc = this.pc, h = this.h, s = "DI"[l], m = l ? -1 : 1, giro = pc[i + 2], talon = pc[i + 4], alto = C.tobillo.y;
+    const C = this.p.cuerpo, pc = this.pc, m = l ? -1 : 1, giro = pc[i + 2], talon = pc[i + 4], alto = C.tobillo.y;
     // el talón sube apoyado en la punta del pie
     aP.set(0, alto * Math.cos(talon) + PUNTA * Math.sin(Math.abs(talon)), PUNTA * Math.cos(talon) - alto * Math.sin(talon) - PUNTA).applyAxisAngle(EJE_Y, giro);
     aP.add(aH.set(m * C.tobillo.x + pc[i], pc[i + 3], C.tobillo.z + pc[i + 1]));
+    this.pata(l, giro, -talon, w);
+  }
+  /** Pone la pierna para que el tobillo llegue a `aP`: la rodilla dobla hacia donde miran la cadera y el pie. `aC`: cadera; `qCad`: su giro; `an`: ángulo del pie. */
+  private pata(l: number, giro: number, an: number, w: number) {
+    const C = this.p.cuerpo, h = this.h, s = "DI"[l], m = l ? -1 : 1;
     const cad = aU.set(m * h.MusloD.position.x, 0, 0).applyQuaternion(qCad).add(aC);
     aF.copy(aP).sub(cad);
     // casi estirada, la pierna frena poco a poco en vez de quedar recta de golpe
     const L = C.muslo + C.pierna, x = aF.length() / L, d = L * (x > 0.94 ? 0.94 + 0.058 * (1 - Math.exp((0.94 - x) / 0.058)) : x); aF.normalize();
-    aN.copy(FRENTE).applyAxisAngle(EJE_Y, (pc[21] + giro) / 2 - m * 0.12); aN.addScaledVector(aF, -aN.dot(aF)).normalize(); // hacia dónde va la rodilla
+    aN.copy(FRENTE).applyAxisAngle(EJE_Y, (eul.setFromQuaternion(qCad, "YXZ").y + giro) / 2 - m * 0.12); aN.addScaledVector(aF, -aN.dot(aF)).normalize(); // hacia dónde va la rodilla
     const ca = Math.min(1, (C.muslo ** 2 + d * d - C.pierna ** 2) / (2 * C.muslo * d));
     aH.copy(aF).multiplyScalar(ca * C.muslo).addScaledVector(aN, Math.sqrt(1 - ca * ca) * C.muslo); // rodilla
     aP.copy(aF).multiplyScalar(d).sub(aH).normalize(); aH.normalize();
@@ -664,7 +726,7 @@ class Dios implements Character {
     marco(aH, mZ2, qB).multiply(C.marcoP[0]); marco(aP, mZ2, qE).multiply(C.marcoP[1]);
     h["Muslo" + s].quaternion.slerp(q1.copy(qCad).invert().multiply(qB), w);
     const pierna = h["Pierna" + s].quaternion.slerp(q1.copy(qB).invert().multiply(qE), w);
-    h["Pie" + s].quaternion.slerp(q1.copy(qE).invert().multiply(q2.setFromEuler(eul.set(-talon, giro, 0, "YXZ"))), w);
+    h["Pie" + s].quaternion.slerp(q1.copy(qE).invert().multiply(q2.setFromEuler(eul.set(an, giro, 0, "YXZ"))), w);
     this.rodilla(s, pierna);
   }
   /** La estela sigue a la hoja mientras corta. */
