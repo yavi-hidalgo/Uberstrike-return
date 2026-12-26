@@ -13,9 +13,10 @@ import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { ViewWeapon } from "/src/weapon.ts";
 import { loadBrazos } from "/src/brazos.ts";
-import { ATAQUES } from "/src/golpes.ts";
+import { ATAQUES as A0, GANCHOS } from "/src/golpes.ts";
 import { weaponAnchors, weaponObject } from "/src/weaponmodels.ts";
 import { WEAPON_MODELS } from "../shared/src/weapons.ts";
+const ATAQUES = [...A0, ...GANCHOS];
 
 const q = new URLSearchParams(location.search), num = (k, d) => +(q.get(k) ?? d);
 const base = ["2d0d341097", "1bfcf07c52", "6db0ad4764", "6b2015ec3b"];

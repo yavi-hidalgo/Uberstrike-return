@@ -561,7 +561,7 @@ class Dios implements Character {
     this.filo = null; this.estela?.corta();
   }
   swing() { this.attack(ATAQUES[this.ataqueN++ % 2]); this.aim(1.4); }
-  attack(a: Ataque | null, guardia = false) { if (this.rag) return; this.ataque = a; this.ataqueT = 0; this.enGuardia = guardia; }
+  attack(a: Ataque | null, guardia = false) { if (this.rag) return; this.dedos(1); this.ataque = a; this.ataqueT = 0; this.enGuardia = guardia; } // la izquierda, en puño
   /** Postura del ataque en curso (o de guardia). `libre`: cuánto pueden moverse las piernas (0 si corre o salta). */
   private actua(dt: number, libre: number) {
     const A = this.ataque, pc = this.pc;
@@ -571,7 +571,7 @@ class Dios implements Character {
     if (A) {
       this.ataqueT += dt / A.dura;
       const t = this.ataqueT;
-      if (t >= 1) { this.ataque = null; if (!this.enGuardia) return; }
+      if (t >= 1) { this.ataque = null; if (!this.enGuardia) { this.dedos(); return; } }
       curvasDe(A).cuerpo.en(Math.min(1, t), pc);
       if (!this.enGuardia) w = suave(0, 0.15, t) * (1 - suave(0.8, 1, t));
     } else { pc.set(GUARDIA_PLANA); const s = Math.sin(this.reloj * 1.7); pc[19] += 0.004 * s; pc[25] += 0.012 * s; }
