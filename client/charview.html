@@ -4,13 +4,14 @@
 <body style="margin:0;background:#111"><canvas id="out"></canvas>
 <!-- Herramienta de desarrollo: dibuja a los dioses con cualquier arma y movimiento, en una hoja de vistas.
      Uso: /charview.html?w=300&h=420&cols=4&c=<vista>;<vista>…   vista = dios,clave=valor,…
-     claves: arma (id), vel (m/s), t (segundos animados), apunta, aire, desliza, nada, dir (grados),
+     claves: arma (id, o "hoja"), ataque (id) y golpe (momento, 0..1), vel (m/s), t (segundos animados), apunta, aire, desliza, nada, dir (grados),
              gira (grados: 0 de frente), dist, alto, cam, lod (0-2), muere -->
 <script type="module">
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { buildCharacter, loadSkin } from "/src/dioses.ts";
 import { weaponObject } from "/src/weaponmodels.ts";
+import { ATAQUES } from "/src/golpes.ts";
 import { initKTX2 } from "/src/ktx.ts";
 const q = new URLSearchParams(location.search), W = +(q.get("w") || 300), H = +(q.get("h") || 420);
 const celdas = (q.get("c") || "fuego;aire;agua;tierra").split(";").map((x) => { const [dios, ...r] = x.split(","); return { dios, ...Object.fromEntries(r.map((y) => { const [k, v] = y.split("="); return [k, v ?? "1"]; })) }; });
@@ -26,11 +27,17 @@ await Promise.all([...new Set(celdas.map((c) => c.dios))].map(loadSkin));
 window.__datos = [];
 for (let i = 0; i < celdas.length; i++) {
   const c = celdas[i], n = (k, d = 0) => (c[k] === undefined ? d : +c[k]), ch = buildCharacter(c.dios);
-  if (c.arma) { const o = await weaponObject(c.arma); if (o) ch.holdWeapon(o); await new Promise((r) => setTimeout(r, 350)); }
+  if (c.arma === "hoja") await ch.holdBlade();
+  else if (c.arma) { const o = await weaponObject(c.arma); if (o) ch.holdWeapon(o); await new Promise((r) => setTimeout(r, 350)); }
   const m = { speed: n("vel"), airborne: !!n("aire"), slide: n("desliza"), swim: n("nada"), dir: (n("dir") * Math.PI) / 180 };
   if (n("apunta")) ch.aim(100);
   const pasos = 60, t = n("t", 1.5); for (let j = 0; j < pasos; j++) ch.update(t / pasos, m);
-  s.add(ch.body); s.updateMatrixWorld(true);
+  s.add(ch.body);
+  if (c.golpe) { const a = ATAQUES.find((x) => x.id === c.ataque) ?? ATAQUES[0], N = Math.round(n("golpe") * a.dura * 120); ch.attack(null, true); for (let j = 0; j < 30; j++) ch.update(1 / 60, m); if (N) ch.attack(a, true); for (let j = 0; j < N; j++) ch.update(1 / 120, m); s.updateMatrixWorld(true);
+    const V = (x) => ch.body.getObjectByName(x).getWorldPosition(new THREE.Vector3()), g = (a, b, c) => { const p = V(b), u = V(a).sub(p), v = V(c).sub(p); return Math.round(180 - (u.angleTo(v) * 180) / Math.PI); }, f = ch.filo.punta.clone().applyMatrix4(ch.filo.grupo.matrixWorld);
+    const pq = ch.body.getObjectByName("Pecho").getWorldQuaternion(new THREE.Quaternion()).invert(), ap = (l) => { const b = V("Brazo" + l), m = V("Mano" + l).sub(b), e = V("Ante" + l).sub(b); e.addScaledVector(m, -e.dot(m) / m.lengthSq()); return e.applyQuaternion(pq).multiplyScalar(100).toArray().map(Math.round); };
+    c.rev = { aD: ap("D"), aI: ap("I"), codo: g("BrazoD", "AnteD", "ManoD"), muneca: Math.round((new THREE.Vector3().subVectors(f, V("ManoD")).angleTo(V("ManoD").sub(V("AnteD"))) * 180) / Math.PI), torsion: Math.round((ch.torsion * 180) / Math.PI), codoI: g("BrazoI", "AnteI", "ManoI"), punta: f.toArray().map((x) => +x.toFixed(2)), rod: [g("MusloD", "PiernaD", "PieD"), g("MusloI", "PiernaI", "PieI")] }; }
+  s.updateMatrixWorld(true);
   if (c.muere) { ch.ragdoll({ push: new THREE.Vector3(...(c.muere.split("/").map(Number).length === 3 ? c.muere.split("/").map(Number) : [0, 0.5, 4])), at: 1.2, blast: false, vel: new THREE.Vector3() }); for (let j = 0; j < 60 * n("seg", 2); j++) ch.ragdollUpdate(1 / 60); s.updateMatrixWorld(true); }
   const cx = c.muere ? ch.body.getObjectByName("Cadera").getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(); const cam = new THREE.PerspectiveCamera(24, W / H, 0.05, 80), a = (n("gira") * Math.PI) / 180, d = n("dist", 5.2), y = n("alto", 0.95);
   cam.position.set(cx.x + Math.sin(a) * d, y + n("sube", 0.25), cx.z - Math.cos(a) * d); cam.lookAt(cx.x + n("mx"), y, cx.z + n("mz"));

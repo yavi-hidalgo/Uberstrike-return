@@ -1,9 +1,13 @@
-// Arma en primera persona (Kestrel AR-7, diseño original) y efectos de disparo.
+// Arma en primera persona (Kestrel AR-7, diseño original), la hoja de energía y efectos de disparo.
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { bulletHoleSprite, flashSprite, softSprite } from "./textures";
 import { ParticlePool } from "./billboards";
 import type { Agarre, Brazos } from "./brazos";
+import { HOJA_SLOT } from "../../shared/src/weapons";
+import { Estela, type Filo } from "./filo";
+import { ATAQUES, corte, curvasDe, NM, REPOSO as MANO_REPOSO, type Ataque } from "./golpes";
+import { RELOJ } from "./halos";
 
 const gunmetal = () => new THREE.MeshStandardMaterial({ color: 0x2a2e33, metalness: 0.85, roughness: 0.36 });
 const polymerTan = () => new THREE.MeshStandardMaterial({ color: 0x8a7a5e, metalness: 0, roughness: 0.72 });
@@ -279,6 +283,16 @@ const mArma = new THREE.Matrix4();
 /** Giro del arma en reposo: se ve un poco su costado. */
 const YAW = 0.32, ROLL = -0.07, PITCH = -0.06;
 
+// ---------- La hoja en la mano derecha ----------
+/** Una postura: centro del puño, hacia dónde va la punta, hacia dónde mira la palma y de dónde viene el codo (espacio de la cámara). */
+interface Postura { p: THREE.Vector3; punta: THREE.Vector3; palma: THREE.Vector3; codo: THREE.Vector3 }
+const pos = (p: number[], punta: number[], palma: number[], codo: number[]): Postura => ({ p: new THREE.Vector3(...p), punta: new THREE.Vector3(...punta).normalize(), palma: new THREE.Vector3(...palma).normalize(), codo: new THREE.Vector3(...codo) });
+const REPOSO = pos(...MANO_REPOSO);
+/** Corriendo: al hombro, la hoja sale por arriba a la derecha. */
+const HOMBRO = pos([0.37, -0.23, -0.47], [0.26, 0.6, 0.76], [-0.3, 0.7, -0.65], [0.42, -0.48, -0.42]);
+const rampa = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const hP = new THREE.Vector3(), hC = new THREE.Vector3(), hQ = new THREE.Quaternion(), gP = new THREE.Vector3(), gC = new THREE.Vector3(), gQ = new THREE.Quaternion(), hG = new THREE.Quaternion(), hE = new THREE.Euler(), hA = new THREE.Vector3(), hB = new THREE.Vector3();
+
 /** Arma en primera persona: balanceo al caminar, inercia, retroceso, recarga, cambio de arma y fogonazo. */
 export class ViewWeapon {
   readonly root = new THREE.Group(); // colgado de la cámara
@@ -288,6 +302,14 @@ export class ViewWeapon {
   /** Brazos del dios elegido: se dibujan junto al arma y la siguen. */
   readonly manos = new THREE.Group();
   private brazos: Brazos | null = null;
+  private filo: Filo | null = null;
+  private estela: Estela | null = null;
+  private giros = new Map<Postura, THREE.Quaternion>();
+  /** Ataque en curso, por dónde va (0..1) y cuántos lleva. */
+  private ataque: Ataque | null = null;
+  private golpeT = 0;
+  private golpeN = 0;
+  private mano = new Float32Array(NM);
   private current = 0;
   private flash: THREE.Group;
   private flashLight: THREE.PointLight;
@@ -323,8 +345,18 @@ export class ViewWeapon {
   setBrazos(b: Brazos | null) {
     if (this.brazos === b) return;
     this.manos.clear();
-    this.brazos = b;
+    this.brazos = b; this.filo = null; this.estela = null;
     if (b) this.manos.add(b.group);
+  }
+
+  /** Pone la hoja del dios en su ranura (después de `setBrazos`). */
+  async setHoja(id: string) {
+    const b = this.brazos, f = await b?.preparaHoja(id);
+    if (!b || !f || this.brazos !== b) return;
+    this.filo = f; this.ataque = null; this.giros.clear();
+    for (const p of [REPOSO, HOMBRO]) this.giros.set(p, b.giro(p.punta, p.palma));
+    this.estela = new Estela(f.color); this.manos.add(this.estela.malla);
+    if (this.current === HOJA_SLOT) this.attachFlash();
   }
 
   /**
@@ -353,19 +385,22 @@ export class ViewWeapon {
     if (slot === this.current) this.attachFlash();
   }
 
-  private active() { return this.slots[this.current] ?? this.slots[0] ?? this.slots[1]; }
+  private active() { return this.current === HOJA_SLOT ? null : this.slots[this.current] ?? this.slots[0] ?? this.slots[1]; }
 
   private attachFlash() {
-    const a = this.active();
+    const a = this.active(), l = this.flashLight, f = this.current === HOJA_SLOT ? this.filo : null;
+    // la misma luz sirve de fogonazo y de resplandor de la hoja: si cambiara cuántas luces hay, se recompilarían los shaders
+    if (f) { this.flashTime = 0; this.flash.visible = false; f.grupo.add(l); l.position.copy(f.luz); l.color.set(f.color); l.distance = 1.4; }
     if (!a) return;
     a.muzzle.add(this.flash);
-    a.muzzle.add(this.flashLight);
+    a.muzzle.add(l); l.position.set(0, 0, 0); l.distance = 6;
   }
 
   setWeapon(index: number) {
     if (index === this.current) return;
     this.current = index;
     this.switchT = 1; // el arma sube desde abajo
+    this.ataque = null; this.estela?.corta();
     this.slots.forEach((s, i) => { if (s) s.group.visible = i === index; });
     this.attachFlash();
   }
@@ -392,6 +427,10 @@ export class ViewWeapon {
     this.flashLight.intensity = fx.flashLight;
   }
 
+  /** Golpe con la hoja. Devuelve en cuántos segundos corta el aire. */
+  swing(): number { return this.attack(ATAQUES[this.golpeN++ % 2]); }
+  attack(a: Ataque): number { this.ataque = a; this.golpeT = 0; return ((a.corta[0][0] + a.corta[0][1]) / 2) * a.dura; }
+
   update(dt: number, opts: { speed: number; onGround: boolean; lookDX: number; lookDY: number; reloading: boolean; visible: boolean; aiming: boolean; ads?: boolean; sprinting?: boolean; sliding?: number; reloadSeconds?: number }) {
     const a = this.active();
     this.recargaT = opts.reloading ? Math.max(0, this.recargaT) + dt : -1;
@@ -402,7 +441,6 @@ export class ViewWeapon {
     this.adsT += ((opts.ads ? 1 : 0) - this.adsT) * Math.min(1, dt * 12);
     this.sprintT += ((opts.sprinting ? 1 : 0) - this.sprintT) * Math.min(1, dt * 8);
     this.slideT = opts.sliding ?? 0;
-    if (!a) return;
     const moving = opts.onGround ? Math.min(1, opts.speed / 7) : 0;
     this.bobT += dt * (6 + moving * 5) * (moving > 0.05 ? 1 : 0.2);
     const bobAmp = 0.012 * (1 - this.adsT * 0.75) * (1 + this.sprintT * 0.8);
@@ -414,6 +452,8 @@ export class ViewWeapon {
     this.reloadT += ((opts.reloading ? 1 : 0) - this.reloadT) * Math.min(1, dt * 8);
     this.switchT = Math.max(0, this.switchT - dt * 2.8);
     this.recoil = Math.max(0, this.recoil - dt * 9);
+    if (this.current === HOJA_SLOT) this.lleva(dt, moving, bobX, bobY, opts.onGround);
+    if (!a) return;
     const k = this.recoil;
     const b = a.base;
     const ads = this.adsT, run = this.sprintT;
@@ -441,6 +481,38 @@ export class ViewWeapon {
     if (this.flashTime <= 0) {
       this.flash.visible = false;
       this.flashLight.intensity = 0;
+    }
+  }
+
+  /** La hoja en este cuadro: en reposo, al hombro si corre, o en pleno golpe. */
+  private lleva(dt: number, moving: number, bobX: number, bobY: number, enSuelo: boolean) {
+    const f = this.filo, b = this.brazos;
+    this.manos.visible = this.root.visible && !!f;
+    if (!f || !b || !this.manos.visible) return;
+    RELOJ.value = (performance.now() / 1000) % 3600;
+    const giro = (p: Postura) => this.giros.get(p)!;
+    if (this.ataque && (this.golpeT += dt / this.ataque.dura) >= 1) this.ataque = null;
+    const g = this.ataque, t = this.golpeT, w = g ? rampa(0, 0.12, t) * (1 - rampa(0.85, 1, t)) : 0;
+    // corriendo, el brazo se mece con los pasos; quieto, respira
+    const run = rampa(0, 1, this.sprintT), s = Math.sin(this.bobT), sube = Math.abs(Math.cos(this.bobT)), paso = run * moving, aire = Math.sin(RELOJ.value * 1.5) * (1 - moving);
+    hP.lerpVectors(REPOSO.p, HOMBRO.p, run); hC.lerpVectors(REPOSO.codo, HOMBRO.codo, run); hQ.slerpQuaternions(giro(REPOSO), giro(HOMBRO), run);
+    if (w > 0) {
+      const m = curvasDe(g!).mano.en(t, this.mano);
+      gP.fromArray(m, 0); gC.fromArray(m, 9); b.giro(hA.fromArray(m, 3).normalize(), hB.fromArray(m, 6).normalize(), gQ);
+      hP.lerp(gP, w); hC.lerp(gC, w); hQ.slerp(gQ, w);
+    }
+    const q = 1 - w * 0.8, baja = this.switchT * this.switchT, sl = this.slideT * (1 - w);
+    hA.set((bobX * 1.3 + s * 0.02 * paso) * q + this.sway.x * 1.4 - sl * 0.03, (-bobY * 1.2 + (sube - 0.6) * 0.045 * paso + aire * 0.005) * q + this.sway.y * 1.4 - baja * 0.3 - (enSuelo ? 0 : 0.015) - sl * 0.04, (sube - 0.6) * 0.03 * paso);
+    hP.add(hA); hC.add(hA);
+    hQ.premultiply(hG.setFromEuler(hE.set(this.sway.y * 1.6 + (aire * 0.012 + (sube - 0.6) * 0.1 * paso) * q - baja * 0.7, this.sway.x * 1.8 + (bobX * 1.5 + s * 0.05 * paso) * q, sl * 0.3 + s * 0.05 * paso * q)));
+    b.colocaHoja(hP, hQ, hC);
+    // al sacarla, la energía crece desde la guarda
+    const largo = Math.max(0.001, 1 - rampa(0.05, 0.75, this.switchT));
+    for (const e of f.energia) e.scale.x = largo;
+    this.flashLight.intensity = (f.color === 0x7dff3a ? 0.05 : 0.1) * largo * (0.9 + 0.1 * Math.sin(RELOJ.value * 21)) * (1 + 1.5 * w);
+    if (this.estela && (g || this.estela.malla.visible)) {
+      this.manos.updateMatrixWorld(true);
+      this.estela.sigue(dt, hA.copy(f.base).lerp(f.punta, 0.35).applyMatrix4(f.grupo.matrixWorld), hB.copy(f.punta).applyMatrix4(f.grupo.matrixWorld), g ? corte(g, t) : 0);
     }
   }
 

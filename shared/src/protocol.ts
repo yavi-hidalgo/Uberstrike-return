@@ -23,8 +23,8 @@ export interface SelfSnapshot {
   hp: number;
   maxHp: number; // 100 + lo que suma el equipo
   alive: boolean;
-  ammo: number; // del arma en mano
-  weapon: number; // ranura en mano (0 o 1)
+  ammo: number; // del arma en mano (-1 con la hoja: no gasta munición)
+  weapon: number; // ranura en mano: 0 y 1, las armas; 2, la hoja
   switching: boolean;
   reloading: boolean;
   respawnIn: number; // ms, 0 si está vivo
@@ -140,6 +140,12 @@ export interface BoomMsg {
   slot: number;
   pos: [number, number, number];
   radius: number;
+}
+
+/** Golpe con la hoja de otro jugador (para la animación y el sonido). */
+export interface SwingMsg {
+  id: number;
+  hit: boolean;
 }
 
 /** Estado de los botiquines: ids de los que están disponibles ahora. */

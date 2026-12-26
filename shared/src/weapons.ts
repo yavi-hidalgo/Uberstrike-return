@@ -1,5 +1,8 @@
 // Catálogo de armas. Lo usan el servidor (reglas) y el cliente (modelos y menú).
+// Además de las dos armas que elige, cada jugador lleva siempre la hoja de energía de su dios.
 // Los modelos de Sketchfab son CC Attribution: sus autores están en CREDITS.md.
+
+import { SKINS } from "./gear";
 
 export type Category = "rifle" | "smg" | "shotgun" | "sniper" | "cannon";
 export type CannonKind = "rocket" | "plasma" | "rail" | "minigun";
@@ -39,12 +42,14 @@ export interface WeaponStats {
   speedK: number;
   /** Proyectil con explosión (cañones de cohete y plasma). */
   projectile: { speed: number; radius: number; gravity: number; splash: number } | null;
+  /** Hoja de energía: alcance del golpe (m) y coseno del medio ángulo (0.76 ≈ 40° a cada lado). No gasta munición. */
+  melee: { range: number; cone: number } | null;
 }
 
 /** Reglas base de cada tipo de arma. */
 const base = (o: Partial<WeaponStats> & Pick<WeaponStats, "damage" | "headshotDamage" | "fireIntervalTicks" | "range" | "magazine" | "reloadTicks">): WeaponStats => ({
   semiAuto: false, pellets: 1, spread: 0.005, hipK: 2, bloom: 0.1, bloomK: 2, moveSpread: 0.01, zoomFov: 55, scope: false,
-  falloffStart: 30, falloffEnd: 80, falloffMin: 0.6, energy: false, speedK: 1, projectile: null, ...o,
+  falloffStart: 30, falloffEnd: 80, falloffMin: 0.6, energy: false, speedK: 1, projectile: null, melee: null, ...o,
 });
 export const CATEGORY_STATS: Record<Category, WeaponStats> = {
   // Rifle: preciso apuntando, se descontrola en ráfagas largas, buen alcance
@@ -177,8 +182,8 @@ export function weaponStats(id: string): WeaponStats {
 export const DEFAULT_PRIMARY = "f32fe06215"; // AR-181
 export const DEFAULT_PRIMARY2 = "6db0ad4764"; // Remington 870
 
-/** Ranuras del equipo: dos armas distintas (teclas 1 y 2). */
-export const SLOT_COUNT = 2;
+/** Ranuras en partida: las dos armas del equipo (teclas 1 y 2) y la hoja del dios (tecla 3). */
+export const SLOT_COUNT = 3;
 export type Loadout = [string, string];
 
 /** Valida una elección del cliente: lo que no sea válido se cambia por el arma predeterminada. */
@@ -190,3 +195,21 @@ export function validLoadout(primary: unknown, primary2: unknown): Loadout {
   if (b === a) b = a === DEFAULT_PRIMARY2 ? DEFAULT_PRIMARY : DEFAULT_PRIMARY2;
   return [a, b];
 }
+
+// ---------- La hoja de energía ----------
+/** Ranura de la hoja: la llevan todos, no se elige. */
+export const HOJA_SLOT = 2;
+/** Con qué nombre se guardan sus bajas en las estadísticas. */
+export const HOJA_ID = "hoja";
+/** Igual para los cuatro dioses (solo cambia su aspecto): dos golpes tumban a un rival y se corre algo más rápido. */
+export const HOJA: WeaponStats = base({
+  damage: 65, headshotDamage: 65, fireIntervalTicks: 15, range: 2.6, magazine: 0, reloadTicks: 0, spread: 0, hipK: 1,
+  bloom: 0, bloomK: 0, moveSpread: 0, zoomFov: 0, falloffStart: 99, falloffEnd: 100, falloffMin: 1, energy: true, speedK: 1.1,
+  melee: { range: 2.6, cone: 0.76 },
+});
+export const hojaName = (skin: string) => `Hoja de ${SKINS.find((s) => s.id === skin)?.name ?? "energía"}`;
+
+/** Reglas de cada ranura en partida. */
+export const slotStatsOf = (loadout: Loadout): WeaponStats[] => [...loadout.map(weaponStats), HOJA];
+/** Nombre para las estadísticas: el del modelo o el de la hoja (null si ya no está en el juego). */
+export const statName = (id: string): string | null => (id === HOJA_ID ? "Hoja de energía" : weaponModel(id)?.name ?? null);

@@ -6,10 +6,11 @@
 //  - Sin enemigos a la vista: caminan hacia puntos de aparición al azar y, si se atascan, saltan y cambian de rumbo.
 //  - Con un enemigo a la vista: tardan un poco en reaccionar, giran hacia él con un error de puntería
 //    que se va corrigiendo, disparan cuando lo tienen más o menos centrado y se mueven de lado a lado.
-import { EYE_HEIGHT, KEY, MAX_PITCH } from "../../shared/src/constants";
+//  - Si se quedan sin balas con el rival encima, sacan la hoja y van a por él.
+import { EYE_HEIGHT, KEY, MAX_PITCH, WEAPON_KEYS } from "../../shared/src/constants";
 import { lineOfSight, type InputCmd } from "../../shared/src/physics";
 import type { Box } from "../../shared/src/map";
-import { WEAPON_MODELS } from "../../shared/src/weapons";
+import { HOJA, HOJA_SLOT, WEAPON_MODELS } from "../../shared/src/weapons";
 
 export const BOT_NAMES = ["Vega", "Orión", "Nova", "Kilo", "Raptor", "Cobalto", "Sombra", "Atlas", "Lince", "Zafiro", "Halcón"];
 export const MAX_BOTS = 8;
@@ -53,6 +54,8 @@ export class BotBrain {
   private lastHp = 0;
   private lookAroundUntil = 0;
   private lookAroundYaw = 0;
+  /** Peleando con la hoja. */
+  private hoja = false;
 
   constructor(private readonly skill = rand(0.55, 0.85)) {}
 
@@ -60,7 +63,7 @@ export class BotBrain {
     this.seq++;
     let keys = 0;
     let yaw = me.yaw, pitch = me.pitch;
-    if (!me.alive) { this.target = -1; this.waypoint = null; this.lastHp = 0; return { seq: this.seq, keys, yaw, pitch }; }
+    if (!me.alive) { this.target = -1; this.waypoint = null; this.lastHp = 0; this.hoja = false; return { seq: this.seq, keys, yaw, pitch }; }
 
     // ¿A quién veo? El más cercano con línea de visión
     const ex = me.move.x, ey = me.move.y + EYE_HEIGHT, ez = me.move.z;
@@ -99,9 +102,12 @@ export class BotBrain {
       yaw = this.turn(me.yaw, wantYaw);
       pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, me.pitch + (wantPitch - me.pitch) * 0.35));
       const off = Math.abs(wrap(wantYaw - this.errYaw - yaw));
-      if (now > this.reactUntil && off < 0.12 + 1.5 / Math.max(bestD, 4) * 0.1) keys |= KEY.FIRE;
-      // distancia: acercarse si está lejos, retroceder si está muy cerca
-      if (bestD > 20) keys |= KEY.FORWARD;
+      this.hoja = this.hoja ? bestD < 7 : bestD < 4.5 && me.weapon === 0 && me.ammo[0] === 0;
+      const alcanza = this.hoja ? bestD < HOJA.range && off < 0.5 : off < 0.12 + 1.5 / Math.max(bestD, 4) * 0.1;
+      if (now > this.reactUntil && alcanza) keys |= KEY.FIRE;
+      // distancia: acercarse si está lejos, retroceder si está muy cerca (con la hoja, siempre encima)
+      if (this.hoja) { if (bestD > 1.4) keys |= KEY.FORWARD; }
+      else if (bestD > 20) keys |= KEY.FORWARD;
       else if (bestD < 6) keys |= KEY.BACK;
       // esquivar de lado a lado
       if (now > this.strafeUntil) {
@@ -111,7 +117,7 @@ export class BotBrain {
       keys |= this.strafe;
       this.waypoint = null;
     } else {
-      this.target = -1;
+      this.target = -1; this.hoja = false;
       if (now < this.lookAroundUntil) {
         yaw = this.turn(me.yaw, this.lookAroundYaw);
       } else {
@@ -148,7 +154,9 @@ export class BotBrain {
       keys &= ~KEY.FIRE;
       pitch = Math.max(pitch, 0.5);
     }
-    if (me.weapon !== 0) keys |= KEY.WEAPON1;
+    const arma = this.hoja ? HOJA_SLOT : 0;
+    if (me.weapon !== arma) keys |= WEAPON_KEYS[arma];
+    else if (me.ammo[me.weapon] === 0) keys |= KEY.RELOAD; // volvió de la hoja con el cargador vacío
 
     return { seq: this.seq, keys, yaw: wrap(yaw), pitch };
   }

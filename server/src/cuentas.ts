@@ -10,7 +10,7 @@ import {
   BOT_NAME_RE, PASS_MAX, PASS_MIN, POINTS_PER_KILL, POINTS_PER_WIN, USER_RE, XP_PER_GAME, XP_PER_KILL, XP_PER_WIN,
   levelOf, xpForLevel, type FilaRanking, type Perfil, type Reciente,
 } from "../../shared/src/online";
-import { weaponModel } from "../../shared/src/weapons";
+import { statName } from "../../shared/src/weapons";
 
 const SESSION_MS = 30 * 24 * 3600 * 1000;
 const RECENT_MAX = 5;
@@ -291,7 +291,7 @@ export class Cuentas {
   profile(a: Account): Perfil {
     const level = levelOf(a.xp);
     // solo cuentan las armas que siguen en el juego
-    const fav = Object.entries(a.stats.weapons).filter(([id]) => weaponModel(id)).sort((x, y) => y[1] - x[1])[0];
+    const fav = Object.entries(a.stats.weapons).filter(([id]) => statName(id)).sort((x, y) => y[1] - x[1])[0];
     return {
       name: a.name, level, xp: a.xp, xpLevel: xpForLevel(level), xpNext: xpForLevel(level + 1),
       kills: a.stats.kills, deaths: a.stats.deaths, wins: a.stats.wins, games: a.stats.games, timeMs: a.stats.timeMs,

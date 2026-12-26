@@ -8,13 +8,13 @@ export const RELOJ = { value: 0 };
 /** Alto en píxeles de lo que se dibuja, para el tamaño de las motas. */
 const ALTO = { value: 800 };
 
-const RUIDO = /* glsl */ `
+export const RUIDO = /* glsl */ `
 float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}
 float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*vn(p);p=p*2.03+17.1;a*=.5;}return s;}`;
 /** Final de cada shader: en el menú se dibuja directo a la pantalla y hace falta el tono y el color. */
-const SALIDA = "\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}";
-const CAPA = { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } as const;
+export const SALIDA = "\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}";
+export const CAPA = { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } as const;
 const SUMA = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor } as const;
 
 const azar = (semilla: number) => { let s = semilla; return () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646; };
@@ -52,7 +52,7 @@ function lamina(g: THREE.BufferGeometry, frag: string): THREE.Mesh {
 function listo<T extends THREE.Object3D>(o: T, orden: number): T { o.renderOrder = orden; return o; }
 
 /** Partículas en bucle resueltas en la tarjeta gráfica: suben o caen según `mueve(origen, azar, vida)`. */
-function motas(n: number, d: { origen: (r: Uno) => number[]; mueve: string; color: string; tam: number; vida: number; suma?: boolean; radio: number }): THREE.Points {
+export function motas(n: number, d: { origen: (r: Uno) => number[]; mueve: string; color: string; tam: number; vida: number; suma?: boolean; radio: number }): THREE.Points {
   const r = azar(n * 31 + 7), o = new Float32Array(n * 3), z = new Float32Array(n * 4);
   for (let i = 0; i < n; i++) { o.set(d.origen(r), i * 3); z.set([r(), r(), r(), r()], i * 4); }
   const g = new THREE.BufferGeometry();

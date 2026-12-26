@@ -6,7 +6,9 @@ import { WebSocketTransport } from "@colyseus/ws-transport";
 import { Client, type Room } from "colyseus.js";
 import { ArenaRoom, FRAG_LIMIT, INTERMISSION_MS, REMATCH_DELAY_MS } from "../src/ArenaRoom";
 import { DT, KEY, MOVE_SPEED, SWITCH_TICKS, VISIBILITY_GRACE_MS } from "../../shared/src/constants";
-import { CATEGORY_NAMES, DEFAULT_PRIMARY, DEFAULT_PRIMARY2, WEAPON_MODELS, weaponStats } from "../../shared/src/weapons";
+import { CATEGORY_NAMES, DEFAULT_PRIMARY, DEFAULT_PRIMARY2, HOJA, HOJA_ID, HOJA_SLOT, SLOT_COUNT, WEAPON_MODELS, hojaName, slotStatsOf, weaponStats } from "../../shared/src/weapons";
+import { SKINS } from "../../shared/src/gear";
+import { BotBrain } from "../src/bots";
 const WEAPON = weaponStats(DEFAULT_PRIMARY);
 const ESCOPETA = weaponStats(DEFAULT_PRIMARY2);
 import type { SnapshotMsg } from "../../shared/src/protocol";
@@ -251,8 +253,8 @@ test("equipamiento: el servidor rechaza armas inventadas y las que ya no están 
   const a = await join("Tramposo", undefined, { primary: "arma_inventada", primary2: "32838f1430", secondary: "32838f1430", melee: "778d3dfe4c" });
   const p = serverPlayer(a);
   assert.deepEqual(p.loadout, [DEFAULT_PRIMARY, DEFAULT_PRIMARY2], "arma desconocida o quitada (una pistola) -> la predeterminada");
-  // las teclas 3 y 4 de antes (bits 2048 y 8192) ya no cambian de arma
-  for (const keys of [2048, 8192]) { a.room.send("input", { seq: keys, keys, yaw: 0, pitch: 0 }); await sleep(120); }
+  // la tecla 4 de antes (bit 8192) ya no cambia de arma
+  a.room.send("input", { seq: 1, keys: 8192, yaw: 0, pitch: 0 }); await sleep(120);
   assert.equal(p.weapon, 0);
   await a.room.leave();
   // la misma arma dos veces: la segunda se cambia por otra
@@ -400,13 +402,86 @@ test("contenedores abiertos: se entra por la hoja abierta y el fondo detiene las
   assert.ok(Math.abs((s.z + t) - (c.z + c.d / 2 - 0.14)) < 0.05);
 });
 
-test("no quedan pistolas ni armas cuerpo a cuerpo: todas disparan y tienen cargador", () => {
+test("el catálogo solo tiene armas de fuego: la hoja no se elige, la llevan todos", () => {
   assert.deepEqual(Object.keys(CATEGORY_NAMES).sort(), ["cannon", "rifle", "shotgun", "smg", "sniper"]);
   for (const m of WEAPON_MODELS) {
     assert.ok(m.category in CATEGORY_NAMES, m.name);
     const w = weaponStats(m.id);
-    assert.ok(w.magazine > 0 && w.reloadTicks > 0 && w.range > 20, m.name);
+    assert.ok(w.magazine > 0 && w.reloadTicks > 0 && w.range > 20 && !w.melee, m.name);
   }
+  const s = slotStatsOf([DEFAULT_PRIMARY, DEFAULT_PRIMARY2]);
+  assert.equal(s.length, SLOT_COUNT);
+  assert.equal(s[HOJA_SLOT], HOJA);
+  for (const d of SKINS) assert.equal(hojaName(d.id), `Hoja de ${d.name}`);
+});
+
+test("hoja: tecla 3 sin elegirla, golpea de cerca, no gasta munición, no pasa paredes y suma su baja", async () => {
+  const a = await join("Filo", undefined, { skin: "agua" });
+  const b = await join("Blanco3", a.room.roomId);
+  const pa = serverPlayer(a), pb = serverPlayer(b);
+  Object.assign(pa.move, { x: -27, y: 0, z: -12, vy: 0, onGround: true, vx: 0, vz: 0 });
+  Object.assign(pb.move, { x: -27, y: 0, z: -10, vy: 0, onGround: true, vx: 0, vz: 0 }); // a 2 m
+  await sleep(400);
+  let seq = 0;
+  const manda = async (keys: number, yaw = Math.PI) => { a.room.send("input", { seq: ++seq, keys, yaw, pitch: 0 }); await sleep(DT * 1000); };
+  await manda(KEY.WEAPON3);
+  // mientras cambia de arma sigue mandando inputs, como un cliente de verdad (30 por segundo)
+  for (let i = 0; i < 18; i++) await manda(0);
+  await sleep(100);
+  assert.equal(a.last!.you.weapon, HOJA_SLOT);
+  assert.equal(a.last!.you.ammo, -1, "la hoja no tiene munición");
+  await manda(KEY.FIRE);
+  await sleep(300);
+  const hit = a.events.find((e) => e.type === "hit");
+  assert.ok(hit, "el golpe debe acertar a 2 m");
+  assert.equal(hit!.msg.damage, HOJA.damage);
+  assert.equal(pb.hp, 100 - HOJA.damage);
+  assert.ok(b.events.some((e) => e.type === "swing" && e.msg.id === pa.id && e.msg.hit), "el rival ve el golpe");
+  // de espaldas no acierta; a 6 m no llega
+  a.events.length = 0;
+  for (let i = 0; i < HOJA.fireIntervalTicks + 2; i++) await manda(0, 0);
+  await manda(KEY.FIRE, 0);
+  await sleep(200);
+  Object.assign(pb.move, { x: -27, y: 0, z: -6 });
+  await sleep(500);
+  for (let i = 0; i < HOJA.fireIntervalTicks + 2; i++) await manda(0);
+  await manda(KEY.FIRE);
+  await sleep(300);
+  assert.ok(!a.events.find((e) => e.type === "hit"), "de espaldas o fuera de alcance no acierta");
+  // segundo golpe: lo tumba y la baja se apunta a la hoja
+  Object.assign(pb.move, { x: -27, y: 0, z: -10 });
+  await sleep(500);
+  for (let i = 0; i < HOJA.fireIntervalTicks + 2; i++) await manda(0);
+  await manda(KEY.FIRE);
+  await sleep(200);
+  assert.equal(pb.alive, false, "dos golpes tumban a un rival");
+  assert.equal(pa.kills, 1);
+  assert.deepEqual(pa.weaponKills, { [HOJA_ID]: 1 });
+  assert.deepEqual([...pa.ammo.slice(0, 2)], [WEAPON.magazine, ESCOPETA.magazine], "las otras armas no se tocan");
+  // con la tecla 1 vuelve al arma de siempre
+  await manda(KEY.WEAPON1);
+  await sleep(150);
+  assert.equal(pa.weapon, 0);
+  await a.room.leave();
+  await b.room.leave();
+});
+
+test("bot sin balas y con el rival encima: saca la hoja, va a por él y luego recarga", () => {
+  const bot = new BotBrain(0.8);
+  const me = { id: 1, alive: true, hp: 100, yaw: Math.PI, pitch: 0, move: { x: 0, y: 0, z: 0 }, ammo: [0, 6, 0], weapon: 0 };
+  const rival = { id: 2, alive: true, move: { x: 0, y: 0, z: 3.5 } };
+  const piensa = (now: number) => bot.think(me, [rival], [], [], now).keys;
+  assert.ok(piensa(1000) & KEY.WEAPON3, "pide la hoja");
+  me.weapon = HOJA_SLOT;
+  assert.ok(piensa(1100) & KEY.FORWARD, "se acerca");
+  rival.move.z = 1.8;
+  let golpes = 0;
+  for (let i = 0; i < 90; i++) if (piensa(2000 + i * 33) & KEY.FIRE) golpes++;
+  assert.ok(golpes > 0, "golpea al tenerlo a mano");
+  rival.move.z = 12;
+  assert.ok(piensa(6000) & KEY.WEAPON1, "lejos vuelve a su arma");
+  me.weapon = 0;
+  assert.ok(piensa(6100) & KEY.RELOAD, "y recarga");
 });
 
 test("cañón de cohetes: el proyectil viaja, explota y hace daño en área (también a su dueño)", async () => {

@@ -63,11 +63,12 @@ export const KEY = {
   WEAPON2: 256,
   SPRINT: 512,
   AIM: 1024,
+  WEAPON3: 2048,
   SLIDE: 4096,
 } as const;
 export const KEY_MASK = Object.values(KEY).reduce<number>((m, k) => m | k, 0);
 /** Teclas de cambio de arma, en el orden de las ranuras. */
-export const WEAPON_KEYS = [KEY.WEAPON1, KEY.WEAPON2] as const;
+export const WEAPON_KEYS = [KEY.WEAPON1, KEY.WEAPON2, KEY.WEAPON3] as const;
 
 /** Ranura pedida por las teclas, o la actual si no se pulsa ninguna. */
 export function wantedSlot(keys: number, current: number): number {

@@ -6,7 +6,7 @@ import {
   STAMINA_MAX, SWITCH_TICKS, VISIBILITY_GRACE_MS, wantedSlot, AIR_MAX, DROWN_DAMAGE,
 } from "../../shared/src/constants";
 import { mapById, type MapDef } from "../../shared/src/maps";
-import { BLOOM_RECOVERY, damageFalloff, effectiveSpread, validLoadout, weaponStats, type Loadout, type WeaponStats } from "../../shared/src/weapons";
+import { BLOOM_RECOVERY, damageFalloff, effectiveSpread, HOJA_ID, slotStatsOf, validLoadout, type Loadout, type WeaponStats } from "../../shared/src/weapons";
 import { lookFor, validLook, type Look } from "../../shared/src/gear";
 import { BOT_NAMES, BotBrain, MAX_BOTS, randomBotPrimary } from "./bots";
 import { BOT_NAME_RE, ROOM_BOTS_MAX, ROOM_MINUTES } from "../../shared/src/online";
@@ -17,7 +17,7 @@ import {
   type InputCmd, type MoveState,
 } from "../../shared/src/physics";
 import type {
-  BoomMsg, DamagedMsg, HitMsg, KillMsg, OtherSnapshot, PickedMsg, PickupsMsg, ProjMsg, RosterMsg, ShotMsg,
+  BoomMsg, DamagedMsg, HitMsg, KillMsg, OtherSnapshot, PickedMsg, PickupsMsg, ProjMsg, RosterMsg, ShotMsg, SwingMsg,
   SnapshotMsg, WelcomeMsg,
 } from "../../shared/src/protocol";
 
@@ -47,7 +47,7 @@ class Player {
   hp = MAX_HP;
   alive = false;
   respawnAt = 0;
-  weapon = 0; // ranura en mano (0 o 1)
+  weapon = 0; // ranura en mano: 0 y 1, las armas; 2, la hoja
   loadout: Loadout;
   stats: WeaponStats[];
   /** Vida máxima: 100 más lo que suma el equipo. */
@@ -108,7 +108,7 @@ class Player {
     readonly look: Look,
   ) {
     this.loadout = loadout;
-    this.stats = loadout.map((id) => weaponStats(id));
+    this.stats = slotStatsOf(loadout);
     this.maxHp = MAX_HP;
     this.ammo = this.stats.map((w) => w.magazine);
   }
@@ -458,6 +458,14 @@ export class ArenaRoom extends Room {
     const firing = (cmd.keys & KEY.FIRE) !== 0;
     const trigger = w.semiAuto ? firing && !p.prevFire : firing;
     p.prevFire = firing;
+    // La hoja: sin munición ni recarga
+    if (w.melee) {
+      if (trigger && p.fireCooldown === 0 && p.switchTicks === 0) {
+        p.fireCooldown = w.fireIntervalTicks;
+        this.slash(p, w.melee);
+      }
+      return;
+    }
     if ((cmd.keys & KEY.RELOAD) && p.ammo[p.weapon] < w.magazine && p.reloadTicks === 0 && p.switchTicks === 0) {
       p.reloadTicks = w.reloadTicks;
     }
@@ -574,7 +582,7 @@ export class ArenaRoom extends Room {
         if (headshot) p.headshots++;
         if (victim.bot) p.botKills++;
         if (!p.bot) victim.humanDeaths++;
-        const w = p.loadout[p.weapon];
+        const w = p.loadout[p.weapon] ?? HOJA_ID;
         p.weaponKills[w] = (p.weaponKills[w] ?? 0) + 1;
       }
       const pu = push ?? { v: scaled([victim.move.x - p.move.x, 0, victim.move.z - p.move.z], 2.5), at: 1.1, blast: false };
@@ -585,6 +593,36 @@ export class ArenaRoom extends Room {
       if (p.kills >= FRAG_LIMIT) this.endRound(p);
       this.sendRoster();
     }
+  }
+
+  /** Golpe con la hoja: acierta al rival más cercano dentro del alcance y delante del jugador. */
+  private slash(p: Player, { range, cone }: { range: number; cone: number }) {
+    const w = p.stats[p.weapon];
+    const ox = p.move.x, oy = p.move.y + eyeHeight(p.move), oz = p.move.z;
+    const [dx, dy, dz] = aimDirection(p.yaw, p.pitch);
+    const rewind = Math.min(MAX_REWIND_TICKS, Math.round((p.rttMs / 2 + CLIENT_INTERP_MS) / (DT * 1000)));
+    let best: Player | null = null, bestD = Infinity;
+    for (const q of this.players.values()) {
+      if (q === p || !q.alive || this.intermissionUntil) continue;
+      const past = this.pastPosition(q, rewind);
+      if (!past.alive) continue;
+      // punto del cuerpo del rival más cercano a la altura de los ojos del atacante
+      const ty = Math.min(past.y + PLAYER_HEIGHT - 0.1, Math.max(past.y + 0.3, oy));
+      const vx = past.x - ox, vy = ty - oy, vz = past.z - oz;
+      const d = Math.hypot(vx, vy, vz);
+      if (d > range + 0.45 || d >= bestD) continue;
+      // dentro del ancho del golpe (más abierto si está pegado)
+      const cos = d > 0.01 ? (vx * dx + vy * dy + vz * dz) / d : 1;
+      if (cos < (d < 1.2 ? 0.3 : cone)) continue;
+      if (!lineOfSight(ox, oy, oz, past.x, ty, past.z, this.map.boxes)) continue;
+      best = q; bestD = d;
+    }
+    for (const r of this.players.values()) {
+      if (r === p) continue;
+      const canSee = (r.lastSeen.get(p.id) ?? 0) > Date.now() - VISIBILITY_GRACE_MS;
+      if (canSee || r === best) r.client.send("swing", { id: p.id, hit: !!best } satisfies SwingMsg);
+    }
+    if (best) this.applyDamage(p, best, w.damage, false, { v: scaled([dx, Math.max(dy, 0) + 0.15, dz], 3.5), at: Math.min(1.5, Math.max(0.6, oy - best.move.y)), blast: false });
   }
 
   // ---------- Proyectiles de los cañones ----------
@@ -876,7 +914,7 @@ export class ArenaRoom extends Room {
           hp: r.hp,
           maxHp: r.maxHp,
           alive: r.alive,
-          ammo: r.ammo[r.weapon],
+          ammo: r.stats[r.weapon].melee ? -1 : r.ammo[r.weapon],
           weapon: r.weapon,
           switching: r.switchTicks > 0,
           reloading: r.reloadTicks > 0,

@@ -8,10 +8,12 @@
 // Ejes: el personaje mira a -Z, su derecha es +X y el piso está en y = 0.
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { cierra, comodo, mide, MUNECA, PULGAR, type Medida } from "./mano";
+import { cierra, comodo, mide, MUNECA, orienta, PULGAR, type Medida } from "./mano";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { DEFAULT_SKIN, SKINS } from "../../shared/src/gear";
 import { gripPoints, puntoBajo } from "./agarre";
+import { cargaFilo, creaFilo, Estela, type Filo } from "./filo";
+import { ATAQUES, corte, curvasDe, GUARDIA_PLANA, NC, type Ataque } from "./golpes";
 import { RELOJ, efectosDios, type Efectos } from "./halos";
 import { ktx2Loader } from "./ktx";
 import { Ragdoll, type RagdollPush } from "./ragdoll";
@@ -23,6 +25,12 @@ export interface Character {
   update(dt: number, m: Movimiento): void;
   /** Pone el arma en las manos (o la quita). El arma debe venir con el cañón hacia -Z. */
   holdWeapon(o: THREE.Object3D | null): void;
+  /** Saca la hoja de energía del dios (se carga la primera vez). */
+  holdBlade(): Promise<void>;
+  /** Golpe con la hoja (alterna de derecha a izquierda y de revés). */
+  swing(): void;
+  /** Hace un ataque con la hoja; `guardia`: entre golpe y golpe se queda en guardia. */
+  attack(a: Ataque | null, guardia?: boolean): void;
   /** Pasa a la postura de tiro durante unos segundos (por ejemplo, al disparar). */
   aim(seconds?: number): void;
   /** Al morir: el cuerpo cae por física y el arma se suelta. */
@@ -44,13 +52,14 @@ export interface Movimiento {
 }
 
 // ---------- Datos de cada dios ----------
-export type TipoArma = "nada" | "ak" | "rail";
+export type TipoArma = "nada" | "ak" | "rail" | "hoja";
+/** Agarres de las armas de fuego. */
+export type ArmaLarga = "ak" | "rail";
 type Conjunto = "corre" | "quieto" | "apunta";
 interface CrudoArriba { dur: number; vel: number; e: number; dedos: [number[], number[]]; corre: number[]; quieto: number[]; apunta?: number[]; arma?: Partial<Record<Conjunto, number[]>>; izq?: Partial<Record<Conjunto, number[]>>; tronco?: number[] }
 interface Crudo {
   abajo: Record<string, { n: number; d: number[]; f: number[] }>;
-  /** `hoja`: de aquí solo se usa la mano, que es un puño cerrado. */
-  arriba: Record<TipoArma | "hoja", CrudoArriba>;
+  arriba: Record<TipoArma, CrudoArriba>;
   faldas: [number[], number[], number[], number[], number[][]][][]; clavesFalda: string[];
   hombro: number[]; hunde: number[] | null; nucleoPecho: number[]; llamas: number[][] | null; huesos: [string, number, number[]][];
 }
@@ -59,8 +68,8 @@ interface Arriba { dur: number; vel: number; e: number; dedos: [Float32Array, Fl
 interface Plantilla {
   id: string; niveles: THREE.BufferGeometry[]; caja: THREE.Matrix4; material: THREE.MeshStandardMaterial; corona: THREE.BufferGeometry | null;
   abajo: Record<string, Ciclo>; arriba: Record<TipoArma, Arriba>; crudo: Crudo;
-  /** Dedos de una mano derecha cerrada en puño. */
-  puno: Float32Array;
+  /** Medidas para poner brazos y piernas con la hoja. */
+  cuerpo: Cuerpo;
   /** Huesos de verdad (los primeros) y hojas del faldón (los demás, calculadas a mano). */
   nucleo: number; reposo: Float32Array; columnas: Float32Array;
 }
@@ -73,13 +82,13 @@ const GA = [3, 7, 11, 15, 19, 23, 27, 31, 35, 39], GB = [3, 7, 11, 18, 22, 26];
  * Armas con las que se resolvieron los agarres: su empuñadura y, desde ella, dónde apoya la palma izquierda
  * (`palma`: a qué distancia hacia la boca se busca; `y`, `z`: el apoyo encontrado en esa arma).
  */
-export const REF: Record<Exclude<TipoArma, "nada">, { grip: THREE.Vector3; palma: number; y: number; z: number }> = {
+export const REF: Record<ArmaLarga, { grip: THREE.Vector3; palma: number; y: number; z: number }> = {
   ak: { grip: new THREE.Vector3(0, -0.0297, 0.1781), palma: -0.3563, y: 0.0685, z: -0.3602 },
   rail: { grip: new THREE.Vector3(0, -0.0631, 0.1094), palma: -0.375, y: 0.0116, z: -0.3698 },
 };
 
 /** Con qué agarre se lleva un arma: las largas con la empuñadura adelantada y sin gatillo a la vista (cañones) van como el fusil de riel. */
-export function tipoAgarre(pts: { grip: THREE.Vector3; stock: THREE.Vector3; hueco: THREE.Vector3 | null }): Exclude<TipoArma, "nada"> {
+export function tipoAgarre(pts: { grip: THREE.Vector3; stock: THREE.Vector3; hueco: THREE.Vector3 | null }): ArmaLarga {
   return !pts.hueco && pts.stock.z - pts.grip.z > 0.4 ? "rail" : "ak";
 }
 
@@ -119,13 +128,14 @@ async function carga(id: string): Promise<Plantilla> {
   const abajo: Record<string, Ciclo> = {};
   for (const [k, c] of Object.entries(crudo.abajo)) abajo[k] = { n: c.n, d: f32(c.d, 1e4), f: f32(c.f, 1e3) };
   const arriba = {} as Plantilla["arriba"];
-  for (const k of ["nada", "ak", "rail"] as const) {
+  for (const k of ["nada", "ak", "rail", "hoja"] as const) {
     const a = crudo.arriba[k];
     const tres = (o?: Partial<Record<Conjunto, number[]>>) => (o ? { corre: f32(o.corre!, 1e4), quieto: f32(o.quieto!, 1e4), apunta: f32((o.apunta ?? o.quieto)!, 1e4) } : null);
     arriba[k] = { dur: a.dur, vel: a.vel, e: a.e, dedos: [f32(a.dedos[0], 1e4), f32(a.dedos[1], 1e4)], corre: f32(a.corre, 1e4), quieto: f32(a.quieto, 1e4), apunta: f32(a.apunta ?? a.quieto, 1e4), arma: tres(a.arma), izq: tres(a.izq), tronco: a.tronco ? f32(a.tronco, 1e4) : null };
   }
-  const p: Plantilla = { id, niveles, caja: m0.matrix.clone(), material, corona: malla("corona")?.geometry ?? null, abajo, arriba, puno: f32(crudo.arriba.hoja.dedos[0], 1e4), crudo, nucleo, reposo, columnas };
+  const p: Plantilla = { id, niveles, caja: m0.matrix.clone(), material, corona: malla("corona")?.geometry ?? null, abajo, arriba, cuerpo: null as unknown as Cuerpo, crudo, nucleo, reposo, columnas };
   naturales(p);
+  empuna(p);
   listas.set(id, p);
   return p;
 }
@@ -196,6 +206,66 @@ function naturales(p: Plantilla) {
   }
 }
 
+// ---------- La hoja de energía ----------
+/** Postura del brazo derecho respecto al pecho: hacia dónde van el brazo, el antebrazo y la hoja, y hacia dónde mira la palma. */
+type Postura = [brazo: number[], antebrazo: number[], hoja: number[], palma: number[]];
+/** Corriendo, la hoja va al hombro; quieto, abajo y al frente; tras golpear, en guardia. */
+const HOJA: Record<Conjunto, Postura> = {
+  corre: [[0.5, -0.83, -0.25], [-0.05, 0.985, 0], [-0.06, 0.6, 0.79], [-0.35, 0.74, -0.57]],
+  quieto: [[0.62, -0.74, -0.12], [0.5, -0.8, -0.32], [0.5, -0.8, -0.32], [0.15, 0, 1]],
+  apunta: [[0.55, -0.72, -0.42], [-0.32, 0.32, -0.89], [-0.42, 0.42, -0.8], [-0.35, -0.85, -0.35]],
+};
+/** Huesos en reposo que hacen falta para doblar brazos y piernas: [derecha, izquierda]. */
+interface Cuerpo {
+  mano: Medida;
+  brazos: { sup: THREE.Vector3; ante: THREE.Vector3; codo: THREE.Quaternion; codoA: THREE.Quaternion; mano: THREE.Quaternion }[];
+  /** Tobillo en reposo y largos de la pierna. */
+  tobillo: THREE.Vector3; muslo: number; pierna: number; cadera: number; marcoP: THREE.Quaternion[];
+}
+/** Ejes de la mano derecha en reposo. */
+function ejesMano(p: Plantilla): Pick<Medida, "nud" | "pul" | "palma"> {
+  const H = p.crudo.huesos, de = (n: string) => { const h = H.find((x) => x[0] === n + "D")!, q = H[h[1]][2]; return V().set(h[2][0] - q[0], h[2][1] - q[1], h[2][2] - q[2]); };
+  const nud = V(), pul = de("Index1").sub(de("Pinky1")), curva = V();
+  for (const d of ["Index", "Middle", "Ring", "Pinky"]) { nud.add(de(d + 1)); curva.add(de(d + 3).normalize()).sub(de(d + 2).normalize()); }
+  nud.normalize(); pul.addScaledVector(nud, -pul.dot(nud)).normalize();
+  const palma = V().crossVectors(pul, nud); if (curva.dot(palma) < 0) palma.negate();
+  return { nud, pul, palma };
+}
+const FRENTE = new THREE.Vector3(0, 0, -1);
+/** Giro cuyo eje X es `dir` y cuyo Z es lo más parecido a `n` (el eje sobre el que dobla la articulación). */
+function marco(dir: THREE.Vector3, n: THREE.Vector3, out: THREE.Quaternion) {
+  mZ.copy(n).addScaledVector(dir, -n.dot(dir)).normalize();
+  return out.setFromRotationMatrix(mMarco.makeBasis(dir, mY.crossVectors(mZ, dir), mZ));
+}
+const mMarco = new THREE.Matrix4(), mZ = new THREE.Vector3(), mY = new THREE.Vector3();
+/** Arma las posturas del brazo derecho con la hoja, que sale del puño en línea con el antebrazo. */
+function empuna(p: Plantilla) {
+  const A = p.arriba.hoja, m = ejesMano(p) as Medida, H = p.crudo.huesos, sitio = (n: string) => { const h = H.find((x) => x[0] === n)!, q = H[h[1]][2]; return V().set(h[2][0] - q[0], h[2][1] - q[1], h[2][2] - q[2]).normalize(); };
+  const sup = sitio("AnteD"), ante = sitio("ManoD"), qE = Q().fromArray(A.quieto, 7).normalize(), en = (v: number[]) => V().fromArray(v).normalize();
+  const pon = (b: Arr, i: number, [u, f, h, pal]: Postura) => {
+    const qm = orienta(m, en(h), en(pal)), qa = qm.clone().multiply(q3.setFromUnitVectors(ante, m.nud));
+    qa.premultiply(q3.setFromUnitVectors(en(h), en(f)));
+    const qs = qa.clone().multiply(qE.clone().invert());
+    qs.premultiply(q3.setFromUnitVectors(sup.clone().applyQuaternion(qs), en(u)));
+    qs.toArray(b, i + 3); qs.clone().invert().multiply(qa).toArray(b, i + 7); qa.clone().invert().multiply(qm).toArray(b, i + 11);
+  };
+  const K = A.corre.length / NB;
+  // al correr, el codo sube y baja un poco con cada paso
+  for (let k = 0; k < K; k++) { const s = 0.05 * Math.sin((k / K) * Math.PI * 4), [u, f, h, pal] = HOJA.corre; pon(A.corre, k * NB, [[u[0], u[1] + s, u[2] - s], [f[0], f[1], f[2] + s], [h[0], h[1], h[2] + s], pal]); }
+  A.apunta = Float32Array.from(A.quieto);
+  pon(A.quieto, 0, HOJA.quieto); pon(A.apunta, 0, HOJA.apunta);
+  // para los ataques: el codo se dobla en su plano, siempre hacia el frente del brazo
+  const lados = ["D", "I"].map((l, k) => {
+    const su = sitio("Ante" + l), an = sitio("Mano" + l), n = V().crossVectors(su, FRENTE).normalize();
+    return { sup: su, ante: an, codo: marco(su, n, Q()).invert(), codoA: marco(an, n, Q()).invert(), mano: Q().fromArray(A.quieto, k * 15 + 11).normalize() };
+  });
+  const de = (n: string) => H.find((x) => x[0] === n)![2], ca = p.abajo.guardia.d[1], mu = de("MusloD"), pi = de("PiernaD"), pe = de("PieD"), nP = V(1, 0, 0);
+  p.cuerpo = {
+    mano: m, brazos: lados, tobillo: V(pe[0], ca + pe[1], pe[2]), muslo: mu[1] - pi[1], pierna: Math.hypot(pi[1] - pe[1], pi[2] - pe[2]), cadera: ca,
+    marcoP: [marco(V(0, -1, 0), nP, Q()).invert(), marco(V(0, pe[1] - pi[1], pe[2] - pi[2]).normalize(), nP, Q()).invert()],
+  };
+}
+
 // ---------- Cuentas con giros sueltos dentro de arreglos (sin crear basura en cada cuadro) ----------
 type Arr = Float32Array;
 /** out = a·(1−t) + b·t, con los giros (`G`, dónde empieza cada uno) por el camino corto y normalizados. */
@@ -209,7 +279,7 @@ function mezcla(out: Arr, a: Arr, ia: number, b: Arr, ib: number, t: number, n: 
   }
 }
 const suave = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-const Q = () => new THREE.Quaternion(), V = () => new THREE.Vector3();
+const Q = () => new THREE.Quaternion(), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const UNO = Q(), EJE_X = new THREE.Vector3(1, 0, 0), EJE_Y = new THREE.Vector3(0, 1, 0), MEDIA = Q().setFromAxisAngle(EJE_Y, Math.PI);
 
 /** Esqueleto que calcula él mismo las hojas del faldón (dos columnas de tres tramos por hoja). */
@@ -293,7 +363,7 @@ function manosDe(p: Plantilla): Medida[] {
 }
 const pedidos = new Map<string, ((a: Ajuste) => void)[]>();
 /** Resuelve en dos ratos (derecha e izquierda) cómo cierra las manos este dios sobre el arma `o`, y avisa. */
-function ajuste(clave: string, p: Plantilla, tipo: Exclude<TipoArma, "nada">, o: THREE.Object3D, izqMueve: THREE.Vector3, hueco: THREE.Vector3 | null, listo: (a: Ajuste) => void) {
+function ajuste(clave: string, p: Plantilla, tipo: ArmaLarga, o: THREE.Object3D, izqMueve: THREE.Vector3, hueco: THREE.Vector3 | null, listo: (a: Ajuste) => void) {
   const ya = pedidos.get(clave);
   if (ya) { ya.push(listo); return; }
   pedidos.set(clave, [listo]);
@@ -332,6 +402,12 @@ class Dios implements Character {
   private tipo: TipoArma = "nada";
   private sujeta: THREE.Group | null = null; private izqMueve = V();
   private rag: Ragdoll | null = null;
+  // la hoja: colgada del puño, su estela y el golpe en curso (segundos que lleva; -1 si no hay)
+  private filo: Filo | null = null; private estela: Estela | null = null; private conHoja = false;
+  private ataque: Ataque | null = null; private ataqueT = 0; private ataqueN = 0; private enGuardia = false;
+  /** Cuánto manda el ataque en las piernas y cuánto se doblan (abre el faldón). */
+  private wPiernas = 0; private dobla = 0; private pc = new Float32Array(NC);
+  private menudos: THREE.Object3D[];
 
   constructor(private p: Plantilla) {
     const H = p.crudo.huesos, falda = new THREE.Bone(), lista: THREE.Bone[] = [];
@@ -351,7 +427,7 @@ class Dios implements Character {
     const ef = efectosDios(p.id, { llamas: p.crudo.llamas, nucleo: p.crudo.nucleoPecho, corona: p.corona });
     if (ef.cabeza.length) this.h.Cabeza.add(...ef.cabeza);
     if (ef.pecho.length) this.h.Pecho.add(...ef.pecho);
-    this.mallas = mallas;
+    this.mallas = mallas; this.menudos = ef.menudos;
     this.body.add(this.h.Cadera, new Niveles(mallas, ef));
     this.dedos();
     this.update(0, { speed: 0 });
@@ -362,7 +438,7 @@ class Dios implements Character {
   /** Postura de los dedos con el arma actual; `puno` cierra más la izquierda sobre los cañones finos. */
   private dedos(puno = 0) {
     this.p.arriba[this.tipo].dedos.forEach((d, l) => DEDOS.forEach((n, i) => this.h[n + "DI"[l]].quaternion.fromArray(d, i * 4)));
-    if (puno > 0) { const c = this.p.puno; DEDOS.forEach((n, i) => this.h[n + "I"].quaternion.slerp(q1.set(c[i * 4], -c[i * 4 + 1], -c[i * 4 + 2], c[i * 4 + 3]).normalize(), puno)); }
+    if (puno > 0) { const c = this.p.arriba.hoja.dedos[0]; DEDOS.forEach((n, i) => this.h[n + "I"].quaternion.slerp(q1.set(c[i * 4], -c[i * 4 + 1], -c[i * 4 + 2], c[i * 4 + 3]).normalize(), puno)); }
   }
 
   dispose() { this.esq.dispose(); }
@@ -402,6 +478,10 @@ class Dios implements Character {
       mezcla(a, a, 0, a2, 0, nado, NA, GA);
       for (let i = 0; i < nf; i++) f[i] += (f2[i] - f[i]) * nado;
     }
+    if (this.wPiernas > 0) { // en un ataque, el faldón se abre lo que piden las piernas
+      const G = p.abajo.guardia.f, O = p.abajo.aire.f, u = suave(0.3, 1.25, this.dobla);
+      for (let i = 0; i < nf; i++) f[i] += (G[i] + (O[i] - G[i]) * u - f[i]) * this.wPiernas;
+    }
     const g = this.esq.giros; // las hojas se abren enseguida y caen con más calma
     for (let i = 0; i < nf; i++) g[i] += (f[i] - g[i]) * (1 - Math.exp(-dt * (f[i] > g[i] ? 60 : 13)));
 
@@ -435,7 +515,9 @@ class Dios implements Character {
       h["Ante" + s].quaternion.fromArray(b, w + 7); h["Mano" + s].quaternion.fromArray(b, w + 11);
     }
     this.arma(wc, wa);
+    this.actua(dt, (1 - this.wCorre) * (1 - this.wAire) * (1 - des) * (1 - nado));
     this.hombreras();
+    this.brilla(dt);
   }
 
   private rodilla(s: string, pierna: THREE.Quaternion) {
@@ -455,8 +537,117 @@ class Dios implements Character {
     }
   }
 
+  // ---------- La hoja de energía ----------
+  async holdBlade() {
+    this.conHoja = true;
+    await cargaFilo(this.p.id);
+    if (!this.conHoja || this.filo) return;
+    const f = creaFilo(this.p.id);
+    if (!f) return;
+    this.sujeta?.removeFromParent(); this.sujeta = null;
+    this.tipo = "hoja"; this.dedos();
+    // x hacia los nudillos, y hacia el meñique, z hacia la palma; el origen, en el hueco de los dedos cerrados
+    const M = this.h.ManoD, m = manosDe(this.p)[0];
+    f.grupo.quaternion.copy(giroHoja(m)); f.grupo.position.copy(huecoPuno(M, (n) => this.h[n + "D"], m));
+    M.add(f.grupo); this.filo = f; this.menudos.push(...f.menudos);
+    if (this.rag) f.grupo.visible = false;
+    if (!this.estela) { this.estela = new Estela(f.color); this.body.add(this.estela.malla); }
+  }
+  private sueltaHoja() {
+    this.conHoja = false; this.ataque = null; this.wPiernas = 0;
+    if (!this.filo) return;
+    this.filo.grupo.removeFromParent();
+    for (const o of this.filo.menudos) this.menudos.splice(this.menudos.indexOf(o), 1);
+    this.filo = null; this.estela?.corta();
+  }
+  swing() { this.attack(ATAQUES[this.ataqueN++ % 2]); this.aim(1.4); }
+  attack(a: Ataque | null, guardia = false) { if (this.rag) return; this.ataque = a; this.ataqueT = 0; this.enGuardia = guardia; }
+  /** Postura del ataque en curso (o de guardia). `libre`: cuánto pueden moverse las piernas (0 si corre o salta). */
+  private actua(dt: number, libre: number) {
+    const A = this.ataque, pc = this.pc;
+    this.wPiernas = 0;
+    if (!A && !this.enGuardia) return;
+    let w = 1;
+    if (A) {
+      this.ataqueT += dt / A.dura;
+      const t = this.ataqueT;
+      if (t >= 1) { this.ataque = null; if (!this.enGuardia) return; }
+      curvasDe(A).cuerpo.en(Math.min(1, t), pc);
+      if (!this.enGuardia) w = suave(0, 0.15, t) * (1 - suave(0.8, 1, t));
+    } else { pc.set(GUARDIA_PLANA); const s = Math.sin(this.reloj * 1.7); pc[19] += 0.004 * s; pc[25] += 0.012 * s; }
+    const h = this.h, C = this.p.cuerpo, wp = (this.wPiernas = w * libre), dir = (i: number, o: THREE.Vector3) => o.fromArray(pc, i).normalize();
+    const giros = (i: number, o: THREE.Quaternion) => o.setFromEuler(eul.set(-pc[i + 1], pc[i], -pc[i + 2], "YXZ"));
+    // cadera, tronco y cabeza
+    giros(21, qCad); giros(24, qPec);
+    aC.set(pc[18], C.cadera + pc[19], pc[20]);
+    if (wp > 0) {
+      this.pisa(0, 27, wp); this.pisa(1, 32, wp);
+      h.Cadera.position.lerp(aC, wp); h.Cadera.quaternion.slerp(q1.copy(qCad).premultiply(q2.setFromAxisAngle(EJE_Y, pc[37])), wp);
+      this.dobla = Math.max(h.MusloD.quaternion.angleTo(UNO), h.MusloI.quaternion.angleTo(UNO));
+    }
+    // corriendo, la cadera es la de la carrera: el pecho se mide desde ella
+    q3.copy(wp > 0.5 ? qCad : h.Cadera.quaternion);
+    qCin.slerpQuaternions(q3, qPec, 0.5);
+    h.Cintura.quaternion.slerp(q1.copy(q3).invert().multiply(qCin), w);
+    h.Pecho.quaternion.slerp(q1.copy(qCin).invert().multiply(qPec), w);
+    q1.slerpQuaternions(UNO, qPec, 0.3); h.Cabeza.quaternion.slerp(q2.copy(qPec).invert().multiply(q1), w);
+    // brazos, desde el espacio del cuerpo al del pecho
+    const inv = qArma.copy(qPec).invert();
+    for (let l = 0; l < 2; l++) {
+      const B = C.brazos[l], s = "DI"[l], i = l ? 12 : 0, u = dir(i, aU).applyQuaternion(inv), f = dir(i + 3, aF).applyQuaternion(inv);
+      // el plano en que dobla el codo (con el brazo casi recto, el natural: el codo abajo y afuera)
+      aN.copy(f).addScaledVector(u, -f.dot(u)); aP.set(l ? 0.5 : -0.5, 0.85, -0.1).applyQuaternion(inv); aN.addScaledVector(aP.addScaledVector(u, -aP.dot(u)), 0.12);
+      aN.crossVectors(u, aN).normalize();
+      marco(u, aN, qB).multiply(B.codo); marco(f, aN, qE).multiply(B.codoA);
+      if (l) qM.copy(B.mano);
+      else {
+        // la mano manda; el antebrazo la acompaña girando sobre sí mismo casi todo
+        const hoja = dir(6, aH).applyQuaternion(inv), qm = orienta(C.mano, hoja, dir(9, aP).applyQuaternion(inv));
+        q1.copy(qm).multiply(q2.setFromUnitVectors(B.ante, C.mano.nud)).premultiply(q3.setFromUnitVectors(hoja, f));
+        q2.copy(qE).invert().multiply(q1); // giro sobre el antebrazo
+        let an = 2 * Math.atan2(q2.x * B.ante.x + q2.y * B.ante.y + q2.z * B.ante.z, q2.w); if (an > 1.05) an -= 2 * Math.PI; // en reposo la palma mira al frente: desde ahí solo gira hacia dentro
+        aH.copy(C.mano.palma).applyQuaternion(q1.copy(qE).multiply(q3.setFromAxisAngle(B.ante, an))); // palma vista desde el codo
+        this.torsion = Math.atan2(-aH.dot(aP.crossVectors(aN, f)), -aH.dot(aN));
+        qE.multiply(q3.setFromAxisAngle(B.ante, an * 0.75)); qM.copy(qE).invert().multiply(qm);
+      }
+      h["Brazo" + s].quaternion.slerp(qB, w); h["Ante" + s].quaternion.slerp(q1.copy(qB).invert().multiply(qE), w); h["Mano" + s].quaternion.slerp(qM, w);
+    }
+  }
+  /** Para revisar posturas: giro del antebrazo en radianes: 0 con el pulgar arriba, + palma abajo, - palma arriba (hasta ±1,5). */
+  torsion = 0;
+  /** Lleva un pie a su sitio en el suelo: la rodilla dobla hacia donde miran la cadera y el pie. `aC`: cadera; `qCad`: su giro. */
+  private pisa(l: number, i: number, w: number) {
+    const C = this.p.cuerpo, pc = this.pc, h = this.h, s = "DI"[l], m = l ? -1 : 1, giro = pc[i + 2], talon = pc[i + 4], alto = C.tobillo.y;
+    // el talón sube apoyado en la punta del pie
+    aP.set(0, alto * Math.cos(talon) + PUNTA * Math.sin(Math.abs(talon)), PUNTA * Math.cos(talon) - alto * Math.sin(talon) - PUNTA).applyAxisAngle(EJE_Y, giro);
+    aP.add(aH.set(m * C.tobillo.x + pc[i], pc[i + 3], C.tobillo.z + pc[i + 1]));
+    const cad = aU.set(m * h.MusloD.position.x, 0, 0).applyQuaternion(qCad).add(aC);
+    aF.copy(aP).sub(cad);
+    // casi estirada, la pierna frena poco a poco en vez de quedar recta de golpe
+    const L = C.muslo + C.pierna, x = aF.length() / L, d = L * (x > 0.94 ? 0.94 + 0.058 * (1 - Math.exp((0.94 - x) / 0.058)) : x); aF.normalize();
+    aN.copy(FRENTE).applyAxisAngle(EJE_Y, (pc[21] + giro) / 2 - m * 0.12); aN.addScaledVector(aF, -aN.dot(aF)).normalize(); // hacia dónde va la rodilla
+    const ca = Math.min(1, (C.muslo ** 2 + d * d - C.pierna ** 2) / (2 * C.muslo * d));
+    aH.copy(aF).multiplyScalar(ca * C.muslo).addScaledVector(aN, Math.sqrt(1 - ca * ca) * C.muslo); // rodilla
+    aP.copy(aF).multiplyScalar(d).sub(aH).normalize(); aH.normalize();
+    mZ2.crossVectors(aF, aN).normalize();
+    marco(aH, mZ2, qB).multiply(C.marcoP[0]); marco(aP, mZ2, qE).multiply(C.marcoP[1]);
+    h["Muslo" + s].quaternion.slerp(q1.copy(qCad).invert().multiply(qB), w);
+    const pierna = h["Pierna" + s].quaternion.slerp(q1.copy(qB).invert().multiply(qE), w);
+    h["Pie" + s].quaternion.slerp(q1.copy(qE).invert().multiply(q2.setFromEuler(eul.set(-talon, giro, 0, "YXZ"))), w);
+    this.rodilla(s, pierna);
+  }
+  /** La estela sigue a la hoja mientras corta. */
+  private brilla(dt: number) {
+    const f = this.filo, e = this.estela;
+    if (!f || !e || (!this.ataque && !e.malla.visible)) return;
+    this.body.updateWorldMatrix(true, false); this.h.Cadera.updateMatrixWorld(true);
+    mInv.copy(this.body.matrixWorld).invert().multiply(f.grupo.matrixWorld);
+    e.sigue(dt, v1.copy(f.base).lerp(f.punta, 0.25).applyMatrix4(mInv), v2.copy(f.punta).applyMatrix4(mInv), this.ataque ? corte(this.ataque, this.ataqueT) : 0);
+  }
+
   // ---------- Arma en las manos ----------
   holdWeapon(o: THREE.Object3D | null) {
+    this.sueltaHoja();
     this.sujeta?.removeFromParent();
     this.sujeta = null;
     if (!o) { this.tipo = "nada"; this.dedos(); return; }
@@ -511,6 +702,8 @@ class Dios implements Character {
     const h = this.h;
     this.body.updateWorldMatrix(true, true);
     if (this.sujeta) this.body.attach(this.sujeta);
+    // la energía se apaga: en el puño solo queda la guarda
+    this.filo?.energia.forEach((e) => { e.visible = false; }); this.estela?.corta(); this.ataque = null;
     this.rag = new Ragdoll({
       hips: h.Cadera, chest: h.Pecho, head: h.Cabeza, upR: h.BrazoD, foreR: h.AnteD, handR: h.ManoD, upL: h.BrazoI, foreL: h.AnteI, handL: h.ManoI,
       thighR: h.MusloD, calfR: h.PiernaD, footR: h.PieD, thighL: h.MusloI, calfL: h.PiernaI, footL: h.PieI,
@@ -533,6 +726,7 @@ class Dios implements Character {
     if (!this.rag) return;
     this.rag = null;
     if (this.sujeta) { this.h.ManoD.add(this.sujeta); this.sujeta.scale.setScalar(this.p.arriba[this.tipo].e); }
+    if (this.filo) { this.filo.grupo.visible = true; this.filo.energia.forEach((e) => { e.visible = true; }); }
     for (const m of this.mallas) m.boundingSphere!.copy(ESFERA);
     this.wApunta = this.wAire = this.wCorre = this.rumbo = 0;
     this.update(0, { speed: 0 });
@@ -541,6 +735,21 @@ class Dios implements Character {
 }
 
 const DEDOS = ["Thumb", "Index", "Middle", "Ring", "Pinky"].flatMap((d) => [1, 2, 3].map((i) => d + i));
+/** Giro de la hoja en la mano: x hacia los nudillos, y hacia el meñique, z hacia la palma. */
+export function giroHoja(m: Pick<Medida, "nud" | "palma">): THREE.Quaternion {
+  const z = m.palma.clone().addScaledVector(m.nud, -m.palma.dot(m.nud)).normalize();
+  return Q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(m.nud, V().crossVectors(z, m.nud), z));
+}
+/** Centro del hueco que dejan los cuatro dedos cerrados, visto desde la mano: por ahí pasa la empuñadura. */
+export function huecoPuno(M: THREE.Object3D, dedo: (n: string) => THREE.Object3D, m: Medida): THREE.Vector3 {
+  M.updateWorldMatrix(true, true);
+  const c = V(), p = V();
+  ["Index", "Middle", "Ring", "Pinky"].forEach((d, i) => { for (let k = 1; k <= 3; k++) c.add(p.setFromMatrixPosition(dedo(d + k).matrixWorld)); c.add(p.copy(m.dedos[i + 1].punta).applyMatrix4(dedo(d + 3).matrixWorld)); });
+  return M.worldToLocal(c.multiplyScalar(1 / 16));
+}
+const mInv = new THREE.Matrix4(), eul = new THREE.Euler(), qB = Q(), qE = Q(), qM = Q(), aC = V(), aU = V(), aF = V(), aN = V(), aP = V(), aH = V(), mZ2 = V();
+/** Del tobillo a la punta del pie, donde se apoya al levantar el talón (m). */
+const PUNTA = 0.13;
 const HOMBRERAS = [["Hombro", 0.55], ["Bajo", 0.72]] as const;
 const G7 = [3], MZ = new Float32Array(7);
 const q1 = Q(), q2 = Q(), q3 = Q(), qCad = Q(), qCin = Q(), qPec = Q(), qArma = Q(), v1 = V(), v2 = V(), v3 = V(), pArma = V();

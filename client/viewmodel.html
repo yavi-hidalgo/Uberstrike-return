@@ -4,7 +4,7 @@
 <body style="margin:0;background:#111">
 <!-- Herramienta de desarrollo: muestra las armas y los brazos tal como se ven en primera persona.
      Uso: /viewmodel.html?c=<celda>;<celda>…&w=640&h=360&cols=3  (sin `c`, una arma de cada tipo)
-     Celda: fuego,id=<arma>[,estado=quieto|corre|ads|desliza|salta][,rec=0..1]
+     Celda: fuego,id=<arma, o "hoja">[,ataque=<id>,golpe=momento 0..1][,estado=quieto|corre|ads|desliza|salta][,rec=0..1]
            [,vista=izq|der|arriba|abajo|frente] [,mano=izq|der][,dist=m] (cámara por fuera, para revisar muñecas y codos) -->
 
 <canvas id="out"></canvas>
@@ -13,6 +13,7 @@ import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { ViewWeapon } from "/src/weapon.ts";
 import { loadBrazos } from "/src/brazos.ts";
+import { ATAQUES } from "/src/golpes.ts";
 import { weaponAnchors, weaponObject } from "/src/weaponmodels.ts";
 import { WEAPON_MODELS } from "../shared/src/weapons.ts";
 
@@ -37,13 +38,16 @@ const rim = new THREE.DirectionalLight(0x9fc0ff, 1.4); rim.position.set(1, 1, -2
 scene.add(key, fill, rim, new THREE.AmbientLight(0x404a60, 0.6));
 const cam = new THREE.PerspectiveCamera(60, W / H, 0.01, 20), cam2 = new THREE.PerspectiveCamera(45, W / H, 0.01, 20);
 for (const [i, c] of celdas.entries()) {
-  const vw = new ViewWeapon(), def = WEAPON_MODELS.find((w) => w.id === c.id), o = await weaponObject(c.id);
+  const vw = new ViewWeapon(), def = WEAPON_MODELS.find((w) => w.id === c.id), o = c.id === "hoja" ? null : await weaponObject(c.id);
   scene.add(vw.root, vw.manos);
   vw.setBrazos(await loadBrazos(c.dios));
   if (o) vw.setSlotModel(0, o, weaponAnchors(o));
+  if (c.id === "hoja") { await vw.setHoja(c.dios); vw.setWeapon(2); }
   const e = c.estado ?? "quieto", rec = +(c.rec ?? -1), paso = (dt, reloading) => vw.update(dt, { speed: e === "corre" ? 8 : 0, onGround: e !== "salta", lookDX: 0, lookDY: 0, reloading, visible: true, aiming: false, ads: e === "ads", sprinting: e === "corre", sliding: e === "desliza" ? 1 : 0, reloadSeconds: 2 });
   for (let k = 0; k < 60; k++) paso(1 / 60, false);
   if (rec >= 0) for (let k = 0; k < Math.round(rec * 120); k++) paso(1 / 60, true);
+  if (c.golpe) { const a = ATAQUES.find((x) => x.id === c.ataque) ?? ATAQUES[0]; vw.attack(a); for (let k = 0; k < Math.round(+c.golpe * a.dura * 120); k++) paso(1 / 120, false); }
+  if (c.saca) { vw.setWeapon(0); vw.setWeapon(2); for (let k = 0; k < Math.round(+c.saca * 120); k++) paso(1 / 120, false); }
   const fuera = { izq: [-1.1, -0.1, -0.35], der: [1.3, -0.1, -0.35], arriba: [0, 1.1, -0.4], abajo: [-0.3, -1.3, -0.45], frente: [-0.45, 0, -1.6] }[c.vista];
   if (fuera) { cam2.position.set(...fuera); cam2.up.set(0, c.vista === "arriba" || c.vista === "abajo" ? 0 : 1, c.vista === "arriba" || c.vista === "abajo" ? -1 : 0); cam2.lookAt(0, -0.25, -0.45);
     if (c.mano) { const m = vw.brazos.manos[c.mano === "izq" ? 1 : 0].getWorldPosition(new THREE.Vector3()), d = cam2.position.clone().sub(new THREE.Vector3(0, -0.25, -0.45)).setLength(+(c.dist ?? 0.45)); cam2.position.copy(m).add(d); cam2.lookAt(m); } }
