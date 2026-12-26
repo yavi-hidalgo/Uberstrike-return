@@ -47,7 +47,7 @@ export interface RosterEntry {
   deaths: number;
   alive: boolean;
   loadout: [string, string, string, string]; // ids de las dos principales, la pistola y el arma blanca
-  look: Look; // skin y equipo
+  look: Look; // qué dios es
   maxHp: number;
   /** Jugador controlado por el servidor (no cuenta para «Jugar otra vez»). */
   bot: boolean;

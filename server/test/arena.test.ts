@@ -474,14 +474,20 @@ test("cañón de cohetes: el proyectil viaja, explota y hace daño en área (tam
   await b.room.leave();
 });
 
-test("aspecto: una sola skin y sin equipo; lo que pida el cliente no suma vida", async () => {
-  const { validLook, GEAR, DEFAULT_SKIN } = await import("../../shared/src/gear");
-  const helmet = GEAR.find((g) => g.slot === "helmet")!, vest = GEAR.find((g) => g.slot === "vest")!;
-  assert.deepEqual(validLook({ skin: "no_existe", helmet: helmet.id, vest: vest.id, pack: "x" }), { skin: DEFAULT_SKIN, helmet: "", vest: "", pack: "" });
-  const a = await join("Blindado", undefined, { skin: "e9aa211b67", helmet: helmet.id, vest: vest.id });
+test("aspecto: se elige uno de los cuatro dioses; lo demás cae en el de siempre y no suma vida", async () => {
+  const { validLook, lookFor, SKINS, DEFAULT_SKIN } = await import("../../shared/src/gear");
+  assert.deepEqual(SKINS.map((s) => s.id), ["fuego", "aire", "agua", "tierra"]);
+  for (const s of SKINS) assert.deepEqual(validLook({ skin: s.id }), { skin: s.id });
+  for (const skin of ["no_existe", "operator", 7, null, undefined]) assert.deepEqual(validLook({ skin }), { skin: DEFAULT_SKIN });
+  assert.equal(new Set([1, 2, 3, 4].map((n) => lookFor(n).skin)).size, 4, "los bots se reparten los cuatro");
+  const a = await join("Marina", undefined, { skin: "agua", helmet: "7b095c71ce" });
+  const b = await join("Antiguo", undefined, { skin: "operator" });
+  assert.deepEqual(serverPlayer(a).look, { skin: "agua" });
+  assert.deepEqual(serverPlayer(b).look, { skin: DEFAULT_SKIN });
   assert.equal(serverPlayer(a).maxHp, 100);
   assert.equal(a.last!.you.hp, 100);
   await a.room.leave();
+  await b.room.leave();
 });
 
 test("bots: aparecen al pedirlos, se mueven, disparan y se van cuando no queda nadie", async () => {

@@ -120,7 +120,7 @@ let loadout: Loadout = [DEFAULT_PRIMARY, DEFAULT_PRIMARY2, DEFAULT_SECONDARY, DE
 let look: Look = validLook(undefined);
 try {
   loadout = validLoadout(localStorage.getItem("arena.primary"), localStorage.getItem("arena.primary2"), localStorage.getItem("arena.secondary"), localStorage.getItem("arena.melee"));
-  look = validLook({ skin: localStorage.getItem("arena.skin"), helmet: localStorage.getItem("arena.helmet"), vest: localStorage.getItem("arena.vest"), pack: localStorage.getItem("arena.pack") });
+  look = validLook({ skin: localStorage.getItem("arena.skin") });
 } catch { /* sin storage */ }
 let slotStats: WeaponStats[] = loadout.map((id) => weaponStats(id));
 let aiming = false;
@@ -869,6 +869,7 @@ function updateRemotes(now: number) {
     av.setPose(lerp(sa[1], sb[1], alpha), lerp(sa[2], sb[2], alpha), lerp(sa[3], sb[3], alpha), lerpAngle(sa[4], sb[4], alpha), dt, ground);
     av.setHp(sb[6]);
     av.setSliding(sb[9] === 1);
+    av.setSwimming(sb[9] === 2);
     const lo = roster.get(id)?.loadout;
     if (lo) void world.setAvatarWeapon(id, lo[sb[7] ?? 0] ?? lo[0]);
     seen.add(id);

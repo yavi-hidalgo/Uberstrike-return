@@ -5,10 +5,10 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import {
   CATEGORY_NAMES, MELEE_STYLES, SLOT_MELEE, SLOT_PRIMARY, SLOT_PRIMARY2, WEAPON_MODELS, validLoadout, weaponModel, weaponStats, type Category, type Loadout, type WeaponStats,
 } from "../../shared/src/weapons";
-import { validLook, type Look } from "../../shared/src/gear";
+import { SKINS, validLook, type Look } from "../../shared/src/gear";
 import { MAX_HP } from "../../shared/src/constants";
 import { MAPS, PLAYABLE_MAPS } from "../../shared/src/maps";
-import { buildCharacter, loadSkin, type Character } from "./skins";
+import { buildCharacter, loadSkin, type Character } from "./dioses";
 import { weaponObject } from "./weaponmodels";
 import { initKTX2 } from "./ktx";
 import { ONLINE_TABS, account, createOnline, type OnlineTab } from "./enlinea";
@@ -26,7 +26,7 @@ export function loadState(): MenuState {
   return {
     name: store.get("name") ?? "",
     loadout: validLoadout(store.get("primary"), store.get("primary2"), store.get("secondary"), store.get("melee")),
-    look: validLook({ skin: store.get("skin"), helmet: store.get("helmet"), vest: store.get("vest"), pack: store.get("pack") }),
+    look: validLook({ skin: store.get("skin") }),
     settings: { sens: num("sens", 1), volume: num("volume", 0.8), music: num("music", 0.5), bots: num("bots", 3) },
   };
 }
@@ -34,7 +34,7 @@ export function loadState(): MenuState {
 function saveState(s: MenuState) {
   store.set("name", s.name);
   store.set("primary", s.loadout[0]); store.set("primary2", s.loadout[1]); store.set("secondary", s.loadout[2]); store.set("melee", s.loadout[3]);
-  store.set("skin", s.look.skin); store.set("helmet", s.look.helmet); store.set("vest", s.look.vest); store.set("pack", s.look.pack);
+  store.set("skin", s.look.skin);
   store.set("sens", String(s.settings.sens)); store.set("volume", String(s.settings.volume)); store.set("music", String(s.settings.music)); store.set("bots", String(s.settings.bots));
 }
 
@@ -107,7 +107,7 @@ class Preview {
     const key = new THREE.DirectionalLight(0xfff1e0, 3.0); key.position.set(-1.6, 3.2, 2.6);
     key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
-    Object.assign(key.shadow.camera, { left: -1.1, right: 1.1, top: 2.1, bottom: -0.3, near: 0.5, far: 8 });
+    Object.assign(key.shadow.camera, { left: -1.3, right: 1.3, top: 2.4, bottom: -0.3, near: 0.5, far: 8 });
     key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02;
     const fill = new THREE.DirectionalLight(0xbcd2ff, 0.55); fill.position.set(2.4, 1.1, 2.6);
     const rimL = new THREE.DirectionalLight(0x8fd8ff, 1.9); rimL.position.set(-2.6, 2.2, -2.4);
@@ -185,10 +185,11 @@ class Preview {
       const halfW = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.camera.aspect;
       if (char) {
         this.pivot.rotation.y = this.spin;
-        this.char?.update(dt, 0, false);
-        const d = Math.max(3.7, 0.95 / halfW);
-        this.camera.position.set(0, 1.15, d);
-        this.camera.lookAt(0, 0.93, 0);
+        this.char?.update(dt, { speed: 0 });
+        // entero en el cuadro: de la plataforma a la punta de la corona o el halo
+        const d = Math.max(1.07 / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)), 0.95 / halfW) + 0.08;
+        this.camera.position.set(0, 1.35, d);
+        this.camera.lookAt(0, 0.89, 0);
       } else {
         this.weaponOnly.rotation.y = this.spin;
         // lo más cerca posible sin que el arma (1,7 m de largo al girar) se salga por los lados ni por arriba
@@ -332,6 +333,14 @@ const icon = (paths: string, size = 22) => {
 };
 const GEAR_ICON = '<circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"></path>';
 
+/** Símbolo de cada elemento. */
+const ELEMENTO: Record<string, string> = {
+  fuego: '<path d="M12 2.5c.6 3.6 5.6 5.7 5.6 11.1a5.6 5.6 0 0 1-11.2 0c0-2.3 1.1-3.8 2.3-5 .2 1.5.8 2.4 1.7 2.9-.4-3.4.3-6.700 1.600-9z"></path><path d="M12 19.200a2.400 2.400 0 0 0 2.400-2.500c0-1.500-1.300-2.200-2.400-3.700-1.100 1.500-2.400 2.200-2.400 3.700a2.400 2.400 0 0 0 2.400 2.500z"></path>',
+  aire: '<path d="M3 9h11.500a2.750 2.750 0 1 0-2.700-3.300"></path><path d="M3 13h15.300a2.750 2.750 0 1 1-2.700 3.300"></path><path d="M3 17h7.500a2.100 2.100 0 1 1-2.050 2.500"></path>',
+  agua: '<path d="M12 3c3.200 4.200 6 7.200 6 11a6 6 0 0 1-12 0c0-3.800 2.800-6.800 6-11z"></path><path d="M9 14.500a3 3 0 0 0 3 3"></path>',
+  tierra: '<path d="M12 3l4 6v9l-4 3-4-3V9z"></path><path d="M8 9l4 2.500L16 9M12 11.500V21"></path><path d="M8 13l-4 2v3.500l4 .5M16 13l4 2v3.500l-4 .5"></path>',
+};
+
 /**
  * Menú "vestíbulo": a la izquierda tu nombre en grande, tu equipo y los bots; a la derecha el personaje
  * en 3D sosteniendo su arma; abajo tres fichas grandes (Jugar con el mapa, Arsenal y Ajustes).
@@ -356,6 +365,32 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
   const stage = el("div", { class: "m-stage" }, canvas);
   const stageInfo = el("div", { class: "m-stage-info" });
   stage.append(stageInfo);
+
+  // los cuatro dioses, bajo el personaje: al elegir uno se ve al momento y queda guardado
+  const dioses = el("div", { class: "m-dioses", role: "radiogroup", "aria-label": "Tu personaje" });
+  const botones = SKINS.map((s) => {
+    const b = el("button", { type: "button", role: "radio", class: "m-dios" }, icon(ELEMENTO[s.id] ?? "", 26), el("span", {}, s.name));
+    b.style.setProperty("--elem", s.color);
+    b.addEventListener("click", () => elige(s.id));
+    b.addEventListener("keydown", (e) => {
+      const d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+      if (!d) return;
+      e.preventDefault();
+      const i = (SKINS.findIndex((x) => x.id === state.look.skin) + d + SKINS.length) % SKINS.length;
+      elige(SKINS[i].id); botones[i].focus();
+    });
+    return b;
+  });
+  const marcaDios = () => botones.forEach((b, i) => {
+    const on = SKINS[i].id === state.look.skin;
+    b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); b.tabIndex = on ? 0 : -1;
+  });
+  const elige = (id: string) => {
+    if (state.look.skin === id) return;
+    state.look = { skin: id };
+    marcaDios(); saveState(state); refreshPreview();
+  };
+  dioses.append(...botones); marcaDios(); stage.append(dioses);
 
   // barra superior
   const qualityChip = el("button", { type: "button", class: "m-chipbtn" });

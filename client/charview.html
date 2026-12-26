@@ -2,69 +2,44 @@
 <html lang="es">
 <head><meta charset="UTF-8" /><title>Vista de personajes</title></head>
 <body style="margin:0;background:#111"><canvas id="out"></canvas>
-<!-- Herramienta de desarrollo: dibuja personajes con su skin, equipo y arma, de frente y de lado.
-     Uso: /charview.html?skins=a,b&helmet=id&vest=id&pack=id&weapon=id  (o &helmets=a,b,c para probar varios cascos en una skin) -->
+<!-- Herramienta de desarrollo: dibuja a los dioses con cualquier arma y movimiento, en una hoja de vistas.
+     Uso: /charview.html?w=300&h=420&cols=4&c=<vista>;<vista>…   vista = dios,clave=valor,…
+     claves: arma (id), vel (m/s), t (segundos animados), apunta, aire, desliza, nada, dir (grados),
+             golpe (variante) y ph (0..1), gira (grados: 0 de frente), dist, alto, cam, lod (0-2), muere -->
 <script type="module">
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { buildCharacter, loadSkin } from "/src/skins.ts";
+import { buildCharacter, loadSkin } from "/src/dioses.ts";
 import { weaponObject } from "/src/weaponmodels.ts";
+import { initKTX2 } from "/src/ktx.ts";
 import { weaponModel } from "/@fs/home/user/uberstrike-return/shared/src/weapons.ts";
-const q = new URLSearchParams(location.search);
-const list = (k) => (q.get(k) || "").split(",").filter(Boolean);
-const skins = list("skins");
-// combinaciones: cada skin con el equipo fijo, o una skin con cada pieza de la lista
-const combos = [];
-const wl = list("weapons");
-if (wl.length) for (const w of wl) combos.push({ skin: skins[0], helmet: "", vest: "", pack: "", label: w, weapon: w });
-else for (const s of skins) {
-  const multi = ["helmets", "vests", "packs"].find((k) => list(k).length);
-  if (multi) for (const id of list(multi)) combos.push({ skin: s, helmet: multi === "helmets" ? id : q.get("helmet") || "", vest: multi === "vests" ? id : q.get("vest") || "", pack: multi === "packs" ? id : q.get("pack") || "", label: id });
-  else combos.push({ skin: s, helmet: q.get("helmet") || "", vest: q.get("vest") || "", pack: q.get("pack") || "", label: s });
-}
-const W = 230, H = 330, cols = Math.min(combos.length, +(q.get("cols") || 8)) || 1;
-const out = document.getElementById("out"); out.width = W * 2 * cols; out.height = H * Math.ceil(combos.length / cols);
-const ctx = out.getContext("2d");
-const c = document.createElement("canvas"); c.width = W; c.height = H;
-const r = new THREE.WebGLRenderer({ canvas: c, antialias: true, preserveDrawingBuffer: true });
-(await import("/src/ktx.ts")).initKTX2(r);
-r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
-const env = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture;
-const t = +(q.get("t") || 0), speed = +(q.get("speed") || 0);
-for (let i = 0; i < combos.length; i++) {
-  const k = combos[i];
-  const s = new THREE.Scene(); s.background = new THREE.Color(0x3a4658); s.environment = env;
-  s.add(new THREE.DirectionalLight(0xffffff, 2.2));
-  await loadSkin(k.skin);
-  const ch = buildCharacter(k.skin);
-  if (ch) {
-    await ch.setGear(k);
-    if (k.weapon || q.get("weapon")) {
-      const id = k.weapon || q.get("weapon");
-      const w = await weaponObject(id);
-      const cat = weaponModel(id)?.category;
-      if (w) ch.holdWeapon(w, cat === "melee" ? "melee" : cat === "pistol" ? "pistol" : "rifle");
-    }
-    if (q.get("aim")) ch.aim(100); // postura de tiro (la que usan los rivales al disparar)
-    for (let j = 0; j < 20; j++) ch.update(q.get("aim") ? 0.05 : t / 20, speed, false);
-    s.add(ch.body);
-  }
-  const x = (i % cols) * W * 2, y = Math.floor(i / cols) * H;
-  // el personaje mira hacia -Z: de frente = cámara en -Z; de lado = cámara en +X (su derecha)
-  for (const [vi, pos] of (q.get("views") === "34" ? [[0, [1.7, 1.25, -2.7]], [1, [-2.2, 1.3, -2.2]]] : [[0, [0, 1.0, -3.2]], [1, [3.2, 1.0, 0]]])) {
-    const zoom = +(q.get("zoom") || 1);
-    const cam = new THREE.PerspectiveCamera(36 / zoom, W / H, 0.1, 50);
-    cam.position.set(...pos); cam.lookAt(0, zoom > 1 ? 1.2 : 0.95, 0);
-    // cámara a medida: cam=x,y,z;x,y,z (una por vista) y look=x,y,z
-    // enfocar un hueso: focus=L_Wrist&off=x,y,z;x,y,z (desplazamiento de la cámara respecto al hueso)
-    if (q.get("focus") && ch) {
-      let bone = null; ch.body.traverse((o) => { if (!bone && o.isBone && o.name.startsWith(q.get("focus"))) bone = o; });
-      if (bone) { s.updateMatrixWorld(true); const t = bone.getWorldPosition(new THREE.Vector3()); const off = (q.get("off") || "0.3,0.1,-0.5").split(";"); cam.position.copy(t).add(new THREE.Vector3(...(off[vi] ?? off[0]).split(",").map(Number))); cam.lookAt(t); }
-    } else if (q.get("cam")) { const c = q.get("cam").split(";")[vi] ?? q.get("cam").split(";")[0]; cam.position.set(...c.split(",").map(Number)); cam.lookAt(...(q.get("look") || "0,1.2,0").split(",").map(Number)); }
-    r.render(s, cam);
-    ctx.drawImage(c, x + vi * W, y);
-  }
-  ctx.fillStyle = "#ffd"; ctx.font = "13px sans-serif"; ctx.fillText(k.label, x + 5, y + 14);
+const q = new URLSearchParams(location.search), W = +(q.get("w") || 300), H = +(q.get("h") || 420);
+const celdas = (q.get("c") || "fuego;aire;agua;tierra").split(";").map((x) => { const [dios, ...r] = x.split(","); return { dios, ...Object.fromEntries(r.map((y) => { const [k, v] = y.split("="); return [k, v ?? "1"]; })) }; });
+const cols = Math.min(celdas.length, +(q.get("cols") || 4)), out = document.getElementById("out"); out.width = W * cols; out.height = H * Math.ceil(celdas.length / cols);
+const ctx = out.getContext("2d"), r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(W, H);
+initKTX2(r); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+const s = new THREE.Scene(); s.background = new THREE.Color(+(q.get("fondo") || 0x232a38)); s.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.03).texture; s.environmentIntensity = 0.55;
+const sol = new THREE.DirectionalLight(0xffffff, 2.25); sol.position.set(-1.6, 3.5, -2.4); sol.castShadow = true; sol.shadow.mapSize.set(2048, 2048); Object.assign(sol.shadow.camera, { left: -1.6, right: 1.6, top: 2.4, bottom: -1.6, near: 0.1, far: 9 }); sol.shadow.bias = -0.0004; sol.shadow.normalBias = 0.006;
+const canto = new THREE.DirectionalLight(0xffffff, 1.7); canto.position.set(2.6, 2.2, 2.6);
+const piso = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.MeshStandardMaterial({ color: 0x2a3040, roughness: 0.95 })); piso.rotation.x = -Math.PI / 2; piso.receiveShadow = true;
+s.add(sol, canto, piso);
+await Promise.all([...new Set(celdas.map((c) => c.dios))].map(loadSkin));
+window.__datos = [];
+for (let i = 0; i < celdas.length; i++) {
+  const c = celdas[i], n = (k, d = 0) => (c[k] === undefined ? d : +c[k]), ch = buildCharacter(c.dios);
+  if (c.arma) { const o = await weaponObject(c.arma), k = weaponModel(c.arma)?.category; if (o) ch.holdWeapon(o, k === "melee" ? "melee" : k === "pistol" ? "pistol" : "rifle"); }
+  const m = { speed: n("vel"), airborne: !!n("aire"), slide: n("desliza"), swim: n("nada"), dir: (n("dir") * Math.PI) / 180 };
+  if (n("apunta")) ch.aim(100);
+  const pasos = 60, t = n("t", 1.5); for (let j = 0; j < pasos; j++) ch.update(t / pasos, m);
+  if (c.golpe !== undefined) { const st = weaponModel(c.arma)?.meleeStyle; ch.swing(st, 1, n("golpe")); const p = n("ph", 0.3); for (let j = 0; j < 20; j++) ch.update(p / 20, m); }
+  s.add(ch.body); s.updateMatrixWorld(true);
+  if (c.muere) { ch.ragdoll({ push: new THREE.Vector3(...(c.muere.split("/").map(Number).length === 3 ? c.muere.split("/").map(Number) : [0, 0.5, 4])), at: 1.2, blast: false, vel: new THREE.Vector3() }); for (let j = 0; j < 60 * n("seg", 2); j++) ch.ragdollUpdate(1 / 60); s.updateMatrixWorld(true); }
+  const cx = c.muere ? ch.body.getObjectByName("Cadera").getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(); const cam = new THREE.PerspectiveCamera(24, W / H, 0.05, 80), a = (n("gira") * Math.PI) / 180, d = n("dist", 5.2), y = n("alto", 0.95);
+  cam.position.set(cx.x + Math.sin(a) * d, y + n("sube", 0.25), cx.z - Math.cos(a) * d); cam.lookAt(cx.x + n("mx"), y, cx.z + n("mz"));
+  if (c.lod) ch.body.traverse((o) => { if (o.isLOD) { o.autoUpdate = false; const L = o.children.filter((x) => x.isSkinnedMesh); L.forEach((x, j) => { x.visible = j === n("lod"); }); } });
+  if (c.solo) ch.body.traverse((o) => { if (o.isLOD && c.solo === "arma") o.visible = false; });
+  r.info.reset(); r.render(s, cam); window.__datos.push({ ...c, llamadas: r.info.render.calls, tris: r.info.render.triangles });
+  ctx.drawImage(r.domElement, (i % cols) * W, Math.floor(i / cols) * H); s.remove(ch.body);
 }
 window.__done = true;
 </script></body></html>

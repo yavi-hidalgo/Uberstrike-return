@@ -878,6 +878,8 @@ export class World {
 
   upsertAvatar(id: number, name: string, look?: Look, hidden = false): Avatar {
     let a = this.avatars.get(id);
+    // su aspecto llegó después de verlo por primera vez
+    if (a && look && a.skin !== look.skin) { this.removeAvatar(id); a = undefined; }
     if (!a) {
       a = new Avatar(id, name, look);
       if (hidden) a.group.visible = false;

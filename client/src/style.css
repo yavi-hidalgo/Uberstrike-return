@@ -73,6 +73,23 @@ canvas#game { display: block; width: 100vw; height: 100vh; }
 .m-stage { position: absolute; right: 0; top: 0; width: 56%; bottom: calc(var(--tiles) + var(--tiles-bottom) - 8 * var(--u)); }
 #preview { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
 #preview:active { cursor: grabbing; }
+/* elegir dios: cuatro botones iguales bajo el personaje, centrados con él y sin tapar la vista 3D */
+#menu:not([data-tab="armas"]) .m-stage { top: calc(92 * var(--u)); bottom: calc(var(--tiles) + var(--tiles-bottom) + 18 * var(--u)); }
+#menu:not([data-tab="armas"]) #preview { height: calc(100% - 66 * var(--u)); }
+.m-dioses {
+  position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); width: min(calc(520 * var(--u)), calc(100% - 2 * var(--pad)));
+  height: calc(54 * var(--u)); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(10 * var(--u));
+}
+#menu[data-tab="armas"] .m-dioses { display: none; }
+.m-dios {
+  --elem: var(--accent);
+  display: flex; align-items: center; justify-content: center; gap: calc(8 * var(--u)); min-width: 0; padding: 0; cursor: pointer;
+  font: 700 calc(17 * var(--u)) var(--font); letter-spacing: calc(1.5 * var(--u)); text-transform: uppercase; color: var(--muted);
+  background: rgba(6, 11, 22, 0.78); border: 1px solid var(--line); border-radius: calc(8 * var(--u)); transition: color 0.15s, border-color 0.15s;
+}
+.m-dios svg { flex: none; width: calc(24 * var(--u)); height: calc(24 * var(--u)); color: var(--elem); }
+.m-dios:hover { color: var(--text); border-color: color-mix(in srgb, var(--elem) 55%, transparent); }
+.m-dios.on { color: var(--text); border-color: var(--elem); background: color-mix(in srgb, var(--elem) 16%, rgba(6, 11, 22, 0.85)); box-shadow: 0 0 calc(14 * var(--u)) color-mix(in srgb, var(--elem) 35%, transparent); }
 /* en el Arsenal la ficha del arma va debajo de la vista 3D, nunca encima del arma */
 #menu[data-tab="armas"] .m-stage {
   display: flex; flex-direction: column; gap: calc(10 * var(--u));
@@ -286,7 +303,7 @@ canvas#game { display: block; width: 100vw; height: 100vh; }
 @media (max-width: 900px), (max-aspect-ratio: 1/1) {
   #menu { --u: 1px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 16px; background: rgba(6, 11, 22, 0.92); }
   #menu[data-tab="armas"], #menu[data-tab="ajustes"], #menu[data-tab="creditos"] { background: rgba(6, 11, 22, 0.95); }
-  .m-top, .m-left, .m-tiles, .m-stage, #menu-error,
+  .m-top, .m-left, .m-tiles, .m-stage, #menu-error, #menu:not([data-tab="armas"]) .m-stage,
   #menu[data-tab="armas"] .m-stage { position: relative; left: auto; right: auto; top: auto; bottom: auto; width: auto; padding-right: 0; }
   .m-top { order: 0; flex: none; }
   .m-left { order: 1; flex: none; }
@@ -312,6 +329,7 @@ canvas#game { display: block; width: 100vw; height: 100vh; }
 @media (max-width: 520px) {
   .m-top { flex-wrap: wrap; row-gap: 10px; }
   .m-stage-info .m-bars { grid-template-columns: 1fr; }
+  .m-dios { flex-direction: column; gap: 2px; font-size: 13px; letter-spacing: 0.5px; }
   .m-tiles { grid-template-columns: 1fr; }
 }
 

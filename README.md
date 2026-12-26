@@ -182,7 +182,9 @@ client/src/
   mapbuilder.ts  Modelos del mapa: observatorio, cabañas, antena...
   textures.ts    Texturas PBR generadas por código
   weapon.ts      Arma en primera persona y efectos de disparo
-  avatars.ts     Jugadores rivales animados
+  avatars.ts     Jugadores rivales: posición, nombre, vida, golpes y muerte
+  dioses.ts      Personajes (Fuego, Aire, Agua y Tierra): movimientos y armas en las manos
+  halos.ts       Efectos de los personajes: halos, llamas, gotas y chispas
   audio.ts       Sonido: disparos grabados en capas, eco según el mapa y sonido posicional
 ```
 

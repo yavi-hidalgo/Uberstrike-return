@@ -7,7 +7,7 @@ import {
 } from "../../shared/src/constants";
 import { mapById, type MapDef } from "../../shared/src/maps";
 import { BLOOM_RECOVERY, damageFalloff, effectiveSpread, validLoadout, weaponStats, type Loadout, type WeaponStats } from "../../shared/src/weapons";
-import { gearHp, validLook, type Look } from "../../shared/src/gear";
+import { lookFor, validLook, type Look } from "../../shared/src/gear";
 import { BOT_NAMES, BotBrain, MAX_BOTS, randomBotPrimary } from "./bots";
 import { BOT_NAME_RE, ROOM_BOTS_MAX, ROOM_MINUTES } from "../../shared/src/online";
 import { cuentas, type MatchResult } from "./cuentas";
@@ -109,7 +109,7 @@ class Player {
   ) {
     this.loadout = loadout;
     this.stats = loadout.map((id) => weaponStats(id));
-    this.maxHp = MAX_HP + gearHp(look);
+    this.maxHp = MAX_HP;
     this.ammo = this.stats.map((w) => w.magazine);
   }
 }
@@ -222,7 +222,7 @@ export class ArenaRoom extends Room {
     }, 1000);
   }
 
-  onJoin(client: Client, options: { name?: unknown; token?: unknown; primary?: unknown; primary2?: unknown; secondary?: unknown; melee?: unknown; skin?: unknown; helmet?: unknown; vest?: unknown; pack?: unknown; bots?: unknown } = {}) {
+  onJoin(client: Client, options: { name?: unknown; token?: unknown; primary?: unknown; primary2?: unknown; secondary?: unknown; melee?: unknown; skin?: unknown; bots?: unknown } = {}) {
     const id = this.nextId++;
     // Con sesión iniciada se juega con el nombre de la cuenta; un invitado no puede usar el de otra cuenta
     const acct = cuentas().session(options?.token);
@@ -279,7 +279,7 @@ export class ArenaRoom extends Room {
       const used = new Set(bots.map(([, p]) => p.name));
       const name = `BOT ${BOT_NAMES.find((n) => !used.has(`BOT ${n}`)) ?? id}`;
       const sid = `bot-${id}`;
-      const p = new Player(id, botClient(sid), name, validLoadout(randomBotPrimary(), randomBotPrimary(), undefined, undefined), validLook());
+      const p = new Player(id, botClient(sid), name, validLoadout(randomBotPrimary(), randomBotPrimary(), undefined, undefined), lookFor(id));
       p.bot = new BotBrain();
       this.players.set(sid, p);
       bots.push([sid, p]);

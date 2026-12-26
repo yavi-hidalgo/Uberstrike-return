@@ -4,7 +4,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { bulletHoleSprite, flashSprite, softSprite } from "./textures";
 import { ParticlePool } from "./billboards";
 import type { ArmsViewModel } from "./fparms";
-import { meleeGeometry } from "./skins";
+import { meleeGeometry } from "./agarre";
 import { VIEW_TAN, bladeQuat, motionAt, styleOf, swingSeconds } from "./meleestyles";
 import type { MeleeStyle } from "../../shared/src/weapons";
 
