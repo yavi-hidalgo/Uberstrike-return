@@ -43,7 +43,7 @@ export function gripPoints(o: THREE.Object3D, kind: WeaponHold) {
 }
 
 function gripPointsRaw(o: THREE.Object3D, kind: WeaponHold) {
-  if (kind === "melee") return gripFromPoints(surfacePoints(o).all, kind);
+  if (kind === "melee") return { ...gripFromPoints(surfacePoints(o).all, kind), hueco: null };
   o.updateMatrixWorld(true);
   const pts: THREE.Vector3[] = [];
   o.traverse((c) => {
@@ -53,7 +53,102 @@ function gripPointsRaw(o: THREE.Object3D, kind: WeaponHold) {
     const step = Math.max(1, Math.floor(pos.count / 6000));
     for (let i = 0; i < pos.count; i += step) pts.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld));
   });
-  return gripFromPoints(pts, kind);
+  const g = gripFromPoints(pts, kind), e = kind === "rifle" ? trasGatillo(o, pts) : null;
+  if (e) { g.grip.y = e.y; g.grip.z = e.z; }
+  return { ...g, hueco: e && e.hueco };
+}
+
+/**
+ * Empuñadura de un arma larga: lo que queda justo detrás del hueco del gatillo en su silueta de lado (lo más bajo del
+ * arma suele ser el cargador). Devuelve null si no hay un hueco claro.
+ */
+function trasGatillo(o: THREE.Object3D, pts: THREE.Vector3[]): { y: number; z: number; hueco: THREE.Vector3 } | null {
+  const h = 0.004, b = new THREE.Box3().setFromPoints(pts), L = b.max.z - b.min.z, nz = Math.ceil(L / h) + 5, ny = Math.ceil((b.max.y - b.min.y) / h) + 5;
+  const lleno = new Uint8Array(nz * ny), v = new THREE.Vector3(), t = [0, 0, 0, 0, 0, 0];
+  const pinta = (z: number, y: number) => { if (z >= 0 && y >= 0 && z < nz && y < ny) lleno[y * nz + z] = 1; };
+  o.traverse((c) => {
+    const m = c as THREE.Mesh, pos = m.isMesh ? m.geometry.getAttribute("position") : null;
+    if (!pos) return;
+    const q = new Float32Array(pos.count * 2), idx = m.geometry.index, n = idx ? idx.count : pos.count;
+    for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld); q[i * 2] = (v.z - b.min.z) / h + 2; q[i * 2 + 1] = (v.y - b.min.y) / h + 2; }
+    for (let i = 0; i + 2 < n; i += 3) {
+      for (let j = 0; j < 3; j++) { const k = idx ? idx.getX(i + j) : i + j; t[j * 2] = q[k * 2]; t[j * 2 + 1] = q[k * 2 + 1]; }
+      const [az, ay, bz, by, cz, cy] = t, area = (bz - az) * (cy - ay) - (cz - az) * (by - ay), s = Math.sign(area);
+      // los bordes siempre se marcan (hay piezas más finas que una casilla); el interior, por filas
+      for (let j = 0; j < 3; j++) {
+        const z0 = t[j * 2], y0 = t[j * 2 + 1], z1 = t[(j * 2 + 2) % 6], y1 = t[(j * 2 + 3) % 6], pasos = Math.ceil(Math.max(Math.abs(z1 - z0), Math.abs(y1 - y0)));
+        for (let k = 0; k <= pasos; k++) { const f = pasos ? k / pasos : 0; pinta(Math.round(z0 + (z1 - z0) * f), Math.round(y0 + (y1 - y0) * f)); }
+      }
+      if (!s) continue;
+      const zm = Math.ceil(Math.min(az, bz, cz)), zM = Math.max(az, bz, cz), yM = Math.max(ay, by, cy);
+      for (let y = Math.ceil(Math.min(ay, by, cy)); y <= yM; y++) for (let z = zm; z <= zM; z++) {
+        if (((bz - az) * (y - ay) - (z - az) * (by - ay)) * s >= 0 && ((cz - bz) * (y - by) - (z - bz) * (cy - by)) * s >= 0 && ((az - cz) * (y - cy) - (z - cz) * (ay - cy)) * s >= 0) pinta(z, y);
+      }
+    }
+  });
+  // huecos cerrados: lo que el aire de afuera no alcanza
+  const zona = new Uint8Array(nz * ny);
+  const inunda = (de: number, marca: number) => {
+    const r = { n: 0, z0: nz, z1: -1, y0: ny, y1: -1, casillas: [de] };
+    zona[de] = marca;
+    for (let i = 0; i < r.casillas.length; i++) {
+      const k = r.casillas[i], z = k % nz, y = (k - z) / nz;
+      r.n++; r.z0 = Math.min(r.z0, z); r.z1 = Math.max(r.z1, z); r.y0 = Math.min(r.y0, y); r.y1 = Math.max(r.y1, y);
+      const mira = (q: number) => { if (!lleno[q] && !zona[q]) { zona[q] = marca; r.casillas.push(q); } };
+      if (z) mira(k - 1); if (z < nz - 1) mira(k + 1); if (y) mira(k - nz); if (y < ny - 1) mira(k + nz);
+    }
+    return r;
+  };
+  type Hueco = ReturnType<typeof inunda>;
+  inunda(0, 1);
+  const huecos: Hueco[] = [];
+  for (let k = 0; k < lleno.length; k++) if (!lleno[k] && !zona[k]) { const r = inunda(k, 2); if (r.n >= 6) huecos.push(r); }
+  huecos.sort((a, c) => a.z0 - c.z0);
+  // el gatillo parte su hueco en dos: se juntan si en alguna fila solo los separa algo fino
+  const pegados = (a: Hueco, c: Hueco) => {
+    if (c.z0 - a.z1 > 4 || Math.min(a.y1, c.y1) - Math.max(a.y0, c.y0) < 2) return false;
+    const fin = new Map<number, number>();
+    for (const k of a.casillas) { const z = k % nz, y = (k - z) / nz; fin.set(y, Math.max(fin.get(y) ?? -1, z)); }
+    let mayor = 0;
+    for (const [y, z] of fin) if (y >= c.y0 && y <= c.y1) { let n = 1; while (z + n < nz && lleno[y * nz + z + n]) n++; mayor = Math.max(mayor, n - 1); }
+    return mayor <= 6;
+  };
+  for (let i = 0; i + 1 < huecos.length; i++) for (let j = i + 1; j < huecos.length; j++) {
+    const a = huecos[i], c = huecos[j];
+    if (!pegados(a, c)) continue;
+    a.casillas.push(...c.casillas); a.n += c.n; a.z1 = Math.max(a.z1, c.z1); a.y0 = Math.min(a.y0, c.y0); a.y1 = Math.max(a.y1, c.y1); huecos.splice(j--, 1);
+  }
+  const fondo = (z: number) => { for (let y = 0; y < ny; y++) if (lleno[y * nz + z]) return y; return ny; };
+  huecos.sort((a, c) => a.z1 - c.z1);
+  for (const r of huecos) {
+    if (r.n < 22 || r.y1 - r.y0 < 3 || r.z1 / nz < 0.34 || r.z1 / nz > 0.86) continue;
+    // sobre el hueco va el cuerpo del arma y debajo solo el guardamonte
+    const zc = Math.round((r.z0 + r.z1) / 2), yc = Math.round((r.y0 + r.y1) / 2);
+    if (yc / ny > 0.68) continue;
+    const grueso = (z: number, y: number, paso: number) => { let n = 0; while (y >= 0 && y < ny && !lleno[y * nz + z]) y += paso; while (y >= 0 && y < ny && lleno[y * nz + z]) { n++; y += paso; } return n; };
+    const arriba = grueso(zc, yc, 1); let abajo = Infinity;
+    for (let z = zc; z < r.z1; z++) abajo = Math.min(abajo, grueso(z, yc, -1));
+    // a la altura del índice: hasta dónde llega el hueco y cuánto mide lo que hay detrás
+    const y = Math.max(yc, r.y1 - 5); let ini = nz, fin = -1;
+    for (const k of r.casillas) { const z = k % nz, f = (k - z) / nz; if (Math.abs(f - y) < 2) { ini = Math.min(ini, z); fin = Math.max(fin, z); } }
+    let hondo = 0;
+    const mide = () => { hondo = 0; while (hondo < 15 && lleno[y * nz + fin + 1 + hondo]) hondo++; };
+    const aire = () => [0, 1].some((k) => zona[y * nz + fin + 1 + hondo + k] === 1);
+    mide();
+    // el gatillo y otras piezas finas dentro del hueco no cuentan
+    for (let k = 0; k < 3 && fin >= 0 && hondo < 3 && !aire(); k++) { fin += hondo + 1; mide(); }
+    if (abajo > 6 || abajo >= arriba || fin < 0 || (fin - ini) * h > 0.11) continue;
+    let alza = 0.005;
+    if (hondo < 8 && aire()) {
+      // detrás del guardamonte hay aire: es una culata de escopeta, que nace más arriba y baja
+      let baja = false; for (let z = fin + 6; z < Math.min(nz, fin + 25); z++) if (fondo(z) < r.y0) baja = true;
+      if (!baja) continue;
+      alza = -0.015; hondo = 15; for (let k = 0; k < 16 && fondo(fin + 9 + k) > r.y1 - 2; k++) hondo += 1 / 0.58;
+    } else if (hondo < 3) continue;
+    const z = fin - 2 + hondo * 0.58, borde = Math.max(...r.casillas.filter((k) => Math.abs((k - (k % nz)) / nz - y) < 2).map((k) => k % nz));
+    return { hueco: new THREE.Vector3(0, b.min.y + (y - 2) * h, b.min.z + (Math.max((r.z0 + r.z1) / 2, borde - 5) - 2) * h), z: b.min.z + z * h, y: b.min.y + Math.max((y - 2) * h - 0.039, (fondo(Math.round(z + 2)) - 2) * h + alza) };
+  }
+  return null;
 }
 
 /**

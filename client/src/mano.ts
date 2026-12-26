@@ -5,9 +5,8 @@ import * as THREE from "three";
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion();
 const RAD = Math.PI / 180;
+const limita = THREE.MathUtils.clamp;
 const DEDO = ["Thumb", "Index", "Middle", "Ring", "Pinky"];
-/** Hasta dónde dobla cada articulación (grados) y cuánto puede abrirse hacia atrás. */
-const DOBLA = [[40, 25, 25], [80, 95, 60], [80, 95, 60], [80, 95, 60], [80, 95, 60]], ABRE = [30, 18, 18, 18, 18];
 
 /** Lo que dobla una muñeca sin forzarla (grados): hacia el dorso, la palma, el pulgar y el meñique. */
 export const MUNECA = { dorso: 38, palma: 25, pulgar: 14, menique: 30 };
@@ -20,6 +19,8 @@ export function comodo(x: number, mas: number, menos: number) {
 export interface Medida {
   /** Ejes de la mano en reposo: hacia los nudillos, hacia el pulgar y hacia la palma. */
   nud: THREE.Vector3; pul: THREE.Vector3; palma: THREE.Vector3;
+  /** Hacia qué lado gira el pulgar sobre sí mismo para oponerse a los dedos (1 o -1). */
+  opone: number;
   /** Centro de la palma, sobre la piel. */
   centro: THREE.Vector3;
   /** Por dedo y falange: dónde empieza (respecto a la anterior), eje de giro y grosor; `punta`, su última falange; `base`, giro previo (el pulgar se recuesta hacia los nudillos). */
@@ -58,7 +59,16 @@ export function mide(geo: THREE.BufferGeometry, caja: THREE.Matrix4, orden: stri
   }
   alto.sort((a, b) => a - b);
   centro.addScaledVector(palma, alto.length ? alto[Math.floor(alto.length * 0.8)] : 0.02);
-  return { nud, pul, palma, centro, dedos: dedos.map((D, i) => ({ base: i ? Q() : Q().setFromAxisAngle(V().crossVectors(D.p[1], nud).normalize(), 4 * RAD), p: D.p, eje: D.eje, r: D.r.map((s, f) => (D.n[f] ? s / D.n[f] : 0.009)), punta: D.p[2].clone().normalize().multiplyScalar(Math.max(0.012, D.largo - 0.006)) })) };
+  // en reposo los dedos van abiertos en abanico; agarrando, juntos y casi paralelos
+  const abanico = dedos.map((D) => { const d = D.p[1].clone().addScaledVector(palma, -D.p[1].dot(palma)); return Math.atan2(d.dot(pul), d.dot(nud)); }), centroA = abanico[2] * 0.6 + abanico[3] * 0.4;
+  const lado = V().crossVectors(palma, nud).dot(pul) > 0 ? -1 : 1, largo = dedos[0].p[1].clone().normalize();
+  return {
+    nud, pul, palma, centro, opone: V().crossVectors(largo, palma).dot(pul) < 0 ? 1 : -1,
+    dedos: dedos.map((D, i) => ({
+      base: i ? Q().setFromAxisAngle(palma, lado * (abanico[i] - centroA) * 0.75) : Q(),
+      p: D.p, eje: D.eje, r: D.r.map((s, f) => (D.n[f] ? s / D.n[f] : 0.009)), punta: D.p[2].clone().normalize().multiplyScalar(Math.max(0.012, D.largo - 0.006)),
+    })),
+  };
 }
 
 /** Giro que lleva los ejes de la mano a los nudillos y la palma pedidos. */
@@ -104,78 +114,250 @@ class Campo {
       }
     }
   }
-  en(p: THREE.Vector3) {
-    const [nx, ny, nz] = this.n, x = (p.x - this.min.x) / this.paso, y = (p.y - this.min.y) / this.paso, z = (p.z - this.min.z) / this.paso;
+  /** Vuelve negativa la distancia dentro del arma: todo lo que no se alcanza desde `fuera` (un punto al aire libre). */
+  rellena(fuera: THREE.Vector3) {
+    const [nx, ny, nz] = this.n, d = this.d, N = d.length, visto = new Uint8Array(N), cola = new Int32Array(N), muro = this.paso * 0.75;
+    const c = [fuera.x - this.min.x, fuera.y - this.min.y, fuera.z - this.min.z].map((v, i) => Math.min(this.n[i] - 2, Math.max(1, Math.round(v / this.paso))));
+    let n = 0, i = 0; const k0 = c[0] + nx * (c[1] + ny * c[2]);
+    if (d[k0] <= muro) return;
+    visto[k0] = 1; cola[n++] = k0;
+    const pasos = [1, -1, nx, -nx, nx * ny, -nx * ny];
+    while (i < n) {
+      const k = cola[i++], x = k % nx, y = Math.floor(k / nx) % ny, z = Math.floor(k / (nx * ny));
+      if (x < 1 || y < 1 || z < 1 || x > nx - 2 || y > ny - 2 || z > nz - 2) continue;
+      for (const s of pasos) if (!visto[k + s] && d[k + s] > muro) { visto[k + s] = 1; cola[n++] = k + s; }
+    }
+    for (let k = nx * ny; k < N - nx * ny; k++) if (!visto[k] && !(d[k] <= muro && pasos.some((s) => visto[k + s]))) d[k] = -d[k];
+  }
+  en(p: THREE.Vector3) { return this.a(p.x, p.y, p.z); }
+  a(px: number, py: number, pz: number) {
+    const n = this.n, nx = n[0], ny = n[1], nz = n[2], x = (px - this.min.x) / this.paso, y = (py - this.min.y) / this.paso, z = (pz - this.min.z) / this.paso;
     const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z);
     if (X < 0 || Y < 0 || Z < 0 || X + 1 >= nx || Y + 1 >= ny || Z + 1 >= nz) return 1;
-    let r = 0;
-    for (let i = 0; i < 8; i++) {
-      const a = i & 1, b = (i >> 1) & 1, c = i >> 2;
-      r += this.d[X + a + nx * (Y + b + ny * (Z + c))] * (a ? x - X : 1 - x + X) * (b ? y - Y : 1 - y + Y) * (c ? z - Z : 1 - z + Z);
-    }
-    return r;
+    const d = this.d, k = X + nx * (Y + ny * Z), u = x - X, v = y - Y, w = z - Z, ny2 = nx * ny;
+    const a = d[k] + (d[k + 1] - d[k]) * u, b = d[k + nx] + (d[k + nx + 1] - d[k + nx]) * u;
+    const c = d[k + ny2] + (d[k + ny2 + 1] - d[k + ny2]) * u, e = d[k + ny2 + nx] + (d[k + ny2 + nx + 1] - d[k + ny2 + nx]) * u;
+    const f = a + (b - a) * v, g = c + (e - c) * v;
+    return f + (g - f) * w;
   }
 }
 
+/** Cómo se quiere cerrar una mano. */
+export interface Cierre {
+  /** Lleva antes la palma hasta el arma viniendo desde este lado (cambia `p`), empezando a `desde` metros y sin pasar de `hasta`. */
+  aparta?: THREE.Vector3; desde?: number; hasta?: number;
+  /** Hacia dónde (y cuánto, a cada lado) puede correrse la mano sobre el arma buscando cómo abrazarla mejor. */
+  corre?: [THREE.Vector3, THREE.Vector3 | null];
+  /** Cuánto puede girar la mano sobre su eje (grados) para que del índice al meñique quede pegada al arma (cambia `q`). */
+  rueda?: number;
+  /** Hacia dónde apunta la punta del pulgar (hacia los nudillos si no se dice). */
+  pulgar?: THREE.Vector3;
+  /** La base del pulgar también se apoya (empuñaduras y mangos). */
+  palma?: boolean;
+  /** Altura del arma que el pulgar no rebasa, para no tapar la mira. */
+  tope?: number;
+  /** Finura con que se mide el arma (m): más grueso, más rápido. */
+  paso?: number;
+  /** Empuñadura: el índice busca el hueco del gatillo junto a ella (o va tendido a lo largo del arma si no lo hay). */
+  gatillo?: THREE.Vector3;
+  /** Centro del hueco del gatillo, si ya se sabe. */
+  hueco?: THREE.Vector3 | null;
+}
+
+/** Hacia dónde apuntan los pulgares en las armas largas (derecho e izquierdo): al frente, el derecho bajando por la empuñadura. */
+export const PULGAR = [V(0.1, -0.3, -1), V(0.12, 0.3, -1)];
+/** Postura de una mano relajada que rodea algo (grados por articulación): de ahí parte la búsqueda. */
+const SUELTA = [38, 48, 26], TENDIDO = [18, 26, 12], TRAMOS = 4;
+
 /**
- * Dedos cerrados sobre el arma: giros de las 15 falanges (pulgar a meñique) con la mano en `p`, `q`. Con `aparta`,
- * antes lleva la palma hasta el arma viniendo desde ese lado (cambia `p`). Con `tope`, el pulgar se recuesta hacia
- * los nudillos hasta quedar por debajo de esa altura del arma, para no tapar la mira.
+ * Dedos cerrados sobre el arma: giros de las 15 falanges (pulgar a meñique) con la mano en `p`, `q`. Cada dedo busca la
+ * postura que abraza el arma con todas sus falanges sin atravesarla, doblando como una mano de verdad (la punta
+ * acompaña a la falange del medio) y parecido a su vecino.
  */
-export function cierra(o: THREE.Object3D, m: Medida, p: THREE.Vector3, q: THREE.Quaternion, escala: number, aparta?: THREE.Vector3, tope = Infinity): THREE.Quaternion[] {
-  const r = 0.14 * escala, a = V(), b = V(), x = V(), g = Q(), giro = Q(), out: THREE.Quaternion[] = [];
+export function cierra(o: THREE.Object3D, m: Medida, p: THREE.Vector3, q: THREE.Quaternion, escala: number, c: Cierre = {}): THREE.Quaternion[] {
+  const r = 0.14 * escala, x = V();
   x.copy(m.nud).multiplyScalar(0.09 * escala).applyQuaternion(q).add(p);
-  const bases = m.dedos.map((D) => D.base.clone());
-  const campo = new Campo(o, V(x.x - r, x.y - r, x.z - r), V(x.x + r, x.y + r, x.z + r));
-  /** Si el dedo `i` doblado `ang` toca el arma con la falange `desde` o las siguientes. */
-  const choca = (i: number, ang: number[], desde = 0) => {
+  // (la caja llega hasta el gatillo, que puede quedar lejos de la mano)
+  const campo = new Campo(o, V(x.x - r, x.y - r, Math.min(x.z - r, c.gatillo ? c.gatillo.z - 0.26 : Infinity)), V(x.x + r, x.y + r, x.z + r), c.paso);
+  // el dorso de la mano está al aire: desde ahí se sabe qué queda dentro del arma
+  campo.rellena(x.copy(m.centro).addScaledVector(m.palma, -0.075).addScaledVector(m.nud, -0.01).multiplyScalar(escala).applyQuaternion(q).add(p));
+  /** La palma se acerca desde fuera hasta que el arma toca su línea central; si no la encuentra, se queda donde estaba. */
+  const apoya = () => {
+    if (!c.aparta) return;
+    const T = m.dedos[0], toca = () => [-0.02, 0, 0.02].some((k) => campo.en(x.copy(m.centro).addScaledVector(m.nud, k).multiplyScalar(escala).applyQuaternion(q).add(p)) < 0.003)
+      || (!!c.palma && campo.en(x.copy(T.p[0]).addScaledVector(T.p[1], 0.5).multiplyScalar(escala).applyQuaternion(q).add(p)) < T.r[0] * escala * 0.6);
+    const desde = c.desde ?? 0.05, n = Math.round((desde + (c.hasta ?? 0.03)) / 0.002), p0 = p.clone();
+    p.addScaledVector(c.aparta, desde);
+    let k = 0; while (k < n && !toca()) { p.addScaledVector(c.aparta, -0.002); k++; }
+    if (k === n) p.copy(p0);
+  };
+
+  // --- un dedo: sus tres tramos como sumas de senos y cosenos alrededor del eje ---
+  const K = new Float64Array(27), P = new Float64Array(12), g = Q(), e = V(), v = V(), w = V();
+  /** Prepara el dedo `i` con el giro previo `base`. */
+  const prepara = (i: number, base: THREE.Quaternion) => {
     const D = m.dedos[i];
-    a.copy(D.p[0]); g.copy(bases[i]);
+    v.copy(D.p[0]).multiplyScalar(escala).applyQuaternion(q).add(p); P[0] = v.x; P[1] = v.y; P[2] = v.z;
+    g.copy(q).multiply(base); e.copy(D.eje).applyQuaternion(g);
     for (let f = 0; f < 3; f++) {
-      g.multiply(giro.setFromAxisAngle(D.eje, ang[f] * RAD)); // todas doblan alrededor del mismo eje
-      b.copy(f < 2 ? D.p[f + 1] : D.punta).applyQuaternion(g).add(a);
-      for (let k = f ? 1 : 2; f >= desde && k <= 4; k++) if (campo.en(x.lerpVectors(a, b, k / 4).multiplyScalar(escala).applyQuaternion(q).add(p)) < D.r[f] * escala * 0.85) return true;
-      a.copy(b);
+      v.copy(f < 2 ? D.p[f + 1] : D.punta).multiplyScalar(escala).applyQuaternion(g);
+      const l = v.dot(e); w.crossVectors(e, v);
+      for (let k = 0; k < 3; k++) { const ek = e.getComponent(k) * l; K[f * 9 + k] = ek; K[f * 9 + 3 + k] = v.getComponent(k) - ek; K[f * 9 + 6 + k] = w.getComponent(k); }
     }
-    return false;
   };
-  /** Altura a la que llega el dedo `i`. */
-  const llega = (i: number, ang: number[]) => {
-    const D = m.dedos[i]; let y = -Infinity;
-    a.copy(D.p[0]); g.copy(bases[i]);
+  const lleva = (ang: number[]) => {
+    let t = 0;
     for (let f = 0; f < 3; f++) {
-      g.multiply(giro.setFromAxisAngle(D.eje, ang[f] * RAD));
-      a.add(b.copy(f < 2 ? D.p[f + 1] : D.punta).applyQuaternion(g));
-      y = Math.max(y, x.copy(a).multiplyScalar(escala).applyQuaternion(q).add(p).y + D.r[f] * escala * 0.7);
+      t += ang[f] * RAD; suma[f] = t; const C = Math.cos(t), S = Math.sin(t);
+      for (let k = 0; k < 3; k++) P[f * 3 + 3 + k] = P[f * 3 + k] + K[f * 9 + k] + C * K[f * 9 + 3 + k] + S * K[f * 9 + 6 + k];
     }
-    return y;
   };
-  if (aparta) {
-    // la palma se acerca desde fuera hasta que el borde del arma toca su línea central
-    const toca = () => [-0.02, 0, 0.02].some((k) => campo.en(x.copy(m.centro).addScaledVector(m.nud, k).multiplyScalar(escala).applyQuaternion(q).add(p)) < 0.003);
-    p.addScaledVector(aparta, 0.05);
-    for (let k = 0; k < 40 && !toca(); k++) p.addScaledVector(aparta, -0.002);
+  const suma = [0, 0, 0];
+  /** De -1 a 1: si el arma queda del lado de la yema (-1) o del dorso (1) en la falange `f`. */
+  const yema = (f: number) => {
+    const C = Math.cos(suma[f]), S = Math.sin(suma[f]), a = f * 3, b = f * 9;
+    let x = C * K[b + 6] - S * K[b + 3], y = C * K[b + 7] - S * K[b + 4], z = C * K[b + 8] - S * K[b + 5];
+    const l = 0.012 / Math.hypot(x, y, z), X = (P[a] + P[a + 3]) / 2, Y = (P[a + 1] + P[a + 4]) / 2, Z = (P[a + 2] + P[a + 5]) / 2; x *= l; y *= l; z *= l;
+    return Math.max(-1, Math.min(1, (campo.a(X + x, Y + y, Z + z) - campo.a(X - x, Y - y, Z - z)) / 0.016));
+  };
+  /** Tramos de los dedos ya cerrados: el pulgar no los atraviesa. */
+  const puestos: number[][] = [];
+  /** Lo que cuesta la postura en que quedó `P`: atravesar el arma, dejar las falanges en el aire o chocar con otro dedo. */
+  const cuesta = (i: number, peso: number[]) => {
+    const D = m.dedos[i]; let t = 0;
+    for (let f = 0; f < 3; f++) {
+      const rf = D.r[f] * escala * 0.9; let cerca = 0, n = 0, hondo = 0;
+      for (let k = f ? 1 : 2; k <= TRAMOS; k++) {
+        const u = k / TRAMOS, a = f * 3, X = P[a] + (P[a + 3] - P[a]) * u, Y = P[a + 1] + (P[a + 4] - P[a + 1]) * u, Z = P[a + 2] + (P[a + 5] - P[a + 2]) * u;
+        const h = campo.a(X, Y, Z) - rf;
+        cerca += Math.max(0, h); n++;
+        if (h < -0.0015) hondo += (-h - 0.0015) / 0.002;
+        if (i === 0 && f) for (const s of puestos) { const y = junto(X, Y, Z, s) - rf * 0.92 - s[6]; if (y < 0) hondo += -y / 0.003; }
+      }
+      cerca /= n;
+      t += hondo * hondo * 0.5 + hondo * 2 + (cerca > 0.024 ? 4 + (cerca - 0.024) / 0.12 : cerca / 0.006) * peso[f];
+      if (f) t += yema(f) * peso[f] * 0.5;
+    }
+    return t;
+  };
+  /** Baja por el camino más corto desde varias posturas de partida. */
+  const busca = (partidas: number[][], min: number[], max: number[], valor: (a: number[]) => number, fin = 2) => {
+    let mejor = partidas[0], vm = Infinity;
+    for (const ini of partidas) {
+      const a = ini.map((z, k) => Math.min(max[k], Math.max(min[k], z))); let va = valor(a);
+      for (let paso = 16; paso >= fin; paso /= 2) for (let sigue = true, n = 0; sigue && n < 12; n++) {
+        sigue = false;
+        for (let k = 0; k < a.length; k++) for (const s of [paso, -paso]) {
+          const antes = a[k], z = Math.min(max[k], Math.max(min[k], antes + s));
+          if (z === antes) continue;
+          a[k] = z; const vn = valor(a);
+          if (vn < va - 1e-4) { va = vn; sigue = true; } else a[k] = antes;
+        }
+      }
+      if (va < vm) { vm = va; mejor = a.slice(); }
+    }
+    return { a: mejor, v: vm };
+  };
+  const cuadra = (z: number) => z * z, out: THREE.Quaternion[] = new Array(15);
+  const guarda = (i: number, base: THREE.Quaternion, a: number[]) => {
+    const D = m.dedos[i];
+    for (let f = 0; f < 3; f++) { const t = Q().setFromAxisAngle(D.eje, a[f] * RAD); out[i * 3 + f] = f ? t : base.clone().multiply(t); }
+  };
+
+  // hueco del gatillo: aire en el plano central, delante de la empuñadura, con arma arriba, abajo, delante y detrás
+  let hueco = c.hueco ?? null;
+  if (c.gatillo && !hueco) {
+    const G = c.gatillo, tapa = (y: number, z: number, dy: number, dz: number, n: number) => { for (let k = 1; k <= n; k++) if (campo.a(0, y + dy * k, z + dz * k) < 0.003) return true; return false; };
+    let top = 0.005;
+    for (let z = G.z - 0.15; z < G.z - 0.005; z += 0.004) for (let y = G.y - 0.02; y < G.y + 0.08; y += 0.004) {
+      const h = Math.min(campo.a(0, y, z), 0.012) - Math.abs(z - G.z + 0.05) * 0.03;
+      if (h > top && tapa(y, z, -0.004, 0, 11) && tapa(y, z, 0.004, 0, 12) && tapa(y, z, 0, -0.004, 14) && tapa(y, z, 0, 0.004, 14)) { top = h; hueco = V(0, y, z); }
+    }
   }
-  const dobla = (i: number) => {
-    const ang = [-ABRE[i], 0, 0], fijo = [false, false, false];
-    while (ang[0] > -ABRE[i] - 8 && choca(i, ang)) ang[0] -= 2;
-    for (let paso = 0; paso < 70 && fijo.includes(false); paso++) for (let f = 0; f < 3; f++) {
-      if (fijo[f]) continue;
-      const antes = ang[f]; ang[f] = Math.min(DOBLA[i][f], ang[f] + DOBLA[i][f] / 40);
-      if (ang[f] === antes) fijo[f] = true;
-      else if (choca(i, ang, f)) { ang[f] = antes; fijo[f] = true; }
-    }
-    return ang;
+  // la mano se acomoda a él: los nudillos del índice quedan a su altura y un poco detrás
+  if (c.hueco && hueco) {
+    const u = V().copy(m.pul).applyQuaternion(q), n = V().copy(m.nud).applyQuaternion(q), d = V().copy(m.dedos[1].p[0]).multiplyScalar(escala).applyQuaternion(q).add(p).sub(hueco).negate();
+    const alto = d.dot(u), largo = d.dot(n);
+    p.addScaledVector(u, limita(alto - limita(alto, -0.012, 0.008), -0.035, 0.035)).addScaledVector(n, limita(largo - 0.042, -0.05, 0));
+  }
+  // --- del dedo medio hacia los lados, cada uno mirando al anterior ---
+  const listo: number[][] = [];
+  const dedo = (i: number, vecino: number, fino: boolean) => {
+    const D = m.dedos[i], extendido = i === 1 && !!c.gatillo, gat = extendido ? hueco : null, ref = extendido ? TENDIDO : SUELTA, cerca = extendido ? null : listo[vecino];
+    prepara(i, D.base);
+    const peso = extendido ? [0.2, 0.3, 0.5] : [0.5, 1, 1.4], de = [ref, [65, 85, 50], ...(fino ? [[10, 20, 10], ...(cerca ? [cerca] : [])] : [])];
+    const { a, v } = busca(de, [-12, 0, 0], [85, 105, 65], (z) => {
+      lleva(z);
+      let t = cuesta(i, peso) + cuadra((z[2] - z[1] * 0.58) / 22) * 0.6 + (cuadra((z[0] - ref[0]) / 60) + cuadra((z[1] - ref[1]) / 60)) * (extendido ? 1.5 : 0.3);
+      if (cerca) t += cuadra((z[0] - cerca[0]) / 16) + cuadra((z[1] - cerca[1]) / 22);
+      if (extendido) t += Math.max(0, 0.003 - Math.min(P[6], P[9])) / 0.004; // no cruza al otro lado del arma
+      if (gat) t += Math.min(9, Math.hypot(P[9] - gat.x, P[10] - gat.y, P[11] - gat.z) / 0.01);
+      return t;
+    }, fino ? 2 : 8);
+    listo[i] = a;
+    return v;
   };
-  m.dedos.forEach((D, i) => {
-    let ang = dobla(i);
-    if (!i) for (let k = 1; k <= 9 && llega(0, ang) > tope; k++) {
-      bases[0].setFromAxisAngle(V().crossVectors(D.p[1], m.nud).normalize(), (4 + k * 8) * RAD);
-      ang = dobla(0);
+  // --- el pulgar: se abre hacia los nudillos, sale de la palma y gira sobre sí mismo para oponerse a los dedos ---
+  const T = m.dedos[0], eje = V().crossVectors(T.p[1], m.nud).normalize(), largo = T.p[1].clone().normalize(), base = Q(), otro = Q(), dob = [0, 0, 0], mira = (c.pulgar ?? m.nud.clone().applyQuaternion(q)).clone().normalize();
+  const gira = (z: number[]) => { base.setFromAxisAngle(eje, z[0] * RAD).multiply(otro.setFromAxisAngle(T.eje, z[1] * RAD)).multiply(otro.setFromAxisAngle(largo, z[2] * RAD * m.opone)); dob[1] = z[3]; dob[2] = z[4]; };
+  const pulgar = (fino: boolean) => busca(fino ? [[10, 0, 0, 12, 12], [30, 35, 40, 25, 25], [0, 60, 70, 30, 30], [45, 65, 90, 20, 20], [40, -20, 0, 10, 10], [40, 20, 80, 40, 40], [55, 30, 20, 5, 30], [20, -35, 0, 20, 30]] : [[10, 0, 0, 12, 12], [30, 45, 60, 25, 25]], [-15, -45, 0, 0, 0], [60, 80, 95, 55, 65], (z) => {
+    gira(z); prepara(0, base); lleva(dob);
+    let t = cuesta(0, [0, 1, 1.4]) + cuadra((z[4] - z[3]) / 30) * 0.4 + cuadra((z[0] - 14) / 45) * 0.5 + cuadra((z[2] - Math.max(0, z[1])) / 35) * 0.5 + cuadra(z[1] / 70) * 0.3;
+    for (const f of [3, 6]) t += (1 - v.set(P[f + 3] - P[f], P[f + 4] - P[f + 1], P[f + 5] - P[f + 2]).normalize().dot(mira)) * f * 0.5;
+    if (c.tope !== undefined) for (const k of [7, 10]) t += Math.max(0, P[k] + T.r[2] * escala * 0.8 - c.tope) / 0.004;
+    return t;
+  }, fino ? 2 : 8);
+  // dónde cae el arma en la mano: se prueba un poco más hacia los nudillos o la muñeca, y luego hacia el meñique o el
+  // pulgar; queda el sitio que mejor abraza
+  if (c.corre) {
+    const [U, W] = c.corre, p0 = p.clone(), q0 = q.clone(), pm = p.clone(), qm = q.clone(), palma = V(), giro = Q(); let mejor = Infinity, su = 0, sw = 0, sr = 0, lejos = 0;
+    const prueba = (u: number, w: number, r: number) => {
+      p.copy(p0).addScaledVector(U, u); p.z += lejos; if (W) p.addScaledVector(W, w);
+      q.copy(q0);
+      if (r) { palma.copy(m.centro).multiplyScalar(escala).applyQuaternion(q0).add(p); giro.setFromAxisAngle(v.copy(m.nud).applyQuaternion(q0), r * RAD); q.premultiply(giro); p.sub(palma).applyQuaternion(giro).add(palma); }
+      apoya();
+      const t = dedo(2, -1, false) + dedo(4, 2, false) + dedo(1, 2, false) + pulgar(false).v + Math.abs(u) * 0.5 + Math.abs(w) * 0.5 + Math.abs(r) / 20 + p.distanceTo(p0) / 0.03;
+      if (t < mejor) { mejor = t; pm.copy(p); qm.copy(q); su = u; sw = w; sr = r; }
+    };
+    const R = c.rueda ?? 0;
+    for (const u of hueco ? [0, -0.5, 0.5, -1, 1, 1.5, 2, 3] : [0, -0.5, 0.5, -1, 1]) prueba(u, 0, 0);
+    if (R) for (const r of [-R / 2, R / 2, -R, R]) prueba(su, 0, r);
+    if (W) for (const w of c.gatillo ? [-0.5, 0.5, -1, 1, 1.5, 2] : [-0.5, 0.5, -1, 1]) prueba(su, w, sr);
+    if (sw || sr) for (const u of [-0.5, 0.5]) prueba(su + u, sw, sr);
+    // mano vacía (los dedos no encuentran nada que apretar): la empuñadura del modelo está más adelante
+    const vacia = () => { let t = 0; for (const i of [2, 3, 4]) { dedo(i, -1, false); prepara(i, m.dedos[i].base); lleva(listo[i]); if (Math.min(campo.a(P[6], P[7], P[8]), campo.a(P[9], P[10], P[11])) > m.dedos[i].r[2] * escala + 0.014) t++; } return t; };
+    if (c.gatillo) {
+      p.copy(pm); q.copy(qm);
+      if (vacia() > 1) {
+        const ini = pm.clone(), u0 = su, w0 = sw, r0 = sr; let fin = Infinity, desde = 0;
+        for (const k of [-0.025, -0.05, -0.075, -0.1, -0.125]) {
+          lejos = k; mejor = Infinity; prueba(u0, w0, r0); p.copy(pm); q.copy(qm);
+          if (vacia()) { if (desde) break; continue; }
+          mejor -= k / 0.01;
+          if (mejor < fin) { fin = mejor; ini.copy(pm); }
+          if (++desde === 2) break;
+        }
+        pm.copy(ini);
+      }
     }
-    for (let f = 0; f < 3; f++) out.push((f ? Q() : bases[i].clone()).multiply(giro.setFromAxisAngle(D.eje, ang[f] * RAD)));
-  });
+    p.copy(pm); q.copy(qm); listo.length = 0;
+  } else apoya();
+  for (const [i, vecino] of [[2, -1], [3, 2], [4, 3], [1, 2]]) {
+    const D = m.dedos[i];
+    dedo(i, vecino, true); prepara(i, D.base); lleva(listo[i]); guarda(i, D.base, listo[i]);
+    for (let f = 1; f < 3; f++) puestos.push([P[f * 3], P[f * 3 + 1], P[f * 3 + 2], P[f * 3 + 3], P[f * 3 + 4], P[f * 3 + 5], D.r[f] * escala]);
+  }
+
+  const { a: am } = pulgar(true);
+  gira(am); guarda(0, base, dob);
   return out;
+}
+
+/** Distancia de un punto al tramo `s` (dos puntos). */
+function junto(x: number, y: number, z: number, s: number[]) {
+  const ux = s[3] - s[0], uy = s[4] - s[1], uz = s[5] - s[2], vx = x - s[0], vy = y - s[1], vz = z - s[2];
+  const t = Math.min(1, Math.max(0, (vx * ux + vy * uy + vz * uz) / (ux * ux + uy * uy + uz * uz)));
+  return Math.hypot(vx - ux * t, vy - uy * t, vz - uz * t);
 }
 
 /**

@@ -11,7 +11,7 @@ import { DEFAULT_SKIN, SKINS } from "../../shared/src/gear";
 import { gripPoints, meleeGeometry, puntoBajo, type WeaponHold } from "./agarre";
 import { REF, tipoAgarre, type TipoArma } from "./dioses";
 import { ktx2Loader } from "./ktx";
-import { borde, cierra, comodo, mide, MUNECA, orienta, type Medida } from "./mano";
+import { borde, cierra, comodo, mide, MUNECA, orienta, PULGAR, type Medida } from "./mano";
 
 type Tipo = Exclude<TipoArma, "nada">;
 interface Crudo { huesos: [string, number[]][]; agarres: Record<Tipo, { e: number; dedos: [number[], number[]]; brazos: number[]; arma: number[]; izq?: number[] }> }
@@ -39,7 +39,7 @@ export interface Agarre {
   izq: Mano | null; cargador: Mano | null;
   /** Dedos de la izquierda, cerrados hasta tocar esta arma. */
   dedos: THREE.Quaternion[] | null;
-  /** Los de la derecha sobre la empuñadura (en las cortas y blancas, los del agarre aprobado). */
+  /** Los de la derecha sobre la empuñadura (en las cortas, los del agarre aprobado). */
   dedosD: THREE.Quaternion[] | null;
 }
 
@@ -176,10 +176,11 @@ export class Brazos {
     const qa = Q().fromArray(A.arma, 3).normalize(), inv = qa.clone().invert(), suelta = pts.grip.clone().sub(ref.grip);
     const der: Mano = { p: V().fromArray(A.arma).divideScalar(-1e4 * e).applyQuaternion(inv).add(suelta), q: inv };
     if (kind === "melee") {
+      const m = this.der.medida, dedosD = cierra(o, m, der.p, der.q, 1 / e, { aparta: m.palma.clone().negate().applyQuaternion(der.q), desde: 0.03, hasta: 0.03, corre: [m.nud.clone().multiplyScalar(0.03).applyQuaternion(der.q), null], palma: true });
       // al espacio del pivote de la mano: la hoja hacia +Y y el filo hacia +X
       const g = meleeGeometry(o), a = V(0, 0, -1), base = (f: THREE.Vector3) => Q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(f, a, f.clone().cross(a))).invert();
       der.p.sub(pts.grip).applyQuaternion(base(FILO)); der.q.premultiply(base(FILO));
-      return { tipo, escala: 1 / e, der, izq: null, cargador: null, dedos: null, dedosD: null };
+      return { tipo, escala: 1 / e, der, izq: null, cargador: null, dedos: null, dedosD };
     }
     const esc = 1 / e;
     let dedosD: THREE.Quaternion[] | null = null;
@@ -189,8 +190,8 @@ export class Brazos {
       const c = m.centro.clone().multiplyScalar(esc).applyQuaternion(der.q).add(der.p);
       q1.setFromAxisAngle(EJE_X, sube);
       der.p.sub(c).applyQuaternion(q1).add(c); der.q.premultiply(q1);
-      dedosD = cierra(o, m, der.p, der.q, esc);
-      for (let i = 0; i < 3; i++) dedosD[i].fromArray(A.dedos[0], i * 4).normalize(); // el pulgar rodea la empuñadura, como en el agarre aprobado
+      const eje = (v: THREE.Vector3, k: number) => v.clone().multiplyScalar(k).applyQuaternion(der.q);
+      dedosD = cierra(o, m, der.p, der.q, esc, { aparta: m.palma.clone().negate().applyQuaternion(der.q), desde: 0.03, hasta: 0.03, corre: [eje(m.nud, 0.02), eje(m.pul, 0.02)], rueda: 14, palma: true, pulgar: PULGAR[0], gatillo: pts.grip, hueco: pts.hueco });
     }
     // la izquierda: palma en el borde inferior izquierdo del guardamanos y dedos cerrados hasta tocarlo
     const larga = kind === "rifle", m = this.izq.medida, qi = orienta(m, NUDILLOS, PALMA), palma = m.centro.clone().multiplyScalar(-esc).applyQuaternion(qi);
@@ -198,11 +199,11 @@ export class Brazos {
     if (larga) {
       const s = puntoBajo(o, pts.grip.z + ref.palma + 0.025, pts.grip, tipo, 0.09);
       const b = borde(o, s.z, s.y, APOYO);
-      izq = { p: b.p.add(palma), q: qi }; tope = b.tope;
+      izq = { p: b.p.add(palma), q: qi.clone() }; tope = b.tope;
     }
     // el cargador: lo que cuelga delante de la empuñadura; en las pistolas, la base de la empuñadura
     const c = larga ? bajoDe(o, pts.grip.z - 0.27, pts.grip.z - 0.07) : { y: pts.gripLow - 0.01, z: pts.grip.z + 0.01 };
-    return { tipo, escala: esc, der, izq, cargador: { p: V(0, c.y, c.z).add(palma), q: qi }, dedos: izq && cierra(o, m, izq.p, izq.q, esc, APOYO, tope), dedosD };
+    return { tipo, escala: esc, der, izq, cargador: { p: V(0, c.y, c.z).add(palma), q: qi }, dedos: izq && cierra(o, m, izq.p, izq.q, esc, { aparta: APOYO, corre: [m.nud.clone().multiplyScalar(0.014).applyQuaternion(qi), V(0, 0, 0.028)], rueda: 30, pulgar: PULGAR[1], tope }), dedosD };
   }
 
   /**

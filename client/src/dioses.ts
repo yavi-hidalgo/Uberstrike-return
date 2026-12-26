@@ -8,7 +8,7 @@
 // Ejes: el personaje mira a -Z, su derecha es +X y el piso está en y = 0.
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { comodo, MUNECA } from "./mano";
+import { cierra, comodo, mide, MUNECA, PULGAR, type Medida } from "./mano";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { DEFAULT_SKIN, SKINS } from "../../shared/src/gear";
 import type { MeleeStyle } from "../../shared/src/weapons";
@@ -83,11 +83,11 @@ export const REF: Record<Exclude<TipoArma, "nada">, { grip: THREE.Vector3; palma
   hoja: { grip: new THREE.Vector3(0, -0.0129, 0.3375), palma: 0, y: 0, z: 0 },
 };
 
-/** Con qué agarre se lleva un arma: las largas con la empuñadura adelantada (francotiradores, cañones) van como el fusil de riel. */
-export function tipoAgarre(kind: WeaponHold, pts: { grip: THREE.Vector3; stock: THREE.Vector3 }): Exclude<TipoArma, "nada"> {
+/** Con qué agarre se lleva un arma: las largas con la empuñadura adelantada y sin gatillo a la vista (cañones) van como el fusil de riel. */
+export function tipoAgarre(kind: WeaponHold, pts: { grip: THREE.Vector3; stock: THREE.Vector3; hueco: THREE.Vector3 | null }): Exclude<TipoArma, "nada"> {
   if (kind === "melee") return "hoja";
   if (kind === "pistol") return "revolver";
-  return pts.stock.z - pts.grip.z > 0.4 ? "rail" : "ak";
+  return !pts.hueco && pts.stock.z - pts.grip.z > 0.4 ? "rail" : "ak";
 }
 
 /** Cuánto se cierran los dedos de la mano izquierda según lo grueso que es el guardamanos (0 = como en el fusil, 1 = puño). */
@@ -274,6 +274,54 @@ export function buildCharacter(quien: string): Character | null {
   return p ? new Dios(p) : null;
 }
 
+// ---------- Dedos a la medida de cada arma ----------
+/** Cómo cierra un dios las manos sobre un arma: giros de los dedos y lo que se corre el arma en la mano (y la mano izquierda en el arma). */
+interface Ajuste { der: THREE.Quaternion[]; izq: THREE.Quaternion[] | null; mueve: THREE.Vector3; izqMueve: THREE.Vector3 }
+const ajustes = new Map<string, Ajuste>(), manos = new Map<string, Medida[]>(), cola: (() => void)[] = [];
+let turno = false;
+/** Hace una tarea corta cuando el navegador está libre, de a una por vez, para no trabar el juego. */
+function enRatos(tarea: () => void) {
+  cola.push(tarea);
+  if (turno) return;
+  turno = true;
+  const libre = (f: () => void) => (window.requestIdleCallback ? window.requestIdleCallback(f, { timeout: 400 }) : setTimeout(f, 30));
+  const sigue = () => { cola.shift()?.(); if (cola.length) libre(sigue); else turno = false; };
+  libre(sigue);
+}
+/** Las dos manos de un dios (derecha e izquierda), medidas en su malla. */
+function manosDe(p: Plantilla): Medida[] {
+  let m = manos.get(p.id);
+  if (!m) manos.set(p.id, (m = ["D", "I"].map((l) => {
+    const H = p.crudo.huesos, pos = new Map(H.filter(([n]) => n.endsWith(l)).map(([n, , r]) => [n.slice(0, -1), V().fromArray(r)]));
+    return mide(p.niveles[0], p.caja, H.map(([n]) => (n.endsWith(l) ? n.slice(0, -1) : "")), pos);
+  })));
+  return m;
+}
+const pedidos = new Map<string, ((a: Ajuste) => void)[]>();
+/** Resuelve en dos ratos (derecha e izquierda) cómo cierra las manos este dios sobre el arma `o`, y avisa. */
+function ajuste(clave: string, p: Plantilla, tipo: Exclude<TipoArma, "nada">, o: THREE.Object3D, izqMueve: THREE.Vector3, hueco: THREE.Vector3 | null, listo: (a: Ajuste) => void) {
+  const ya = pedidos.get(clave);
+  if (ya) { ya.push(listo); return; }
+  pedidos.set(clave, [listo]);
+  const A = p.arriba[tipo], arma = A.arma!.quieto, larga = tipo !== "hoja", escala = 1 / A.e, paso = 0.007, a: Ajuste = { der: [], izq: null, mueve: V(), izqMueve };
+  const eje = (v: THREE.Vector3, k: number, q: THREE.Quaternion) => v.clone().multiplyScalar(k).applyQuaternion(q);
+  const fin = () => { ajustes.set(clave, a); pedidos.get(clave)!.forEach((f) => f(a)); pedidos.delete(clave); };
+  enRatos(() => {
+    // la mano vista desde el arma
+    const m = manosDe(p)[0], q = Q().fromArray(arma, 3).normalize().invert(), w = V().fromArray(arma).multiplyScalar(-escala).applyQuaternion(q), w0 = w.clone();
+    a.der = cierra(o, m, w, q, escala, { aparta: eje(m.palma, -1, q), desde: 0.03, hasta: 0.03, palma: true, paso, ...(larga ? { corre: [eje(m.nud, 0.02, q), eje(m.pul, 0.02, q)], pulgar: PULGAR[0], gatillo: REF[tipo].grip, hueco: hueco && hueco.clone().add(REF[tipo].grip) } : { corre: [eje(m.nud, 0.03, q), null] }) });
+    a.mueve.copy(w).sub(w0); o.position.sub(a.mueve);
+    if (!larga || !A.izq) { fin(); return; }
+    izqMueve.addScaledVector(a.mueve, -A.e);
+    enRatos(() => {
+      const izq = A.izq!.quieto, m = manosDe(p)[1], q = Q().fromArray(izq, 3).normalize(), w = V().fromArray(izq).add(izqMueve).multiplyScalar(escala), w0 = w.clone();
+      a.izq = cierra(o, m, w, q, escala, { aparta: eje(m.palma, -1, q), corre: [eje(m.nud, 0.014, q), V().set(0, 0, 0.028)], pulgar: PULGAR[1], paso });
+      izqMueve.addScaledVector(w.sub(w0), A.e);
+      fin();
+    });
+  });
+}
+
 const ESFERA = new THREE.Sphere(new THREE.Vector3(0, 0.95, 0), 1.35);
 /** Teclas de un golpe ya resueltas para este cuerpo: giro del pecho y de la cabeza, y brazos. */
 interface Tecla { tronco: Arr; brazos: Arr }
@@ -431,7 +479,7 @@ class Dios implements Character {
     // la palma izquierda va bajo el guardamanos de esta arma (sin meterse en el cargador)
     this.izqMueve.set(0, 0, 0);
     if (A.izq) {
-      const s = puntoBajo(o, pts.grip.z + ref.palma, pts.grip, tipo);
+      const s = puntoBajo(o, pts.grip.z + ref.palma, pts.grip, tipo, 0.09);
       this.izqMueve.set(0, s.y - pts.grip.y - ref.y, s.z - pts.grip.z - ref.z).multiplyScalar(A.e);
       this.dedos(cierre(s.alto));
     }
@@ -440,7 +488,19 @@ class Dios implements Character {
     vuelta.quaternion.copy(MEDIA); g.scale.setScalar(A.e);
     o.position.copy(ref.grip).sub(pts.grip);
     o.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.frustumCulled = true; } });
+    // los dedos, a la medida de esta arma (la pistola ya viene ajustada): la primera vez se calcula en un rato libre
+    const id = o.userData.weaponId as string | undefined;
+    if (id && tipo !== "revolver") {
+      const clave = `${this.p.id}|${id}`, listo = ajustes.get(clave);
+      if (listo) this.ajusta(listo, o);
+      else ajuste(clave, this.p, tipo, o.clone(), this.izqMueve.clone(), pts.hueco && pts.hueco.sub(pts.grip), (a) => { if (this.sujeta === g && !this.rag) this.ajusta(a, o); });
+    }
     vuelta.add(o); g.add(vuelta); this.h.ManoD.add(g); this.sujeta = g;
+  }
+  private ajusta(a: Ajuste, o: THREE.Object3D) {
+    o.position.sub(a.mueve);
+    DEDOS.forEach((n, i) => { this.h[n + "D"].quaternion.copy(a.der[i]); if (a.izq) this.h[n + "I"].quaternion.copy(a.izq[i]); });
+    if (a.izq) this.izqMueve.copy(a.izqMueve);
   }
 
   /** Coloca el arma en la mano derecha y lleva la izquierda al guardamanos. */

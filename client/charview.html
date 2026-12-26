@@ -27,7 +27,7 @@ await Promise.all([...new Set(celdas.map((c) => c.dios))].map(loadSkin));
 window.__datos = [];
 for (let i = 0; i < celdas.length; i++) {
   const c = celdas[i], n = (k, d = 0) => (c[k] === undefined ? d : +c[k]), ch = buildCharacter(c.dios);
-  if (c.arma) { const o = await weaponObject(c.arma), k = weaponModel(c.arma)?.category; if (o) ch.holdWeapon(o, k === "melee" ? "melee" : k === "pistol" ? "pistol" : "rifle"); }
+  if (c.arma) { const o = await weaponObject(c.arma), k = weaponModel(c.arma)?.category; if (o) ch.holdWeapon(o, k === "melee" ? "melee" : k === "pistol" ? "pistol" : "rifle"); await new Promise((r) => setTimeout(r, 350)); }
   const m = { speed: n("vel"), airborne: !!n("aire"), slide: n("desliza"), swim: n("nada"), dir: (n("dir") * Math.PI) / 180 };
   if (n("apunta")) ch.aim(100);
   const pasos = 60, t = n("t", 1.5); for (let j = 0; j < pasos; j++) ch.update(t / pasos, m);
