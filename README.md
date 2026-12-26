@@ -189,7 +189,7 @@ client/src/
   golpes.ts      Los tres ganchos con la hoja, vistos desde los ojos y desde fuera
   mano.ts        La mano que se cierra sobre cualquier arma: busca el gatillo, apoya la palma, dobla los dedos y cuida la muñeca
   halos.ts       Efectos de los personajes: halos, llamas, gotas y chispas
-  audio.ts       Sonido: disparos grabados en capas, eco según el mapa y sonido posicional
+  audio.ts       Sonido: disparos grabados en capas, la hoja de cada dios, eco según el mapa y sonido posicional
 ```
 
 ## Cómo funciona el anti-trampas

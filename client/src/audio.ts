@@ -9,6 +9,11 @@
 //  4. eco por convolución que depende del mapa: rebotes entre edificios, nave metálica o montaña.
 // Los disparos de otros se oyen desde su dirección, más apagados y con más eco cuanto más lejos,
 // y llegan con el retraso real del sonido. Si las grabaciones aún no cargaron, se sintetizan.
+// La hoja suena al elemento de su dios (volcán, tornado, tempestad o terremoto): cada ataque es una
+// grabación entera que empieza con el movimiento y revienta en el corte.
+
+import { DT } from "../../shared/src/constants";
+import { GOLPES } from "../../shared/src/weapons";
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
@@ -132,7 +137,9 @@ const SAMPLES = [
   "rocket", "plasma_a", "plasma_b", "explode_big", "explode_small", "pump", "bolt",
   "reload_rifle", "reload_shotgun", "click_switch", "click_empty",
 ] as const;
-type SampleName = (typeof SAMPLES)[number];
+/** Una por dios. Cada archivo trae seguidos los tres ataques (en el orden de `GOLPES`) y el impacto. */
+const HOJAS = ["hoja_fuego", "hoja_aire", "hoja_agua", "hoja_tierra"] as const;
+type SampleName = (typeof SAMPLES)[number] | (typeof HOJAS)[number];
 
 /** Grabación decodificada y el punto donde empieza el sonido (los MP3 traen un poco de silencio). */
 const buffers = new Map<SampleName, { buf: AudioBuffer; offset: number }>();
@@ -151,14 +158,16 @@ function onsetOf(buf: AudioBuffer): number {
 function preload(base: string): Promise<void> {
   if (loading) return loading;
   const dec = new OfflineAudioContext(1, 1, 44100);
-  loading = Promise.all(SAMPLES.map(async (name) => {
+  const carga = async (name: SampleName) => {
     try {
       const res = await fetch(`${base}assets/sfx/${name}.mp3`);
       if (!res.ok) return;
       const buf = await dec.decodeAudioData(await res.arrayBuffer());
       buffers.set(name, { buf, offset: onsetOf(buf) });
     } catch { /* se usará el sonido sintetizado */ }
-  })).then(() => undefined);
+  };
+  loading = Promise.all(SAMPLES.map(carga)).then(() => undefined);
+  void loading.then(() => Promise.all(HOJAS.map(carga))); // pesan más: detrás, para no frenar la entrada
   return loading;
 }
 
@@ -222,6 +231,53 @@ function play(name: SampleName, o: PlayOpts = {}): boolean {
   voices++;
   src.onended = () => { voices--; };
   return true;
+}
+
+// ---------- La hoja ----------
+
+/** [dónde empieza, cuánto dura] cada ataque dentro del archivo, y al final el impacto (s). */
+const TROZOS = [[0, 2.1], [2.1, 2], [4.1, 2.35], [6.45, 1.9]] as const, IMPACTO = 3;
+/** Volumen de cada elemento: los más graves empujan más el compresor. */
+const FUERZA: Record<string, number> = { fuego: 0.82, aire: 0.86, agua: 0.92, tierra: 0.72 };
+/** Hasta dónde se oye la hoja de otro (m). */
+const ALCANCE_HOJA = 45;
+
+/** Un ataque que está sonando. */
+export interface Ataque {
+  /** Sigue a quien ataca. */
+  mueve(where: Where): void;
+  /** Viene otro ataque detrás: la cola se aparta. */
+  baja(): void;
+  /** Cambió de arma o cayó: si aún no había terminado de cortar, se apaga. */
+  calla(): void;
+}
+
+function lugar(where?: Where) {
+  if (!where) return { gain: 1, corte: 20000, pan: 0 };
+  const cerca = Math.max(0, 1 - where.distance / ALCANCE_HOJA);
+  return { gain: 0.85 * cerca ** 1.5, corte: 900 + 19000 * cerca ** 2, pan: Math.max(-1, Math.min(1, where.pan * Math.min(0.75, 0.35 + where.distance / 40))) };
+}
+
+/** Toca un trozo de la grabación de la hoja; null si aún no cargó. */
+function suenaHoja(skin: string, trozo: number, where?: Where): Ataque | null {
+  const s = buffers.get(`hoja_${skin}` as SampleName), a = s && ac();
+  if (!s || !a || !dryBus || !revSend) return null;
+  const src = a.createBufferSource(), g = a.createGain(), f = a.createBiquadFilter(), p = a.createStereoPanner(), w = a.createGain();
+  const t = a.currentTime, l = lugar(where), k = FUERZA[skin] ?? 0.8;
+  src.buffer = s.buf; src.playbackRate.value = 0.975 + Math.random() * 0.05;
+  g.gain.value = k * l.gain; f.type = "lowpass"; f.frequency.value = l.corte; f.Q.value = 0.5; p.pan.value = l.pan;
+  w.gain.value = Math.min(0.5, acoustics.wet * 0.4 * (1 + (where?.distance ?? 0) / 20)); // la grabación ya trae su propia sala
+  src.connect(g).connect(f).connect(p).connect(dryBus); p.connect(w).connect(revSend);
+  src.start(t, ...TROZOS[trozo]);
+  voices++; src.onended = () => { voices--; };
+  const corta = t + (GOLPES[trozo]?.cortes.at(-1) ?? 0) * DT;
+  const lleva = (x: AudioParam, v: number, en: number) => { x.cancelScheduledValues(a.currentTime); x.setTargetAtTime(v, a.currentTime, en); };
+  let baja = 1;
+  return {
+    mueve: (o) => { const q = lugar(o); lleva(g.gain, k * q.gain * baja, 0.03); lleva(f.frequency, q.corte, 0.03); lleva(p.pan, q.pan, 0.03); },
+    baja: () => { baja = 0.35; lleva(g.gain, g.gain.value * baja, 0.12); },
+    calla: () => { if (a.currentTime < corta) { baja = 0; lleva(g.gain, 0, 0.03); } },
+  };
 }
 
 const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(Math.random() * xs.length)];
@@ -306,6 +362,17 @@ function synthShot(category: string, energy: boolean) {
     case "sniper": noise(0.05, "highpass", 3500, 0.6, 3); noise(0.2, "lowpass", 2200, 0.6, 2.5); tone(120, 0.18, 0.5, "sine", 40); break;
     default: noise(0.05, "highpass", 2500, 0.5, 3); noise(0.18, "lowpass", 1800, 0.55, 2.5); tone(150, 0.12, 0.45, "sine", 45);
   }
+}
+
+/** Corte de la hoja sintetizado, por si la grabación no cargó: silbido de energía con un toque de su elemento. */
+function synthSlash(skin: string, delay: number, where?: Where) {
+  vol = where ? 0.75 * nearOf(where) ** 2 : 1; synthPan = where ? where.pan * 0.8 : 0; rate = 0.94 + Math.random() * 0.12; synthDelay = delay;
+  noise(0.2, "bandpass", 1500, 0.3, 1.8, 1.3); tone(330, 0.2, 0.1, "sawtooth", 120, 0, 0.1); tone(165, 0.22, 0.14, "sine", 70);
+  if (skin === "agua") { noise(0.26, "bandpass", 780, 0.2, 1.5, 1.6, 0.03); tone(900, 0.12, 0.04, "sine", 420, 0.05); }
+  else if (skin === "aire") { noise(0.3, "bandpass", 3000, 0.16, 1.4, 5); tone(1500, 0.24, 0.03, "sine", 800); }
+  else if (skin === "tierra") { noise(0.24, "lowpass", 420, 0.34, 1.7); tone(85, 0.2, 0.18, "sine", 42); }
+  else { noise(0.24, "lowpass", 900, 0.28, 1.6); noise(0.12, "highpass", 3600, 0.08, 2, 1, 0.05); }
+  vol = 1; synthPan = 0; rate = 1; synthDelay = 0;
 }
 
 // ---------- Recetas de cada tipo de arma ----------
@@ -438,20 +505,18 @@ export const sfx = {
   zap: (volume: number) => { vol = volume; noise(0.12, "highpass", 2600, 0.12, 2, 2); tone(420, 0.1, 0.08, "square", 120); vol = 1; },
   /** Bala que pasa cerca. */
   whizz: () => { noise(0.14, "bandpass", 2400, 0.16, 2, 6); tone(1800, 0.12, 0.05, "sine", 700); },
-  /** Corte de la hoja: silbido de energía con un toque de su elemento. */
-  slash: (skin: string, where?: Where) => {
-    if (where && where.distance > 32) return;
-    const cerca = nearOf(where) ** 2, r = 0.94 + Math.random() * 0.12;
-    vol = where ? 0.75 * cerca : 1; synthPan = where ? where.pan * 0.8 : 0; rate = r;
-    noise(0.2, "bandpass", 1500, 0.3, 1.8, 1.3); tone(330, 0.2, 0.1, "sawtooth", 120, 0, 0.1); tone(165, 0.22, 0.14, "sine", 70);
-    if (skin === "agua") { noise(0.26, "bandpass", 780, 0.2, 1.5, 1.6, 0.03); tone(900, 0.12, 0.04, "sine", 420, 0.05); }
-    else if (skin === "aire") { noise(0.3, "bandpass", 3000, 0.16, 1.4, 5); tone(1500, 0.24, 0.03, "sine", 800); }
-    else if (skin === "tierra") { noise(0.24, "lowpass", 420, 0.34, 1.7); tone(85, 0.2, 0.18, "sine", 42); }
-    else { noise(0.24, "lowpass", 900, 0.28, 1.6); noise(0.12, "highpass", 3600, 0.08, 2, 1, 0.05); }
-    vol = 1; synthPan = 0; rate = 1;
+  /** Empieza un ataque con la hoja (`n`, de `GOLPES`): el estallido cae justo cuando corta. Con `where`, el de otro jugador. */
+  swing: (skin: string, n: number, where?: Where): Ataque | null => {
+    if (where && where.distance > ALCANCE_HOJA) return null;
+    const suena = suenaHoja(skin, n, where);
+    if (!suena) for (const c of GOLPES[n].cortes) synthSlash(skin, c * DT, where);
+    return suena;
   },
-  /** La hoja acertó: chasquido de energía y golpe seco. */
-  slashHit: () => { noise(0.09, "highpass", 2400, 0.26, 2.4, 1.2); tone(620, 0.13, 0.16, "sawtooth", 140); tone(130, 0.16, 0.34, "sine", 48); },
+  /** La hoja acertó: el impacto de su elemento. Con `where`, el de quien te ha dado. */
+  slashHit: (skin: string, where?: Where) => {
+    if (suenaHoja(skin, IMPACTO, where)) return;
+    noise(0.09, "highpass", 2400, 0.26, 2.4, 1.2); tone(620, 0.13, 0.16, "sawtooth", 140); tone(130, 0.16, 0.34, "sine", 48);
+  },
   /** Saca la hoja: la energía crece desde el puño. */
   bladeOut: () => { noise(0.34, "bandpass", 1900, 0.14, 1.3, 2.2); tone(140, 0.32, 0.12, "sawtooth", 420, 0, 0.12); tone(280, 0.34, 0.07, "sine", 760, 0.03); },
   switchWeapon: () => { if (!play("click_switch", { rate: 0.95 + Math.random() * 0.1, gain: 0.6, wet: 0.05 })) { noise(0.05, "bandpass", 1800, 0.18, 2, 3); noise(0.04, "bandpass", 2600, 0.15, 2, 4, 0.12); } },

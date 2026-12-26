@@ -17,7 +17,7 @@ import { World, loadQuality, type Quality } from "./world";
 import { AutoResolution } from "./autores";
 import { DEFAULT_MAP, MAPS, PLAYABLE_MAPS, mapById } from "../../shared/src/maps";
 import { PAD_RADIUS } from "../../shared/src/hipercubo";
-import { sfx } from "./audio";
+import { sfx, type Ataque } from "./audio";
 import { weaponFx } from "./fx";
 import { validLook, type Look } from "../../shared/src/gear";
 import { createMenu, loadState, type Settings } from "./menu";
@@ -139,6 +139,9 @@ let prevFireHeld = false;
 let localFireCooldown = 0;
 /** Secuencia de golpes con la hoja, igual que la lleva el servidor. */
 const combo = new Combo();
+/** Lo que suena de mi último ataque con la hoja y del de cada rival. */
+let miAtaque: Ataque | null = null;
+const susAtaques = new Map<number, Ataque | null>();
 /** Munición de cada arma, según lo último que dijo el servidor: al cambiar se enseña enseguida la que toca. */
 let cargas: number[] = [];
 let snapshotsReceived = 0;
@@ -473,14 +476,19 @@ function onRemoteShot(s: ShotMsg) {
 
 const lastShotSound = new Map<number, number>();
 
-/** Otro jugador empieza un ataque con la hoja: se le ve venir y suena cuando corta. */
+/** Otro jugador empieza un ataque con la hoja: se le ve y se le oye venir, y el estallido cae cuando corta. */
 function onRemoteSwing(s: SwingMsg) {
   const av = world.getAvatar(s.id), golpe = GOLPES[s.n];
   if (!av || !golpe) return;
   // el arma en su mano llega con un poco de retraso: si aún no la tiene, la saca ya
   void world.setAvatarWeapon(s.id, HOJA_ID);
   av.swing(s.n);
-  for (const c of golpe.cortes) setTimeout(() => { if (!av.dyingUntil && av.group.visible) sfx.slash(av.skin, soundAt(av.group.position.x, av.group.position.z)); }, c * DT * 1000);
+  susAtaques.get(s.id)?.baja(); susAtaques.delete(s.id);
+  if (!av.dyingUntil && av.group.visible) {
+    const donde = () => soundAt(av.group.position.x, av.group.position.z), suena = sfx.swing(av.skin, s.n, donde());
+    susAtaques.set(s.id, suena);
+    if (suena) for (const c of golpe.cortes) setTimeout(() => suena.mueve(donde()), c * DT * 1000 - 60);
+  }
   music.bump(0.06);
 }
 
@@ -507,7 +515,8 @@ function onBoom(m: BoomMsg) {
 function onKill(k: KillMsg) {
   const killer = roster.get(k.killer)?.name ?? "?";
   const victim = roster.get(k.victim)?.name ?? "?";
-  if (k.victim === myId) { lastKiller = killer; radar.killed(k.killer, performance.now()); }
+  susAtaques.get(k.victim)?.calla(); susAtaques.delete(k.victim);
+  if (k.victim === myId) { miAtaque?.calla(); lastKiller = killer; radar.killed(k.killer, performance.now()); }
   // las fotos guardadas para interpolar aún lo tienen vivo: se quita para que no "resucite" un instante
   for (const s of remoteBuffer) s.others.delete(k.victim);
   world.getAvatar(k.victim)?.die(k.push ? { push: new THREE.Vector3(...k.push), at: k.at, blast: k.blast } : undefined);
@@ -534,7 +543,7 @@ function onHit(h: HitMsg) {
   const hm = $("hitmarker");
   hm.classList.toggle("head", h.headshot);
   flash("hitmarker", 110);
-  if (me.weapon === HOJA_SLOT) sfx.slashHit();
+  if (me.weapon === HOJA_SLOT) sfx.slashHit(look.skin);
   if (h.kill) sfx.kill();
   else sfx.hit(h.headshot, h.damage);
   world.damageNumber(h.victim, h.damage, h.headshot, h.kill);
@@ -544,6 +553,9 @@ function onHit(h: HitMsg) {
 function onDamaged(m: DamagedMsg) {
   flash("damage-flash", 280);
   sfx.hurt();
+  // con la hoja y de cerca: se oye también el impacto de su elemento
+  const rival = m.by !== undefined && m.from ? world.getAvatar(m.by) : undefined;
+  if (rival?.weaponId === HOJA_ID) { const d = soundAt(m.from![0], m.from![2]); if (d.distance < 5) sfx.slashHit(rival.skin, d); }
   music.bump(0.35);
   shake = Math.min(0.05, shake + 0.022);
   // Indicador de dirección: ángulo del atacante relativo a hacia dónde miro.
@@ -767,7 +779,7 @@ function predictLocalFire(keys: number) {
     me.weapon = want;
     me.switching = true; me.reloading = false; me.ammo = cargas[want] ?? 0;
     world.weapon.setWeapon(want);
-    combo.corta();
+    combo.corta(); miAtaque?.calla();
     if (want === HOJA_SLOT) sfx.bladeOut(); else sfx.switchWeapon();
     localFireCooldown = Math.max(localFireCooldown, SWITCH_TICKS + 1); // cuenta desde el siguiente tick, como el servidor
   }
@@ -778,8 +790,8 @@ function predictLocalFire(keys: number) {
   prevFireHeld = held;
   // La hoja: los tiempos son los del servidor, así que el corte se ve justo cuando él lo cuenta
   if (w.melee) {
-    if (combo.tick()) { sfx.slash(look.skin); shake = Math.min(0.03, shake + 0.012); music.bump(0.05); }
-    if (trigger && localFireCooldown === 0) { const n = combo.ataca(); localFireCooldown = GOLPES[n].ticks; world.weapon.swing(n); }
+    if (combo.tick()) { shake = Math.min(0.03, shake + 0.012); music.bump(0.05); }
+    if (trigger && localFireCooldown === 0) { const n = combo.ataca(); localFireCooldown = GOLPES[n].ticks; world.weapon.swing(n); miAtaque?.baja(); miAtaque = sfx.swing(look.skin, n); }
     return;
   }
   if ((keys & KEY.RELOAD) && me.ammo < w.magazine && !me.reloading) sfx.reload(weaponFx(loadout[me.weapon]).category);

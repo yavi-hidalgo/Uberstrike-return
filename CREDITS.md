@@ -195,6 +195,22 @@ según el mapa.
 
 Los archivos `e_*` derivan de obras CC BY-SA 3.0 y se distribuyen bajo esa misma licencia.
 
+### Sonidos de la hoja de cada dios
+
+`hoja_fuego` (volcán), `hoja_aire` (tornado), `hoja_agua` (tempestad) y `hoja_tierra` (terremoto) son
+mezclas propias: capas sintetizadas (golpe grave, viento, lava, espuma, temblor) con estas grabaciones,
+todas CC0.
+
+| Archivo | Origen | Autor | Licencia |
+|---|---|---|---|
+| `hoja_fuego`, `hoja_aire` | [25 CC0 bang / firework SFX](https://opengameart.org/content/25-cc0-bang-firework-sfx) | rubberduck | CC0 |
+| `hoja_fuego`, `hoja_tierra` | [75 CC0 breaking / falling / hit sfx](https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx) | rubberduck | CC0 |
+| `hoja_fuego`, `hoja_tierra` | [Breaking Rock](https://opengameart.org/content/breaking-rock) | themightyglider | CC0 |
+| `hoja_fuego` | [Battle at sea](https://opengameart.org/content/battle-at-sea) | Thimras | CC0 |
+| `hoja_agua` | [100 CC0 SFX #2](https://opengameart.org/content/100-cc0-sfx-2) | rubberduck | CC0 |
+| `hoja_agua` | [40 CC0 water / splash / slime SFX](https://opengameart.org/content/40-cc0-water-splash-slime-sfx) | rubberduck | CC0 |
+| `hoja_tierra` | [Earthquake and Open sesame](https://opengameart.org/content/earthquake-and-open-sesame) | mieki256 | CC0 |
+
 ## Música (OpenGameArt)
 
 | Archivo | Obra | Autor | Licencia |
