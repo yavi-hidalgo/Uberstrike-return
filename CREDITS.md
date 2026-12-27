@@ -76,7 +76,7 @@ Los dioses de Fuego, Aire, Agua y Tierra (`client/public/assets/dioses`), sus br
 (`client/public/assets/filos`) son diseño propio de Neonstrike: sus modelos, texturas, efectos y movimientos se hicieron para este juego. Herramientas que se usaron para crearlos:
 
 - [TripoSG](https://github.com/VAST-AI-Research/TripoSG), de VAST AI (licencia MIT): volúmenes de partida.
-- [FLUX.2 klein 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B), de Black Forest Labs (licencia Apache 2.0): bocetos.
+- [FLUX.2 klein 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B), de Black Forest Labs (licencia Apache 2.0): bocetos y los paisajes de fondo del menú (`client/public/assets/ui/menu`).
 
 ## Ampliación de los mapas
 

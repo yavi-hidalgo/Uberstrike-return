@@ -18,7 +18,7 @@ Lo que choca (para el servidor) son cajas simples; lo que se ve son modelos deta
 
 ### Calidad gráfica
 
-Se elige en el menú:
+Se elige en el menú, en **Ajustes**:
 
 | Calidad | Qué incluye | Para qué equipos |
 |---|---|---|
@@ -30,7 +30,7 @@ Las texturas son escaneos fotográficos de Poly Haven (CC0) con color, relieve y
 
 ## Armería
 
-Antes de entrar eliges en el menú **dos armas** distintas. Hay armas realistas y futuristas:
+Antes de entrar eliges en el menú, en **Armas**, **dos armas** distintas. Hay armas realistas y futuristas:
 
 | Tipo | Cómo se juega |
 |---|---|
@@ -86,9 +86,20 @@ Para jugar con alguien de tu misma red Wi-Fi, comparte la dirección "Network" q
 
 Los botiquines rojos (+25 a +50 de vida) aparecen sobre el techo del observatorio, en las terrazas y en los extremos norte y sur del mapa.
 
-**Reglas:** todos contra todos, el primero en llegar a 20 bajas gana la ronda. Un disparo a la cabeza hace el doble de daño.
+**Modos de juego** (se eligen en la pantalla principal del menú):
 
-**Bots:** en el menú (Jugar) eliges cuántos rivales controlados por el juego quieres (de 0 a 8). Viven en el servidor y juegan con las mismas reglas que una persona; se van solos cuando no queda nadie en la sala.
+Por ahora solo se puede jugar **Todos contra todos**. Colaborativo y Entrenamiento están en desarrollo: al pulsarlos sale un aviso
+(se activan con `listo` en `shared/src/modos.ts`; el servidor ya tiene sus reglas).
+
+| Modo | Quiénes juegan | Cómo se gana |
+|---|---|---|
+| **Todos contra todos** | De 1 a 16 personas, según el mapa, y los bots que elijas | El primero en llegar a 20 bajas |
+| **Colaborativo** (en desarrollo) | De 1 a 4 personas en el mismo equipo contra los bots; entre compañeros no se hacen daño | El primer equipo que llega a 30 bajas |
+| **Entrenamiento** (en desarrollo) | Una persona sola; los bots se mueven pero no disparan | No termina: es para practicar y no cuenta para el perfil |
+
+Un disparo a la cabeza hace el doble de daño.
+
+**Bots:** en la pantalla principal del menú eliges cuántos rivales controlados por el juego quieres (de 0 a 8). Viven en el servidor y juegan con las mismas reglas que una persona; se van solos cuando no queda nadie en la sala.
 
 ## Publicarlo en un VPS (recomendado)
 
@@ -160,6 +171,7 @@ Con `npm run dev` (o `npm run publicar`) comparte la dirección "Network" que mu
 shared/src/      Código común (lo usan el servidor y el cliente)
   constants.ts   Velocidad, gravedad, daño, cadencia, límites anti-trampas
   map.ts         El mapa: cajas sólidas y puntos de aparición
+  modos.ts       Modos de juego: cuántos caben, a cuántas bajas se gana y bots mínimos
   physics.ts     Física de movimiento, colisiones y rayos de disparo
   protocol.ts    Formato de los mensajes cliente <-> servidor
   online.ts      Reglas del juego en línea: usuarios, códigos de sala, puntos y niveles
@@ -167,14 +179,16 @@ server/src/
   index.ts       Arranque del servidor
   app.ts         Servidor completo: partidas (WebSocket) y API de cuentas (HTTP) en el mismo puerto
   ArenaRoom.ts   La sala de juego: simulación, disparos, anti-trampas, estadísticas de la cuenta
-  SalaRoom.ts    Sala privada (sala de espera con código; el anfitrión elige mapa, bots y duración)
+  SalaRoom.ts    Sala privada (sala de espera con código; el anfitrión elige mapa, modo, bots y duración)
   cuentas.ts     Cuentas, sesiones, estadísticas, ranking y amigos (archivo JSON en el servidor)
   api.ts         API HTTP: entrar, crear cuenta, perfil, partidas, ranking, amigos, invitaciones
   online.ts      Quién está conectado y dónde, invitaciones y códigos de sala (en memoria)
 server/test/     Pruebas automáticas con clientes reales
 client/src/
   main.ts        Lógica del cliente: conexión, predicción, HUD
-  menu.ts        Menú (vestíbulo, arsenal, ajustes)
+  menu.ts        Menú: pantalla principal, personaje, armas, ajustes y créditos
+  vista3d.ts     El dios elegido en 3D dentro del menú
+  iconos.ts      Dibujos de línea del menú
   enlinea.ts     Juego en línea: cuenta, partidas, sala privada, perfil, ranking y amigos
   radar.ts       Radar (mini mapa): planta actual, botiquines y desde dónde te dispararon
   world.ts       Motor de la escena: luces, calidad, postprocesado

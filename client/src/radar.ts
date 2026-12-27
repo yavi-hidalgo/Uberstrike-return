@@ -146,7 +146,8 @@ export function createRadar(root: HTMLElement, map: MapDef) {
       level = null;
       wasAlive = true;
     },
-    draw(p: RadarPose, now: number) {
+    /** `companeros`: gente de tu equipo a la vista (Colaborativo). */
+    draw(p: RadarPose, now: number, companeros: { x: number; y: number; z: number }[] = []) {
       if (p.alive && !wasAlive) killMark = null; // volviste a aparecer
       wasAlive = p.alive;
       if (killMark && now - killMark.t > 15000) killMark = null;
@@ -213,6 +214,19 @@ export function createRadar(root: HTMLElement, map: MapDef) {
         g.fillRect(x - 5, y - 1.5, 10, 3);
       }
       g.globalAlpha = 1;
+
+      // tu equipo: puntos verdes; fuera del alcance, en el borde
+      for (const c of companeros) {
+        let [x, y] = proj(c.x, c.z);
+        const lejos = Math.hypot(x, y), fuera = lejos > lim;
+        if (fuera) { x *= lim / lejos; y *= lim / lejos; }
+        g.beginPath();
+        g.arc(x, y, fuera ? 3 : 4.25, 0, Math.PI * 2);
+        g.fillStyle = GOOD; g.fill();
+        g.lineWidth = 1.5; g.strokeStyle = OUTLINE; g.stroke();
+        const dy = c.y - p.y;
+        if (!fuera && Math.abs(dy) > HEIGHT_MARK) heightMark(x, y, dy > 0);
+      }
 
       // quien te dio: punto rojo donde estaba al disparar (con un pulso el primer segundo)
       for (const [id, b] of blips) {

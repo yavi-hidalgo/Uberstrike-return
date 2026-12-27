@@ -31,6 +31,7 @@ export interface BotSelf {
   ammo: number[];
   weapon: number;
 }
+/** Lo que un bot sabe de cada rival. */
 export interface BotOther { id: number; alive: boolean; move: { x: number; y: number; z: number } }
 
 const TICK_S = 1 / 30;

@@ -6,6 +6,7 @@ import {
   STAMINA_MAX, SWITCH_TICKS, VISIBILITY_GRACE_MS, wantedSlot, AIR_MAX, DROWN_DAMAGE,
 } from "../../shared/src/constants";
 import { mapById, type MapDef } from "../../shared/src/maps";
+import { cupo, modoDe, type Modo } from "../../shared/src/modos";
 import { BLOOM_RECOVERY, damageFalloff, Combo, effectiveSpread, GOLPES, HOJA_ID, moveKeysFor, slotStatsOf, validLoadout, type Golpe, type Loadout, type WeaponStats } from "../../shared/src/weapons";
 import { lookFor, validLook, type Look } from "../../shared/src/gear";
 import { BOT_NAMES, BotBrain, MAX_BOTS, randomBotPrimary } from "./bots";
@@ -21,7 +22,6 @@ import type {
   SnapshotMsg, WelcomeMsg,
 } from "../../shared/src/protocol";
 
-export const FRAG_LIMIT = 20;
 /** Pantalla de fin de partida (estadísticas): se acorta si todas las personas piden jugar otra vez. */
 export const INTERMISSION_MS = 30000;
 /** Espera tras el último «Jugar otra vez», para que se vea que todos están listos. */
@@ -155,6 +155,10 @@ export class ArenaRoom extends Room {
   private winnerId: number | null = null;
   /** id del botiquín -> momento (ms) en que vuelve a aparecer; 0 = disponible */
   private map: MapDef = mapById(undefined);
+  private modo: Modo = modoDe(undefined);
+  /** Colaborativo: bajas de cada equipo (siguen contando aunque se vaya quien las hizo). */
+  private equipos = { personas: 0, bots: 0 };
+  private gana: "personas" | "bots" | null = null;
   private pickupRespawn = new Map<number, number>();
   /** Cuántos bots quiere la sala (lo elige en el menú la última persona que entró). */
   private botTarget = 0;
@@ -164,16 +168,17 @@ export class ArenaRoom extends Room {
   private timeLimitMs = 0;
   private roundStartedAt = Date.now();
 
-  onCreate(options: { map?: unknown; pase?: unknown; bots?: unknown; minutes?: unknown } = {}) {
+  onCreate(options: { map?: unknown; modo?: unknown; pase?: unknown; bots?: unknown; minutes?: unknown } = {}) {
     this.map = mapById(options?.map);
-    this.maxClients = this.map.maxPlayers ?? MAX_PLAYERS;
+    this.modo = modoDe(options?.modo);
+    this.maxClients = cupo(this.modo, this.map);
     this.pickupRespawn = new Map(this.map.pickups.map((p) => [p.id, 0]));
     // Partida de una sala privada: solo con el pase que da la sala de espera (no se puede pedir a mano)
     const pase = pasesSala.usar(options?.pase);
     if (pase) {
       this.code = pase.code;
       void this.setPrivate(true);
-      this.botTarget = isFiniteNumber(options.bots) ? Math.max(0, Math.min(ROOM_BOTS_MAX, Math.round(options.bots))) : 0;
+      this.botTarget = this.botsPedidos(options.bots, ROOM_BOTS_MAX);
       const min = isFiniteNumber(options.minutes) && ROOM_MINUTES.includes(options.minutes) ? options.minutes : 0;
       this.timeLimitMs = min * 60_000;
       // se espera a que lleguen todos (algunos recargan la página para cargar el mapa) y se cierra
@@ -181,6 +186,8 @@ export class ArenaRoom extends Room {
       this.autoDispose = false;
       this.clock.setTimeout(() => this.closeIfEmpty(), 120_000);
     }
+    // un entrenamiento es de una sola persona: no sale en la lista de partidas
+    if (this.solo) void this.setPrivate(true);
     this.updateMetadata();
     this.startLoop();
 
@@ -234,11 +241,11 @@ export class ArenaRoom extends Room {
     p.uid = acct?.id ?? null;
     this.players.set(client.sessionId, p);
     this.respawn(p);
-    client.send("welcome", { id, tickRate: TICK_RATE, map: this.map.id, ...(this.code ? { code: this.code } : {}) } satisfies WelcomeMsg);
+    client.send("welcome", { id, tickRate: TICK_RATE, map: this.map.id, modo: this.modo.id, ...(this.code ? { code: this.code } : {}) } satisfies WelcomeMsg);
     client.send("pickups", this.pickupsMsg());
     // en una partida privada los bots los eligió quien creó la sala
-    if (!this.code && isFiniteNumber(options?.bots)) this.botTarget = Math.max(0, Math.min(MAX_BOTS, Math.round(options.bots)));
-    if (p.uid) presencia.entrar(p.uid, { tipo: "partida", roomId: this.roomId, map: this.map.id, privada: !!this.code, ...(this.code ? { code: this.code } : {}) });
+    if (!this.code && isFiniteNumber(options?.bots)) this.botTarget = this.botsPedidos(options.bots, MAX_BOTS);
+    if (p.uid) presencia.entrar(p.uid, { tipo: "partida", roomId: this.roomId, map: this.map.id, privada: !!this.code, ...(this.solo ? { solo: true } : {}), ...(this.code ? { code: this.code } : {}) });
     this.syncBots();
     this.sendRoster();
   }
@@ -265,7 +272,29 @@ export class ArenaRoom extends Room {
   /** Datos para la lista de partidas: mapa, bots y desde cuándo se juega. */
   private updateMetadata() {
     const bots = [...this.players.values()].filter((p) => p.bot).length;
-    void this.setMetadata({ map: this.map.id, bots, inicio: this.roundStartedAt, fin: this.intermissionUntil > 0, privada: !!this.code });
+    void this.setMetadata({ map: this.map.id, modo: this.modo.id, bots, inicio: this.roundStartedAt, fin: this.intermissionUntil > 0, privada: !!this.code || this.solo });
+  }
+
+  // ---------- Modo de juego ----------
+
+  /** Entrenamiento: una persona sola, sin final, y los bots no atacan. */
+  private get solo(): boolean { return this.modo.personas === 1; }
+
+  /** Colaborativo: `a` y `b` son del mismo equipo (las personas por un lado y los bots por otro). */
+  private aliados(a: Player, b: Player): boolean {
+    return a !== b && this.modo.id === "junto" && !a.bot === !b.bot;
+  }
+
+  /** Suma (o resta) una baja al equipo de `p`. */
+  private anota(p: Player, n: number) {
+    if (this.modo.id !== "junto") return;
+    const e = p.bot ? "bots" : "personas";
+    this.equipos[e] = Math.max(0, this.equipos[e] + n);
+  }
+
+  /** Bots que se piden, dentro de lo que admite el modo. */
+  private botsPedidos(n: unknown, max: number): number {
+    return Math.max(this.modo.minBots, Math.min(max, isFiniteNumber(n) ? Math.round(n) : 0));
   }
 
   // ---------- Bots ----------
@@ -275,7 +304,7 @@ export class ArenaRoom extends Room {
     const all = [...this.players.entries()];
     const humans = all.filter(([, p]) => !p.bot).length;
     const bots = all.filter(([, p]) => p.bot);
-    const want = humans > 0 ? Math.min(this.botTarget, this.maxClients - humans) : 0;
+    const want = humans > 0 ? Math.min(this.botTarget, (this.map.maxPlayers ?? MAX_PLAYERS) - humans) : 0;
     for (let i = bots.length; i < want; i++) {
       const id = this.nextId++;
       const used = new Set(bots.map(([, p]) => p.name));
@@ -379,7 +408,9 @@ export class ArenaRoom extends Room {
     // Partida con tiempo: al acabarse gana quien lleve más bajas
     if (this.timeLimitMs && !this.intermissionUntil && now - this.roundStartedAt >= this.timeLimitMs) {
       const top = this.ranked()[0];
-      if (top) this.endRound(top);
+      const { personas, bots } = this.equipos;
+      if (this.modo.id === "junto") this.endRound(null, personas >= bots ? "personas" : "bots");
+      else if (top) this.endRound(top);
       else this.roundStartedAt = now;
     }
 
@@ -388,7 +419,9 @@ export class ArenaRoom extends Room {
     for (const p of everyone) {
       if (!p.bot) continue;
       p.queue.length = 0;
-      p.queue.push(p.bot.think(p, everyone, this.map.boxes, this.map.spawns, now));
+      // en el entrenamiento no ven a nadie: caminan por el mapa y se dejan disparar
+      const rivales = this.solo ? [] : everyone.filter((q) => !this.aliados(p, q));
+      p.queue.push(p.bot.think(p, rivales, this.map.boxes, this.map.spawns, now));
       p.lastInputAt = now;
     }
 
@@ -507,7 +540,7 @@ export class ArenaRoom extends Room {
       Math.round((p.rttMs / 2 + CLIENT_INTERP_MS) / (DT * 1000)),
     );
     const targets = this.intermissionUntil ? [] : [...this.players.values()]
-      .filter((q) => q !== p && q.alive)
+      .filter((q) => q !== p && q.alive && !this.aliados(p, q))
       .map((q) => ({ q, past: this.pastPosition(q, rewind) }))
       .filter((t) => t.past.alive);
 
@@ -580,9 +613,10 @@ export class ArenaRoom extends Room {
       victim.respawnAt = Date.now() + RESPAWN_MS;
       victim.streak = 0;
       // Matarse con el propio cohete resta una baja
-      if (victim === p) { if (!drowned) p.kills = Math.max(0, p.kills - 1); }
+      if (victim === p) { if (!drowned) { p.kills = Math.max(0, p.kills - 1); this.anota(p, -1); } }
       else {
         p.kills++;
+        this.anota(p, 1);
         p.streak++;
         p.bestStreak = Math.max(p.bestStreak, p.streak);
         if (headshot) p.headshots++;
@@ -596,7 +630,10 @@ export class ArenaRoom extends Room {
         killer: p.id, victim: victim.id, headshot,
         push: [round2(pu.v[0]), round2(pu.v[1]), round2(pu.v[2])], at: round2(pu.at), blast: pu.blast,
       } satisfies KillMsg);
-      if (p.kills >= FRAG_LIMIT) this.endRound(p);
+      if (this.modo.id === "junto") {
+        const e = p.bot ? "bots" : "personas";
+        if (this.equipos[e] >= this.modo.limite) this.endRound(null, e);
+      } else if (this.modo.limite && p.kills >= this.modo.limite) this.endRound(p);
       this.sendRoster();
     }
   }
@@ -615,7 +652,7 @@ export class ArenaRoom extends Room {
     const rewind = Math.min(MAX_REWIND_TICKS, Math.round((p.rttMs / 2 + CLIENT_INTERP_MS) / (DT * 1000)));
     let best: Player | null = null, bestD = Infinity;
     for (const q of this.players.values()) {
-      if (q === p || !q.alive || this.intermissionUntil) continue;
+      if (q === p || !q.alive || this.intermissionUntil || this.aliados(p, q)) continue;
       const past = this.pastPosition(q, rewind);
       if (!past.alive) continue;
       // punto del cuerpo del rival más cercano a la altura de los ojos del atacante
@@ -666,7 +703,7 @@ export class ArenaRoom extends Room {
       let t = rayMap(pr.x, pr.y, pr.z, vx, vy, vz, step, this.map.boxes);
       let direct: Player | null = null;
       for (const q of this.players.values()) {
-        if (!q.alive || (q === pr.owner && pr.age < 6)) continue;
+        if (!q.alive || (q === pr.owner && pr.age < 6) || this.aliados(pr.owner, q)) continue;
         const hb = hitboxes(q.move.x, q.move.y, q.move.z, !!q.move.slide);
         const tq = Math.min(
           rayBox(pr.x, pr.y, pr.z, vx, vy, vz, hb.head.min, hb.head.max),
@@ -694,7 +731,7 @@ export class ArenaRoom extends Room {
     const ex = x + bx * 0.15, ey = y + by * 0.15, ez = z + bz * 0.15;
     let hit = false; // alcanzó a alguien que no es el tirador (cuenta como acierto)
     for (const q of [...this.players.values()]) {
-      if (!q.alive) continue;
+      if (!q.alive || this.aliados(pr.owner, q)) continue;
       const cy = q.move.y + 0.9;
       // la explosión lanza el cuerpo hacia fuera y un poco hacia arriba
       const away = (force: number): Push => ({ v: scaled([q.move.x - x, Math.max(0, cy - y) + 0.6, q.move.z - z], force), at: 0.9, blast: true });
@@ -743,8 +780,8 @@ export class ArenaRoom extends Room {
   }
 
   private respawn(p: Player) {
-    const others = [...this.players.values()].filter((q) => q !== p && q.alive);
-    // Elegimos el punto de aparición más lejano a los demás jugadores vivos.
+    const others = [...this.players.values()].filter((q) => q !== p && q.alive && !this.aliados(p, q));
+    // Elegimos el punto de aparición más lejano a los rivales vivos.
     let bestSpawn = this.map.spawns[0];
     let bestScore = -Infinity;
     for (const s of this.map.spawns) {
@@ -780,9 +817,11 @@ export class ArenaRoom extends Room {
     return [...this.players.values()].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths || b.damageDealt - a.damageDealt);
   }
 
-  private endRound(winner: Player) {
-    this.winner = winner.name;
-    this.winnerId = winner.id;
+  /** Termina la partida: gana un jugador o, en Colaborativo, un equipo. */
+  private endRound(winner: Player | null, equipo: "personas" | "bots" | null = null) {
+    this.gana = equipo;
+    this.winner = winner ? winner.name : equipo === "bots" ? "Los bots" : "Tu equipo";
+    this.winnerId = winner?.id ?? null;
     this.intermissionUntil = Date.now() + INTERMISSION_MS;
     for (const p of this.players.values()) p.rematch = false;
     for (const p of this.players.values()) this.record(p, winner, false);
@@ -794,17 +833,20 @@ export class ArenaRoom extends Room {
    * (solo cuenta si jugó un poco). La victoria solo suma al ranking si había al menos otra persona.
    */
   private record(p: Player, winner: Player | null, left: boolean) {
-    if (!p.uid || p.recorded) return;
+    if (!p.uid || p.recorded || this.solo) return; // los entrenamientos no cuentan
     const now = Date.now();
     const timeMs = now - Math.max(this.roundStartedAt, p.joinedAt);
     if (left && timeMs < 20_000 && p.kills === 0 && p.deaths === 0) return;
     p.recorded = true;
     const order = this.ranked();
     const humans = order.filter((q) => !q.bot).length;
+    // en Colaborativo se gana o se pierde en equipo y contra bots: no suma puntos de ranking
+    const equipo = this.modo.id === "junto";
+    const won = equipo ? this.gana === "personas" && !left : winner === p;
     const r: MatchResult = {
-      map: this.map.id, place: order.indexOf(p) + 1, players: order.length,
+      map: this.map.id, place: equipo ? (won ? 1 : 2) : order.indexOf(p) + 1, players: equipo ? 2 : order.length,
       kills: p.kills, botKills: Math.min(p.botKills, p.kills), deaths: p.deaths, humanDeaths: p.humanDeaths,
-      headshots: p.headshots, bestStreak: p.bestStreak, won: winner === p, rankedWin: winner === p && humans >= 2,
+      headshots: p.headshots, bestStreak: p.bestStreak, won, rankedWin: won && !equipo && humans >= 2,
       timeMs, weapons: { ...p.weaponKills },
     };
     try { cuentas().recordMatch(p.uid, r); } catch (e) { console.error("[cuentas] no se pudo guardar la partida", e); }
@@ -823,6 +865,8 @@ export class ArenaRoom extends Room {
     this.intermissionUntil = 0;
     this.winner = null;
     this.winnerId = null;
+    this.gana = null;
+    this.equipos = { personas: 0, bots: 0 };
     this.roundStartedAt = Date.now();
     for (const p of this.players.values()) {
       p.recorded = false;
@@ -852,7 +896,9 @@ export class ArenaRoom extends Room {
         id: p.id, name: p.name, kills: p.kills, deaths: p.deaths, alive: p.alive, loadout: p.loadout, look: p.look, maxHp: p.maxHp,
         bot: !!p.bot, headshots: p.headshots, damage: p.damageDealt, shots: p.shots, hits: p.hits, bestStreak: p.bestStreak, rematch: p.rematch,
       })),
-      fragLimit: FRAG_LIMIT,
+      modo: this.modo.id,
+      fragLimit: this.modo.limite,
+      ...(this.modo.id === "junto" ? { equipos: { ...this.equipos }, ...(this.gana ? { gana: this.gana } : {}) } : {}),
       intermission: this.intermissionUntil ? Math.max(0, this.intermissionUntil - Date.now()) : 0,
       winner: this.winner,
       winnerId: this.winnerId,
@@ -898,7 +944,8 @@ export class ArenaRoom extends Room {
       const others: OtherSnapshot[] = [];
       for (const q of all) {
         if (q === r || !q.alive) continue;
-        const close = Math.hypot(q.move.x - ex, q.move.z - ez) < 3;
+        // a los compañeros de equipo se les ve siempre (también en el radar)
+        const close = this.aliados(r, q) || Math.hypot(q.move.x - ex, q.move.z - ez) < 3;
         const visible = close || this.canSee(eyes, q);
         if (visible) r.lastSeen.set(q.id, now);
         if (now - (r.lastSeen.get(q.id) ?? 0) <= VISIBILITY_GRACE_MS) {

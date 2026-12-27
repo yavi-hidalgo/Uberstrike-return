@@ -3,13 +3,15 @@
 // código lleva a la partida (quien llegue tarde entra directamente).
 import { Room, matchMaker, type Client } from "@colyseus/core";
 import { DEFAULT_MAP, MAPS, PLAYABLE_MAPS } from "../../shared/src/maps";
-import { MAX_PLAYERS } from "../../shared/src/constants";
+import { cupo, modoDe, type Modo } from "../../shared/src/modos";
 import { BOT_NAME_RE, DEFAULT_ROOM_MINUTES, ROOM_BOTS_MAX, ROOM_MINUTES, type EmpezarSala, type EstadoSala, type MiembroSala } from "../../shared/src/online";
 import { sanitizeName } from "./ArenaRoom";
 import { cuentas } from "./cuentas";
 import { pasesSala, presencia, salas } from "./online";
 
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+/** Entre amigos no tiene sentido el entrenamiento, que es de una persona sola. */
+const validModo = (v: unknown) => { const m = modoDe(v); return m.id === v && m.personas !== 1 ? m : null; };
 const validMap = (v: unknown) => (typeof v === "string" && PLAYABLE_MAPS.includes(v) ? v : null);
 
 interface Miembro extends MiembroSala { uid: string | null }
@@ -19,25 +21,32 @@ export class SalaRoom extends Room {
   private code = "";
   private host = "";
   private map = DEFAULT_MAP;
+  private modo: Modo = modoDe(undefined);
   private bots = 3;
   private minutes = DEFAULT_ROOM_MINUTES;
   private members = new Map<string, Miembro>();
   private starting = false;
 
-  onCreate(options: { map?: unknown; bots?: unknown } = {}) {
+  onCreate(options: { map?: unknown; modo?: unknown; bots?: unknown } = {}) {
     this.code = salas.nuevoCodigo();
     this.map = validMap(options.map) ?? DEFAULT_MAP;
-    if (isNum(options.bots)) this.bots = Math.max(0, Math.min(ROOM_BOTS_MAX, Math.round(options.bots)));
+    this.modo = validModo(options.modo) ?? this.modo;
+    this.ponBots(options.bots);
     void this.setPrivate(true); // no sale en listas ni se entra por «partida rápida»
     void this.setMetadata({ code: this.code });
     salas.poner(this.code, { tipo: "sala", roomId: this.roomId, map: this.map, code: this.code });
 
     this.onMessage("ajustes", (client, msg: unknown) => {
       if (client.sessionId !== this.host || this.starting) return;
-      const m = (msg ?? {}) as { map?: unknown; bots?: unknown; minutes?: unknown };
-      const map = validMap(m.map);
+      const m = (msg ?? {}) as { map?: unknown; modo?: unknown; bots?: unknown; minutes?: unknown };
+      const map = validMap(m.map), modo = validModo(m.modo);
       if (map) this.map = map;
-      if (isNum(m.bots)) this.bots = Math.max(0, Math.min(ROOM_BOTS_MAX, Math.round(m.bots)));
+      if (modo) {
+        const max = cupo(modo, MAPS[this.map]);
+        if (this.members.size > max) client.send("error", `En ${modo.nombre} caben ${max} personas y son ${this.members.size}.`);
+        else this.modo = modo;
+      }
+      this.ponBots(m.bots);
       if (isNum(m.minutes) && ROOM_MINUTES.includes(m.minutes)) this.minutes = m.minutes;
       salas.poner(this.code, { tipo: "sala", roomId: this.roomId, map: this.map, code: this.code });
       for (const mb of this.members.values()) if (mb.uid) presencia.entrar(mb.uid, this.lugar());
@@ -52,11 +61,16 @@ export class SalaRoom extends Room {
     this.onMessage("*", () => { /* nada más que escuchar */ });
   }
 
+  private ponBots(n: unknown) {
+    this.bots = Math.max(this.modo.minBots, Math.min(ROOM_BOTS_MAX, isNum(n) ? Math.round(n) : this.bots));
+  }
+
   private lugar() {
     return { tipo: "sala" as const, roomId: this.roomId, map: this.map, code: this.code, privada: true };
   }
 
   onJoin(client: Client, options: { name?: unknown; token?: unknown } = {}) {
+    if (this.members.size >= cupo(this.modo, MAPS[this.map])) throw new Error("La sala está llena.");
     const acct = cuentas().session(options.token);
     let name = acct ? acct.name : sanitizeName(options.name, "Invitado");
     if (!acct && (cuentas().nameTaken(name) || BOT_NAME_RE.test(name))) name = "Invitado";
@@ -82,8 +96,8 @@ export class SalaRoom extends Room {
 
   private sendState() {
     const st: EstadoSala = {
-      code: this.code, host: this.host, map: this.map, bots: this.bots, minutes: this.minutes,
-      max: MAPS[this.map]?.maxPlayers ?? MAX_PLAYERS,
+      code: this.code, host: this.host, map: this.map, modo: this.modo.id, bots: this.bots, minutes: this.minutes,
+      max: cupo(this.modo, MAPS[this.map]),
       members: [...this.members.values()].map(({ sid, name, level }) => ({ sid, name, level })),
     };
     this.broadcast("estado", st);
@@ -94,7 +108,7 @@ export class SalaRoom extends Room {
     try {
       const host = this.members.get(this.host);
       const pase = pasesSala.crear(this.code, host?.uid ?? null);
-      const listing = await matchMaker.createRoom("arena", { map: this.map, bots: this.bots, minutes: this.minutes, pase });
+      const listing = await matchMaker.createRoom("arena", { map: this.map, modo: this.modo.id, bots: this.bots, minutes: this.minutes, pase });
       salas.poner(this.code, { tipo: "partida", roomId: listing.roomId, map: this.map, code: this.code });
       this.broadcast("empezar", { roomId: listing.roomId, map: this.map, code: this.code } satisfies EmpezarSala);
       void this.lock();

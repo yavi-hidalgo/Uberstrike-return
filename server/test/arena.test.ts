@@ -4,11 +4,13 @@ import assert from "node:assert/strict";
 import { Server, matchMaker } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { Client, type Room } from "colyseus.js";
-import { ArenaRoom, FRAG_LIMIT, INTERMISSION_MS, REMATCH_DELAY_MS } from "../src/ArenaRoom";
+import { ArenaRoom, INTERMISSION_MS, REMATCH_DELAY_MS } from "../src/ArenaRoom";
 import { DT, KEY, MOVE_SPEED, SWITCH_TICKS, VISIBILITY_GRACE_MS } from "../../shared/src/constants";
 import { CATEGORY_NAMES, COMBO_TICKS, Combo, DEFAULT_PRIMARY, DEFAULT_PRIMARY2, GOLPES, HOJA, HOJA_ID, HOJA_SLOT, SLOT_COUNT, WEAPON_MODELS, hojaName, slotStatsOf, weaponStats } from "../../shared/src/weapons";
 import { SKINS } from "../../shared/src/gear";
 import { BotBrain } from "../src/bots";
+import { modoDe } from "../../shared/src/modos";
+const FRAG_LIMIT = modoDe("todos").limite;
 const WEAPON = weaponStats(DEFAULT_PRIMARY);
 const ESCOPETA = weaponStats(DEFAULT_PRIMARY2);
 import type { SnapshotMsg } from "../../shared/src/protocol";
@@ -18,7 +20,7 @@ let server: Server;
 
 before(async () => {
   server = new Server({ transport: new WebSocketTransport() });
-  server.define("arena", ArenaRoom).filterBy(["map"]);
+  server.define("arena", ArenaRoom).filterBy(["map", "modo"]);
   await server.listen(PORT);
 });
 

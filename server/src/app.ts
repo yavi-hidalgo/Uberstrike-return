@@ -21,8 +21,8 @@ export function crearServidor(): Server {
       maxPayload: 4 * 1024, // ningún mensaje legítimo del cliente pesa más de esto
     }),
   });
-  // Una partida pública distinta por mapa: quien elige la fábrica no cae en la estación
-  gameServer.define("arena", ArenaRoom).filterBy(["map"]);
+  // Una partida pública distinta por mapa y modo: quien elige la fábrica no cae en la estación
+  gameServer.define("arena", ArenaRoom).filterBy(["map", "modo"]);
   // Salas privadas (sala de espera con código)
   gameServer.define("sala", SalaRoom);
   // al apagar o reiniciar, lo pendiente de las cuentas se guarda antes de salir

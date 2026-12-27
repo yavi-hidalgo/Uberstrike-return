@@ -1,6 +1,8 @@
 // Reglas y tipos del juego en línea que usan el servidor y el cliente: cuentas, salas privadas,
 // estadísticas, ranking y amigos.
 
+import type { ModoId } from "./modos";
+
 /** Usuario: 3 a 16 letras (sin tildes), números o guion bajo. Es también el nombre en las partidas. */
 export const USER_RE = /^[A-Za-z0-9_]{3,16}$/;
 /** Nombres que parecen de bot («BOT Rayo», «bot_1»): ni cuentas ni invitados pueden usarlos. */
@@ -51,7 +53,11 @@ export type Destino =
 export interface Sesion { token: string; name: string; level: number }
 export interface Registro extends Sesion { codigo: string }
 
-export interface Yo { name: string; level: number }
+export interface Yo {
+  name: string; level: number;
+  /** Experiencia ganada en este nivel y la que pide el nivel entero. */
+  xp?: number; xpMax?: number;
+}
 
 export interface Invitacion { id: string; from: string; map: string; code?: string; roomId?: string; at: number }
 
@@ -70,6 +76,7 @@ export interface Partida {
   players: number;
   max: number;
   bots: number;
+  modo: ModoId;
   /** "juego": en curso; "fin": pantalla de fin de partida */
   state: "juego" | "fin";
   /** segundos desde que empezó la partida en curso */
@@ -123,6 +130,7 @@ export interface EstadoSala {
   code: string;
   host: string;
   map: string;
+  modo: ModoId;
   bots: number;
   minutes: number;
   max: number;

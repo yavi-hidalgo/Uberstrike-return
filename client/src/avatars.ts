@@ -6,7 +6,7 @@ import { buildCharacter, loadSkin, type Character } from "./dioses";
 import type { RagdollPush } from "./ragdoll";
 import { softSprite } from "./textures";
 
-function makeTag(name: string, hp: number): THREE.CanvasTexture {
+function makeTag(name: string, hp: number, ally = false): THREE.CanvasTexture {
   const c = document.createElement("canvas");
   c.width = 256;
   c.height = 72;
@@ -17,7 +17,7 @@ function makeTag(name: string, hp: number): THREE.CanvasTexture {
   ctx.lineWidth = 5;
   ctx.strokeStyle = "rgba(0,0,0,0.75)";
   ctx.strokeText(name, 128, 24);
-  ctx.fillStyle = "#ffffff";
+  ctx.fillStyle = ally ? "#7ff0ad" : "#ffffff"; // tu equipo, en verde
   ctx.fillText(name, 128, 24);
   const w = 150, x = 128 - w / 2, y = 50;
   ctx.fillStyle = "rgba(0,0,0,0.6)";
@@ -37,6 +37,7 @@ export class Avatar {
   private body = new THREE.Group();
   private char: Character | null = null;
   private tag: THREE.Sprite;
+  private ally = false;
   private tagHp = -1;
   private blob: THREE.Mesh;
   private last = new THREE.Vector3();
@@ -114,13 +115,21 @@ export class Avatar {
     this.tagHp = -1;
   }
 
+  /** Es de tu equipo (Colaborativo): su nombre va en verde y se ve a través de las paredes. */
+  setAlly(on: boolean) {
+    if (on === this.ally) return;
+    this.ally = on;
+    this.tagHp = -1;
+    this.tag.material.depthTest = !on;
+  }
+
   setHp(hp: number) {
     const bucket = Math.round(hp / 5) * 5;
     if (bucket === this.tagHp) return;
     this.tagHp = bucket;
     const mat = this.tag.material;
     mat.map?.dispose();
-    mat.map = makeTag(this.name, hp);
+    mat.map = makeTag(this.name, hp, this.ally);
     mat.needsUpdate = true;
   }
 

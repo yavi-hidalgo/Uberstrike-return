@@ -4,6 +4,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { matchMaker } from "@colyseus/core";
 import { MAPS } from "../../shared/src/maps";
+import { modoDe } from "../../shared/src/modos";
 import { ROOM_CODE_RE, normCode, type Amigo, type Amigos, type Estado, type Partida, type Partidas } from "../../shared/src/online";
 import { AuthError, cuentas, type Account } from "./cuentas";
 import { invitaciones, presencia, salas } from "./online";
@@ -101,7 +102,7 @@ function amigoDe(b: Account): Amigo {
   if (lugar) {
     a.map = lugar.map;
     a.sala = lugar.tipo === "sala";
-    a.join = lugar.code ? { code: lugar.code } : { roomId: lugar.roomId };
+    if (!lugar.solo) a.join = lugar.code ? { code: lugar.code } : { roomId: lugar.roomId };
   }
   return a;
 }
@@ -113,10 +114,10 @@ async function partidas(): Promise<Partidas> {
   const rooms: Partida[] = [];
   for (const r of list) {
     playing += r.clients;
-    const m = (r.metadata ?? {}) as { map?: string; bots?: number; inicio?: number; fin?: boolean; privada?: boolean };
+    const m = (r.metadata ?? {}) as { map?: string; modo?: string; bots?: number; inicio?: number; fin?: boolean; privada?: boolean };
     if (r.private || m.privada || !m.map || !MAPS[m.map]) continue;
     rooms.push({
-      roomId: r.roomId, map: m.map, players: r.clients, max: r.maxClients, bots: m.bots ?? 0,
+      roomId: r.roomId, map: m.map, players: r.clients, max: r.maxClients, bots: m.bots ?? 0, modo: modoDe(m.modo).id,
       state: m.fin ? "fin" : "juego", elapsed: Math.max(0, Math.round((now - (m.inicio ?? now)) / 1000)),
     });
   }
@@ -157,7 +158,7 @@ async function route(req: IncomingMessage, url: URL): Promise<unknown> {
     else if (cid) presencia.cliente(cid);
     const st: Estado = {
       online: presencia.enLinea(),
-      me: me ? { name: me.name, level: db.level(me) } : null,
+      me: me ? { name: me.name, level: db.level(me), ...db.avance(me) } : null,
       amigos: me ? me.friends.filter((id) => presencia.conectado(id)).length : 0,
       solicitudes: me ? me.requests.length : 0,
       invitaciones: me ? invitaciones.pendientes(me.id) : [],
@@ -228,7 +229,7 @@ async function route(req: IncomingMessage, url: URL): Promise<unknown> {
     const b = typeof body.usuario === "string" ? db.byName(body.usuario) : undefined;
     if (!b || !a.friends.includes(b.id)) throw new HttpError(400, "Solo puedes invitar a tus amigos.");
     const lugar = presencia.lugar(a.id);
-    if (!lugar) throw new HttpError(400, "Entra a una sala o partida para invitar.");
+    if (!lugar || lugar.solo) throw new HttpError(400, "Entra a una sala o partida para invitar.");
     invitaciones.enviar(b.id, { from: a.name, map: lugar.map, ...(lugar.code ? { code: lugar.code } : { roomId: lugar.roomId }) });
     return { ok: true };
   }

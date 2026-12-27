@@ -287,6 +287,11 @@ export class Cuentas {
   }
 
   level(a: Account): number { return levelOf(a.xp); }
+  /** Experiencia ganada dentro del nivel actual y la que pide el nivel entero (para la barra del menú). */
+  avance(a: Account): { xp: number; xpMax: number } {
+    const n = levelOf(a.xp), base = xpForLevel(n);
+    return { xp: a.xp - base, xpMax: xpForLevel(n + 1) - base };
+  }
 
   profile(a: Account): Perfil {
     const level = levelOf(a.xp);

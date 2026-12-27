@@ -3,7 +3,7 @@ import "@fontsource/saira-condensed/500.css";
 import "@fontsource/saira-condensed/700.css";
 import "@fontsource/saira-condensed/800.css";
 import { Client, type Room } from "colyseus.js";
-import { AIR_MAX, DT, EYE_HEIGHT, KEY, MAX_HP, MAX_PITCH, MAX_PLAYERS, SLIDE_EYE_HEIGHT, SPRINT_SPEED, STAMINA_MAX, STAMINA_MIN, SWITCH_TICKS, WEAPON_KEYS, wantedSlot } from "../../shared/src/constants";
+import { AIR_MAX, DT, EYE_HEIGHT, KEY, MAX_HP, MAX_PITCH, SLIDE_EYE_HEIGHT, SPRINT_SPEED, STAMINA_MAX, STAMINA_MIN, SWITCH_TICKS, WEAPON_KEYS, wantedSlot } from "../../shared/src/constants";
 import {
   BLOOM_RECOVERY, Combo, DEFAULT_PRIMARY, DEFAULT_PRIMARY2, GOLPES, HOJA_ID, HOJA_SLOT, SLOT_COUNT, effectiveSpread, hojaName, moveKeysFor, slotStatsOf, validLoadout, weaponModel,
   type Loadout, type WeaponStats,
@@ -15,6 +15,7 @@ import type {
 } from "../../shared/src/protocol";
 import { World, loadQuality, type Quality } from "./world";
 import { AutoResolution } from "./autores";
+import { cupo, modoDe } from "../../shared/src/modos";
 import { DEFAULT_MAP, MAPS, PLAYABLE_MAPS, mapById } from "../../shared/src/maps";
 import { PAD_RADIUS } from "../../shared/src/hipercubo";
 import { sfx, type Ataque } from "./audio";
@@ -45,11 +46,17 @@ const mapDef = mapById(urlParams.get("map") ?? savedMap ?? DEFAULT_MAP);
 // Se quitan de la dirección para que recargar la página (F5) no vuelva a entrar.
 const joinOnLoad = urlParams.get("unirse");
 const codeOnLoad = urlParams.get("sala");
-if (joinOnLoad || codeOnLoad) {
+/** Se pulsó JUGAR con un mapa que no era el cargado (?jugar=1): se entra a jugar al terminar de cargarlo. */
+const playOnLoad = urlParams.has("jugar");
+if (joinOnLoad || codeOnLoad || playOnLoad || urlParams.has("map")) {
   const clean = new URL(location.href);
-  clean.searchParams.delete("unirse");
-  clean.searchParams.delete("sala");
+  // el mapa queda guardado, no en la dirección: así F5 carga el último que se eligió en el menú
+  for (const k of ["unirse", "sala", "jugar", ...(PLAYABLE_MAPS.includes(mapDef.id) ? ["map"] : [])]) clean.searchParams.delete(k);
   history.replaceState(null, "", clean.toString());
+}
+if (PLAYABLE_MAPS.includes(mapDef.id)) rememberMap(mapDef.id);
+function rememberMap(id: string) {
+  try { localStorage.setItem("arena.map", id); } catch { /* sin storage */ }
 }
 const boxes = mapDef.boxes;
 setRagdollWorld(boxes);
@@ -58,7 +65,8 @@ setRagdollWorld(boxes);
 // Aquí solo se le dice qué mapa es y cuánto falta: archivos descargados, compilación de gráficos y fin.
 interface BootScreen { map(name: string, sub: string, img?: string): void; stage(s: "assets" | "compile"): void; files(loaded: number, total: number): void; done(): void }
 const boot = (window as unknown as { __boot?: BootScreen }).__boot;
-boot?.map(mapDef.name, `Todos contra todos · hasta ${mapDef.maxPlayers ?? MAX_PLAYERS} jugadores`,
+const menuState = loadState();
+boot?.map(mapDef.name, `${modoDe(menuState.modo).nombre} · ${cupo(modoDe(menuState.modo), mapDef) === 1 ? "1 jugador" : `hasta ${cupo(modoDe(menuState.modo), mapDef)} jugadores`}`,
   PLAYABLE_MAPS.includes(mapDef.id) ? `${import.meta.env.BASE_URL}assets/ui/load_${mapDef.id}.jpg` : undefined);
 boot?.stage("assets");
 THREE.DefaultLoadingManager.onProgress = (_url, loaded, total) => boot?.files(loaded, total);
@@ -156,7 +164,6 @@ let lastKiller: string | null = null;
 const remoteBuffer: { t: number; others: Map<number, OtherSnapshot> }[] = [];
 
 // ---------- Menú y conexión ----------
-const menuState = loadState();
 loadout = menuState.loadout;
 look = menuState.look;
 slotStats = slotStatsOf(loadout);
@@ -176,14 +183,18 @@ const menu = createMenu($("menu"), {
   gpu: { name: world.gpuName, software: world.softwareGpu, integrated: world.integratedGpu },
   state: menuState,
   onMap(id) {
-    try { localStorage.setItem("arena.map", id); } catch { /* sin storage */ }
     const url = new URL(location.href);
     url.searchParams.set("map", id);
+    url.searchParams.set("jugar", "1");
     leaving = true; // que no pregunte «¿salir del sitio?»
     location.href = url.toString();
   },
+  onMapChosen: rememberMap,
   onQuality(q) {
-    try { localStorage.setItem("arena.quality", q as Quality); } catch { /* sin storage */ }
+    try {
+      localStorage.setItem("arena.quality", q as Quality);
+      sessionStorage.setItem("arena.pantalla", "ajustes"); // al recargar se vuelve a la misma pantalla
+    } catch { /* sin storage */ }
     leaving = true;
     location.reload();
   },
@@ -217,9 +228,15 @@ music.setMode("menu");
 void worldReady.then(() => {
   menu.setBusy(null);
   if (joinOnLoad) void menu.play(joinOnLoad);
+  else if (playOnLoad) void menu.play();
+  setTimeout(menu.precarga, 1500);
 });
 if (codeOnLoad) menu.online.openCode(codeOnLoad);
-else if (!joinOnLoad) menu.online.maybeAskLogin();
+else if (!joinOnLoad && !playOnLoad) menu.online.maybeAskLogin();
+try {
+  if (sessionStorage.getItem("arena.pantalla") === "ajustes") menu.abre("ajustes");
+  sessionStorage.removeItem("arena.pantalla");
+} catch { /* sin storage */ }
 
 /** Va a una partida concreta: si es de otro mapa se recarga la página con ese mapa y entra al cargar. */
 async function goToRoom(roomId: string, map: string) {
@@ -227,7 +244,6 @@ async function goToRoom(roomId: string, map: string) {
     const url = new URL(location.href);
     url.searchParams.set("map", map);
     url.searchParams.set("unirse", roomId);
-    try { localStorage.setItem("arena.map", map); } catch { /* sin storage */ }
     leaving = true;
     location.href = url.toString();
     return;
@@ -277,7 +293,7 @@ $("pause-exit").addEventListener("click", () => {
 
 async function connect(name: string, roomId?: string) {
   const client = new Client(SERVER_URL);
-  const options = { name, token: sessionToken(), primary: loadout[0], primary2: loadout[1], ...look, map: mapDef.id, bots: menuState.settings.bots };
+  const options = { name, token: sessionToken(), primary: loadout[0], primary2: loadout[1], ...look, map: mapDef.id, modo: menuState.modo, bots: menuState.settings.bots };
   room = roomId ? await client.joinById(roomId, options) : await client.joinOrCreate("arena", options);
 
   room.onMessage("welcome", (m: WelcomeMsg) => {
@@ -847,6 +863,10 @@ function currentSpread(): number {
 
 // ---------- Render ----------
 let lastRemoteFrame = performance.now();
+/** Colaborativo: las demás personas de la partida son de tu equipo. */
+const esCompanero = (id: number) => !!rosterInfo?.equipos && id !== myId && roster.get(id)?.bot === false;
+/** Dónde están los compañeros a la vista (se marcan en el radar). */
+const companeros: { x: number; y: number; z: number }[] = [];
 function updateRemotes(now: number) {
   const dt = (now - lastRemoteFrame) / 1000;
   lastRemoteFrame = now;
@@ -864,6 +884,7 @@ function updateRemotes(now: number) {
   const span = b.t - a.t;
   const alpha = span > 0 ? Math.min(1, Math.max(0, (renderT - a.t) / span)) : 1;
 
+  companeros.length = 0;
   const seen = new Set<number>();
   for (const [id, sb] of b.others) {
     const sa = a.others.get(id) ?? sb;
@@ -874,6 +895,9 @@ function updateRemotes(now: number) {
     av.lastSeenAt = now;
     const ground = sb[8] === undefined ? undefined : sa[8] !== 0 && sb[8] !== 0;
     av.setPose(lerp(sa[1], sb[1], alpha), lerp(sa[2], sb[2], alpha), lerp(sa[3], sb[3], alpha), lerpAngle(sa[4], sb[4], alpha), dt, ground);
+    const amigo = esCompanero(id);
+    av.setAlly(amigo);
+    if (amigo) companeros.push({ x: av.group.position.x, y: av.group.position.y, z: av.group.position.z });
     av.setHp(sb[6]);
     av.setSliding(sb[9] === 1);
     av.setSwimming(sb[9] === 2);
@@ -962,12 +986,17 @@ function updateHud() {
   const mine = roster.get(myId);
   const others = [...roster.values()].filter((p) => p.id !== myId).sort((x, y) => y.kills - x.kills);
   const lead = others[0];
-  const limit = rosterInfo?.fragLimit ?? 20;
-  $("score-me").textContent = String(mine?.kills ?? 0);
-  $("score-lead").textContent = String(lead?.kills ?? 0);
-  $("score-lead-name").textContent = lead ? lead.name : "—";
-  const best = Math.max(mine?.kills ?? 0, lead?.kills ?? 0);
-  const left = `Faltan ${Math.max(0, limit - best)} bajas`;
+  // en Colaborativo se enfrentan los dos equipos; en Entrenamiento no hay rival: tus bajas y tus muertes
+  const modo = modoDe(rosterInfo?.modo), eq = rosterInfo?.equipos;
+  const [izq, a, der, b] = eq ? ["EQUIPO", eq.personas, "BOTS", eq.bots]
+    : modo.id === "entrena" ? ["BAJAS", mine?.kills ?? 0, "MUERTES", mine?.deaths ?? 0]
+    : ["TÚ", mine?.kills ?? 0, lead?.name ?? "—", lead?.kills ?? 0];
+  $("score-me-name").textContent = izq;
+  $("score-me").textContent = String(a);
+  $("score-lead-name").textContent = der;
+  $("score-lead").textContent = String(b);
+  const limit = rosterInfo?.fragLimit ?? modo.limite;
+  const left = limit ? `Faltan ${Math.max(0, limit - Math.max(a, b))} bajas` : modo.nombre;
   const secs = timeLeftAt > 0 && !matchEndShown ? Math.max(0, Math.ceil((timeLeftAt - performance.now()) / 1000)) : -1;
   $("score-left").textContent = secs >= 0 ? `${left} · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}` : left;
 
@@ -1017,15 +1046,16 @@ function hideMatchEnd() {
 }
 
 function renderMatchEnd(r: RosterMsg) {
-  const players = [...r.players].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths || b.damage - a.damage);
+  // en Colaborativo, tu equipo primero y después los bots
+  const players = [...r.players].sort((a, b) => (r.equipos ? Number(a.bot) - Number(b.bot) : 0) || b.kills - a.kills || a.deaths - b.deaths || b.damage - a.damage);
   const pos = players.findIndex((p) => p.id === myId) + 1;
-  const won = r.winnerId === myId;
+  const won = r.gana ? r.gana === "personas" : r.winnerId === myId;
   const title = $("matchend-title");
-  title.textContent = won ? "¡Ganaste la partida!" : `${r.winner} gana la partida`;
+  title.textContent = r.gana ? (won ? "¡Tu equipo ganó la partida!" : "Los bots ganan la partida") : won ? "¡Ganaste la partida!" : `${r.winner} gana la partida`;
   title.classList.toggle("won", won);
   const mine = players[pos - 1];
   $("matchend-sub").textContent = mine
-    ? `Quedaste ${pos}.º de ${players.length} · ${mine.kills} ${mine.kills === 1 ? "baja" : "bajas"} · ${mine.deaths} ${mine.deaths === 1 ? "muerte" : "muertes"}`
+    ? `${r.equipos ? `Equipo ${r.equipos.personas} – ${r.equipos.bots} Bots` : `Quedaste ${pos}.º de ${players.length}`} · ${mine.kills} ${mine.kills === 1 ? "baja" : "bajas"} · ${mine.deaths} ${mine.deaths === 1 ? "muerte" : "muertes"}`
     : "";
   const body = $("matchend-body");
   body.replaceChildren();
@@ -1081,7 +1111,8 @@ $("matchend-menu").addEventListener("click", () => {
 function renderScoreboard() {
   const body = $("scoreboard-body");
   body.replaceChildren();
-  const players = [...roster.values()].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
+  const porEquipos = !!rosterInfo?.equipos;
+  const players = [...roster.values()].sort((a, b) => (porEquipos ? Number(a.bot) - Number(b.bot) : 0) || b.kills - a.kills || a.deaths - b.deaths);
   for (const p of players) {
     const tr = document.createElement("tr");
     if (p.id === myId) tr.classList.add("me");
@@ -1093,10 +1124,14 @@ function renderScoreboard() {
     }
     body.append(tr);
   }
-  $("scoreboard-title").textContent = `Marcador · primero a ${rosterInfo?.fragLimit ?? "?"} bajas`;
+  const modo = modoDe(rosterInfo?.modo), limit = rosterInfo?.fragLimit ?? modo.limite;
+  $("scoreboard-title").textContent = modo.id === "todos" ? `Marcador · primero a ${limit} bajas`
+    : `${modo.nombre} · ${limit ? `primer equipo a ${limit} bajas` : "sin límite de bajas"}`;
 }
 
 let lastFrame = performance.now();
+/** Cuadros del mapa dibujados con el menú abierto. */
+let menuFrames = 0;
 function frame(now: number) {
   const dt = Math.min(0.1, (now - lastFrame) / 1000);
   lastFrame = now;
@@ -1137,7 +1172,7 @@ function frame(now: number) {
     slideCam += ((me.alive && vis.slide ? 1 : 0) - slideCam) * (1 - Math.exp(-dt * (vis.slide ? 14 : 8)));
     const low = slideCam * (EYE_HEIGHT - SLIDE_EYE_HEIGHT);
     world.setView(view.x, view.y, view.z, aimYaw() + sh * 0.3, aimPitch() + sh * 0.2, strafeRoll + bobRoll + sh + slideCam * 0.06, bobY - landDip - low);
-    radar.draw({ x: view.x, y: pred.y, z: view.z, yaw, onGround: pred.onGround, alive: me.alive }, now);
+    radar.draw({ x: view.x, y: pred.y, z: view.z, yaw, onGround: pred.onGround, alive: me.alive }, now, companeros);
   } else {
     // Vista del menú: la cámara gira lentamente alrededor del mapa, por encima de los tejados.
     const a = now / 20000;
@@ -1158,7 +1193,10 @@ function frame(now: number) {
 
   updateRemotes(now);
   if (room) updateHud();
-  if (!booting) world.render(dt, {
+  // con el menú abierto el mapa queda tapado por su fondo: solo se dibuja un momento, al terminar de cargar
+  if (!booting && (room || menuFrames < 30)) menuFrames = room ? 0 : menuFrames + 1;
+  else { lookDX = lookDY = 0; requestAnimationFrame(frame); return; }
+  world.render(dt, {
     speed: horizSpeed, onGround: pred.onGround, lookDX, lookDY,
     reloading: me.reloading, alive: !!room && me.alive,
     aiming: aiming && slotStats[me.weapon].scope && !me.reloading && !me.switching,

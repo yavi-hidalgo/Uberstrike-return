@@ -8,7 +8,7 @@ export const ONLINE_MS = 45_000;
 const INVITE_MS = 3 * 60_000;
 
 /** Dónde está una cuenta ahora mismo (si está en una partida o en una sala de espera). */
-export interface Lugar { tipo: "partida" | "sala"; roomId: string; map: string; code?: string; privada: boolean }
+export interface Lugar { tipo: "partida" | "sala"; roomId: string; map: string; code?: string; privada: boolean; /** entrenamiento: nadie más puede entrar */ solo?: boolean }
 
 const lugares = new Map<string, Lugar>();
 const vistos = new Map<string, number>(); // cuenta -> última consulta

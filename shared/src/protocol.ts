@@ -1,5 +1,6 @@
 // Mensajes entre cliente y servidor.
 import type { Look } from "./gear";
+import type { ModoId } from "./modos";
 
 /** Cliente -> servidor, ~30 por segundo. */
 export interface InputMsg {
@@ -67,7 +68,13 @@ export interface RosterEntry {
 
 export interface RosterMsg {
   players: RosterEntry[];
+  modo: ModoId;
+  /** Bajas para ganar (0: la partida no termina). */
   fragLimit: number;
+  /** Colaborativo: bajas del equipo de personas y de los bots. */
+  equipos?: { personas: number; bots: number };
+  /** Colaborativo, en la pantalla final: qué equipo ganó. */
+  gana?: "personas" | "bots";
   /** ms restantes de la pantalla de fin de ronda, 0 si se está jugando */
   intermission: number;
   winner: string | null;
@@ -80,6 +87,7 @@ export interface WelcomeMsg {
   id: number;
   tickRate: number;
   map: string; // id del mapa de esta sala
+  modo: ModoId;
   /** código de la sala privada (solo en partidas privadas) */
   code?: string;
 }
