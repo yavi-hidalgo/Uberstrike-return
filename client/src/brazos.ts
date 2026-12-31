@@ -8,7 +8,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { DEFAULT_SKIN, SKINS } from "../../shared/src/gear";
-import { gripPoints, puntoBajo } from "./agarre";
+import { gripPoints, puntoBajo, deMano } from "./agarre";
 import { giroHoja, huecoPuno, REF, tipoAgarre, type ArmaLarga } from "./dioses";
 import { cargaFilo, creaFilo, type Filo } from "./filo";
 import { ktx2Loader } from "./ktx";
@@ -261,8 +261,8 @@ function bajoDe(o: THREE.Object3D, z0: number, z1: number): { y: number; z: numb
   o.updateMatrixWorld(true);
   const p = V(); let y = Infinity, z = (z0 + z1) / 2;
   o.traverse((c) => {
-    const m = c as THREE.Mesh, pos = m.isMesh ? m.geometry.getAttribute("position") : null;
-    if (!pos) return;
+    const m = deMano(c), pos = m ? m.geometry.getAttribute("position") : null;
+    if (!m || !pos) return;
     for (let i = 0, paso = Math.max(1, Math.floor(pos.count / 5000)); i < pos.count; i += paso) {
       p.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
       if (p.z > z0 && p.z < z1 && p.y < y) { y = p.y; z = p.z; }

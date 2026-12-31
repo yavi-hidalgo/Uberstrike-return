@@ -1,12 +1,13 @@
 // Pruebas de integración: levantan un servidor real y conectan clientes por WebSocket.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { Server, matchMaker } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { Client, type Room } from "colyseus.js";
 import { ArenaRoom, INTERMISSION_MS, REMATCH_DELAY_MS } from "../src/ArenaRoom";
 import { DT, KEY, MOVE_SPEED, SWITCH_TICKS, VISIBILITY_GRACE_MS } from "../../shared/src/constants";
-import { CATEGORY_NAMES, COMBO_TICKS, Combo, DEFAULT_PRIMARY, DEFAULT_PRIMARY2, GOLPES, HOJA, HOJA_ID, HOJA_SLOT, SLOT_COUNT, WEAPON_MODELS, hojaName, slotStatsOf, weaponStats } from "../../shared/src/weapons";
+import { CATEGORY_NAMES, COMBO_TICKS, Combo, DEFAULT_PRIMARY, DEFAULT_PRIMARY2, GOLPES, HOJA, HOJA_ID, HOJA_SLOT, SLOT_COUNT, WEAPON_MODELS, ZODIACO, hojaName, slotStatsOf, weaponStats } from "../../shared/src/weapons";
 import { SKINS } from "../../shared/src/gear";
 import { BotBrain } from "../src/bots";
 import { modoDe } from "../../shared/src/modos";
@@ -247,8 +248,28 @@ test("dos armas: la tecla 2 saca la segunda y cada una tiene su cargador", async
   a.room.send("input", { seq: seq++, keys: 0, yaw: 0, pitch: 0 });
   await sleep(200);
   assert.ok(p.ammo[1] < smg.magazine, "la segunda gasta su cargador");
-  assert.equal(p.ammo[0], WEAPON.magazine, "la primera no se toca");
+  assert.equal(p.ammo[0], weaponStats(p.loadout[0]).magazine, "la primera no se toca");
   await a.room.leave();
+});
+
+test("armas zodiacales: las doce con su tipo, sus reglas y todos sus archivos", () => {
+  const TIPOS = { rifle: ["aries", "cancer", "leo", "virgo", "libra", "acuario"], shotgun: ["tauro", "piscis", "capricornio"], sniper: ["geminis", "escorpion", "sagitario"] };
+  assert.equal(ZODIACO.length, 12);
+  const assets = new URL("../../client/public/assets/", import.meta.url);
+  for (const [tipo, ids] of Object.entries(TIPOS)) {
+    // lo que pega una por segundo se queda entre la más floja y la más fuerte de su tipo
+    const fuerza = (id: string) => { const s = weaponStats(id); return (s.damage * s.pellets) / s.fireIntervalTicks; };
+    const resto = WEAPON_MODELS.filter((m) => m.category === tipo && !m.lema).map((m) => fuerza(m.id));
+    for (const id of ids) {
+      const m = ZODIACO.find((x) => x.id === id);
+      assert.equal(m?.category, tipo, id);
+      assert.ok(m!.lema, `${id} sin lema`);
+      // un 2 % de margen: el daño y los tiempos van en números enteros
+      assert.ok(fuerza(id) >= Math.min(...resto) * 0.98 && fuerza(id) <= Math.max(...resto) * 1.02, `${id} desequilibrada: ${fuerza(id)}`);
+      for (const f of [`weapons/${id}.glb`, `weapons/${id}-lejos.glb`, ...["cas", "isl", "est"].map((l) => `ui/miras/${id}-${l}.webp`)]) assert.ok(existsSync(new URL(f, assets)), `falta ${f}`);
+    }
+  }
+  assert.ok(weaponStats("libra").scope && weaponStats("libra").zoomFov > weaponStats("geminis").zoomFov, "Libra aumenta menos que un francotirador");
 });
 
 test("equipamiento: el servidor rechaza armas inventadas y las que ya no están en el juego", async () => {

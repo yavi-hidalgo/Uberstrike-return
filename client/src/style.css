@@ -429,6 +429,47 @@ kbd {
 }
 #scope.digital .scope-info { color: #5fe0ff; }
 
+/* Miras de las armas zodiacales: todo se mide con el alto de la pantalla (--r: radio de la cruz) */
+#mira { position: absolute; inset: 0; opacity: 0; transition: opacity 0.14s; --t: 0; --r: 0.0853; }
+#mira.on { opacity: 1; }
+#mira .m-aparato {
+  position: absolute; left: 50%; top: 0; height: 100vh; width: calc(100vh * 16 / 9); max-width: none; margin-left: calc(100vh * -8 / 9); display: none;
+  transform: translateY(calc(var(--t) * -0.35%)) scale(calc(1 + var(--t) * 0.012));
+}
+#mira .m-aparato.mia { display: block; }
+#mira .m-cruz { position: absolute; left: 50%; top: 50%; width: calc(var(--r) * 200vh); height: calc(var(--r) * 200vh); transform: translate(-50%, -50%); filter: drop-shadow(0 0 0.35vh var(--c)) drop-shadow(0 0 0.16vh rgba(0, 0, 0, 0.95)); }
+#mira.dual .m-cruz { filter: drop-shadow(0 0 0.3vh rgba(255, 255, 255, 0.3)) drop-shadow(0 0 0.12vh rgba(0, 0, 0, 0.9)); }
+#mira .m-cruz > svg { width: 100%; height: 100%; display: block; overflow: visible; }
+/* el fogonazo se cuela por debajo del aparato */
+#mira .m-luz { position: absolute; inset: 0; opacity: calc(var(--t) * 0.32); background: radial-gradient(ellipse 34vh 22vh at 50% 70%, var(--c), transparent 70%); mix-blend-mode: screen; }
+#mira.visor .m-luz { display: none; }
+/* visor de aumento: fuera de la lente, desenfocado y en penumbra */
+#mira .m-fuera { display: none; }
+#mira.visor .m-fuera {
+  display: block; position: absolute; inset: 0; background: rgba(3, 7, 11, 0.5); backdrop-filter: blur(0.9vh);
+  mask-image: radial-gradient(circle at center, transparent calc(var(--r) * 100vh), #000 calc(var(--r) * 100vh + 2px));
+}
+#mira.visor.nitida .m-fuera { backdrop-filter: none; background: rgba(3, 7, 11, 0.72); }
+#mira .m-dato { display: none; position: absolute; top: 84vh; font: 600 max(2.6vh, 15px)/1 var(--font); color: var(--claro); letter-spacing: 1px; }
+#mira.visor .m-dato { display: block; }
+#mira .m-dato.izq { right: calc(50% + 2vh); }
+#mira .m-dato.der { left: calc(50% + 2vh); }
+#mira svg, #crosshair svg, #mira .c2, #crosshair .c2 {
+  --h: color-mix(in srgb, var(--c) 74%, #fff); --b: color-mix(in srgb, var(--c) 14%, #fff); --m: color-mix(in srgb, var(--c) 42%, #fff); --k2: color-mix(in srgb, var(--c) 26%, #04080f);
+}
+#mira .c2, #crosshair .c2 { --c: var(--c2); }
+#mira .l { fill: none; stroke: var(--h); }
+#mira .f, #crosshair .f { fill: var(--h); }
+#mira .star, #crosshair .star { fill: var(--b); }
+#mira .t { stroke-width: 1.6; }
+#mira .u { stroke-width: 0.8; stroke-opacity: 0.8; }
+#mira .v { stroke-width: 1.5; stroke-opacity: 0.9; }
+#mira .oro1 { fill: #f0dfb4; }
+#mira .oro2 { fill: #a88b57; }
+#mira .hondo { fill: var(--k2); fill-opacity: 0.72; }
+#mira .g1 { fill: var(--m); }
+#mira .g2 { fill: var(--c); }
+
 /* Mira holográfica al apuntar: retícula luminosa en el centro, sobre el arma */
 #ads-reticle {
   position: absolute; left: 50%; top: 50%; width: 120px; height: 120px; --rc: #ff3b3b;
@@ -465,6 +506,13 @@ kbd {
   background: linear-gradient(var(--c), var(--c)) 50% 0 / 100% 2px no-repeat, linear-gradient(var(--c), var(--c)) 50% 7px / 66% 2px no-repeat, linear-gradient(var(--c), var(--c)) 50% 14px / 34% 2px no-repeat;
 }
 #crosshair .diam { width: calc(var(--gap) * 1.5 + 10px); height: calc(var(--gap) * 1.5 + 10px); left: 0; top: 0; border: 1.5px solid var(--c); transform: translate(-50%, -50%) rotate(45deg); }
+/* armas zodiacales: la misma cruz para las doce, con el color del signo; --g abre los brazos */
+#crosshair .cruz { display: none; position: absolute; width: max(26vh, 112px); height: max(26vh, 112px); left: calc(max(26vh, 112px) / -2); top: calc(max(26vh, 112px) / -2); overflow: visible; }
+#crosshair.signo .cruz { display: block; }
+#crosshair .e { transform: translate(calc(var(--g) * 1px), 0); }
+#crosshair .o { transform: translate(calc(var(--g) * -1px), 0); }
+#crosshair .s { transform: translate(0, calc(var(--g) * 1px)); }
+#crosshair .n { transform: translate(0, calc(var(--g) * -1px)); }
 /* rifle: cuatro rayas y punto */
 #crosshair.k-rifle .t, #crosshair.k-rifle .dot { display: block; }
 /* subfusil: rayas cortas, anillo tenue y punto */

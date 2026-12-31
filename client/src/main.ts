@@ -5,7 +5,7 @@ import "@fontsource/saira-condensed/800.css";
 import { Client, type Room } from "colyseus.js";
 import { AIR_MAX, DT, EYE_HEIGHT, KEY, MAX_HP, MAX_PITCH, SLIDE_EYE_HEIGHT, SPRINT_SPEED, STAMINA_MAX, STAMINA_MIN, SWITCH_TICKS, WEAPON_KEYS, wantedSlot } from "../../shared/src/constants";
 import {
-  BLOOM_RECOVERY, Combo, DEFAULT_PRIMARY, DEFAULT_PRIMARY2, GOLPES, HOJA_ID, HOJA_SLOT, SLOT_COUNT, effectiveSpread, hojaName, moveKeysFor, slotStatsOf, validLoadout, weaponModel,
+  BLOOM_RECOVERY, Combo, DEFAULT_PRIMARY, GOLPES, HOJA_ID, HOJA_SLOT, SLOT_COUNT, effectiveSpread, hojaName, moveKeysFor, slotStatsOf, validLoadout, weaponModel,
   type Loadout, type WeaponStats,
 } from "../../shared/src/weapons";
 import { aimDirection, eyeHeight, rayMap, rayMapHit, staminaFrac, stepMove, type InputCmd, type MoveState } from "../../shared/src/physics";
@@ -23,7 +23,9 @@ import { weaponFx } from "./fx";
 import { validLook, type Look } from "../../shared/src/gear";
 import { createMenu, loadState, type Settings } from "./menu";
 import { music } from "./music";
+import { Mira } from "./miras";
 import { Reticles } from "./reticles";
+import { SIGNOS } from "./zodiaco";
 import { setRagdollWorld } from "./ragdoll";
 import { SERVER_URL, sessionToken } from "./enlinea";
 import { createRadar } from "./radar";
@@ -33,7 +35,6 @@ const MOUSE_SENS = 0.0022;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 /** Miras (cruz, holográfica y telescópica) y dirección reutilizada para medir la distancia al apuntar. */
-const reticles = new Reticles($("crosshair"), $("ads-reticle"), $("scope"));
 const scopeDir = new THREE.Vector3();
 const canvas = $<HTMLCanvasElement>("game");
 const quality = loadQuality();
@@ -59,6 +60,8 @@ function rememberMap(id: string) {
   try { localStorage.setItem("arena.map", id); } catch { /* sin storage */ }
 }
 const boxes = mapDef.boxes;
+const mira = new Mira($("mira"), mapDef.id, quality !== "low");
+const reticles = new Reticles($("crosshair"), $("ads-reticle"), $("scope"), mira);
 setRagdollWorld(boxes);
 
 // ---------- Pantalla de carga (está en index.html para verse al instante) ----------
@@ -123,10 +126,9 @@ let wasSwimming = false;
 let wasUnderwater = false;
 
 // Equipamiento elegido en el menú (el servidor lo vuelve a validar)
-let loadout: Loadout = [DEFAULT_PRIMARY, DEFAULT_PRIMARY2];
+let loadout: Loadout = [...menuState.loadout];
 let look: Look = validLook(undefined);
 try {
-  loadout = validLoadout(localStorage.getItem("arena.primary"), localStorage.getItem("arena.primary2"));
   look = validLook({ skin: localStorage.getItem("arena.skin") });
 } catch { /* sin storage */ }
 let slotStats: WeaponStats[] = slotStatsOf(loadout);
@@ -209,6 +211,7 @@ const menu = createMenu($("menu"), {
     sfx.unlock();
     await worldReady;
     menu.setBusy("Preparando armas…");
+    mira.prepara(loadout);
     await world.equip(loadout, look.skin);
     await world.prewarm(); // armas en primera persona: listas antes del primer cambio de arma
     menu.setBusy("Conectando…");
@@ -851,7 +854,7 @@ function predictLocalFire(keys: number) {
   shake = Math.min(0.05, shake + fx.shake);
   bloom = Math.min(1, bloom + w.bloom);
   // Escopetas y rifles de cerrojo: al disparar se sale de la mira
-  if (w.scope || fx.category === "shotgun") aiming = false;
+  if (fx.category === "sniper" || fx.category === "shotgun" || fx.cannon === "rail") aiming = false;
 }
 
 /** Dispersión actual del arma en mano (misma fórmula que el servidor). */
@@ -957,7 +960,7 @@ function updateHud() {
   // aparece la mira holográfica y, en los francotiradores, la telescópica con la distancia al objetivo
   const fovRad = (world.camera.fov * Math.PI) / 180;
   const gap = Math.max(3, Math.min(90, (Math.tan(currentSpread()) / Math.tan(fovRad / 2)) * (window.innerHeight / 2)));
-  reticles.setWeapon(w.melee ? null : weaponFx(loadout[me.weapon]));
+  reticles.setWeapon(w.melee ? null : weaponFx(loadout[me.weapon]), loadout[me.weapon]);
   const scoped = zoomed && w.scope;
   let range: number | null = null;
   if (scoped) {
@@ -965,7 +968,7 @@ function updateHud() {
     const t = rayMap(cam.position.x, cam.position.y, cam.position.z, d.x, d.y, d.z, 400, boxes);
     range = t < 399 ? t : null;
   }
-  reticles.update({ gap, ads: zoomed && !w.scope, scoped, range, zoom: Math.tan((72 * Math.PI) / 360) / Math.tan(fovRad / 2) });
+  reticles.update({ gap, ads: zoomed && !w.scope, scoped, range, zoom: Math.tan((72 * Math.PI) / 360) / Math.tan(fovRad / 2), kick: world.weapon.golpe });
   for (let i = 0; i < SLOT_COUNT; i++) $(`slot-${i + 1}`).classList.toggle("active", me.weapon === i);
   $("reload").classList.toggle("hidden", !me.reloading);
   // FPS y ping a la vista: así se distingue si el "lag" es la red (ping alto) o el PC (pocos FPS)
@@ -1199,8 +1202,9 @@ function frame(now: number) {
   world.render(dt, {
     speed: horizSpeed, onGround: pred.onGround, lookDX, lookDY,
     reloading: me.reloading, alive: !!room && me.alive,
-    aiming: aiming && slotStats[me.weapon].scope && !me.reloading && !me.switching,
-    ads: aiming && !slotStats[me.weapon].scope && slotStats[me.weapon].zoomFov > 0 && !me.reloading && !me.switching,
+    // con mira propia (telescópica o zodiacal) el arma deja paso a la vista por la mira
+    aiming: aiming && (slotStats[me.weapon].scope || !!SIGNOS[loadout[me.weapon]]) && !me.reloading && !me.switching,
+    ads: aiming && !slotStats[me.weapon].scope && !SIGNOS[loadout[me.weapon]] && slotStats[me.weapon].zoomFov > 0 && !me.reloading && !me.switching,
     sprinting,
     sliding: slideCam,
     reloadSeconds: slotStats[me.weapon].reloadTicks * DT,

@@ -10,14 +10,14 @@
 import { EYE_HEIGHT, KEY, MAX_PITCH, WEAPON_KEYS } from "../../shared/src/constants";
 import { lineOfSight, type InputCmd } from "../../shared/src/physics";
 import type { Box } from "../../shared/src/map";
-import { HOJA, HOJA_SLOT, WEAPON_MODELS } from "../../shared/src/weapons";
+import { HOJA, HOJA_SLOT, ZODIACO } from "../../shared/src/weapons";
 
 export const BOT_NAMES = ["Vega", "Orión", "Nova", "Kilo", "Raptor", "Cobalto", "Sombra", "Atlas", "Lince", "Zafiro", "Halcón"];
 export const MAX_BOTS = 8;
 
-/** Arma principal al azar para cada bot (rifles, subfusiles y escopetas; sin cañones ni francotiradores). */
+/** Arma principal al azar para cada bot: un rifle o una escopeta de la colección zodiacal. */
 export function randomBotPrimary(): string {
-  const pool = WEAPON_MODELS.filter((w) => w.category === "rifle" || w.category === "smg" || w.category === "shotgun");
+  const pool = ZODIACO.filter((w) => w.category !== "sniper");
   return pool[Math.floor(Math.random() * pool.length)]?.id ?? "";
 }
 

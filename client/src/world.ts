@@ -352,7 +352,7 @@ export class World {
     const todo = [...new Set(ids)].filter((id) => id && !this.warmedWeapons.has(id));
     if (!todo.length) return null;
     todo.forEach((id) => this.warmedWeapons.add(id));
-    return Promise.all(todo.map((id) => weaponObject(id).catch(() => null))).then((objs) => {
+    return Promise.all(todo.map((id) => weaponObject(id, true).catch(() => null))).then((objs) => {
       for (const o of objs) if (o) this.warmGroup.add(o);
     });
   }
@@ -670,7 +670,7 @@ export class World {
     if (!a || a.weaponId === weaponId) return;
     a.weaponId = weaponId;
     if (weaponId === HOJA_ID) { a.setBlade(); return; }
-    const o = await weaponObject(weaponId);
+    const o = await weaponObject(weaponId, true);
     if (o && a.weaponId === weaponId) a.setWeaponModel(o);
   }
 

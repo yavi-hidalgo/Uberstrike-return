@@ -1,6 +1,7 @@
 // Puntos de agarre de las armas: dónde va cada mano.
 // Se calculan a partir de la forma del modelo (cañón hacia -Z, arriba +Y) y se guardan por modelo.
 import * as THREE from "three";
+import { SIGNOS } from "./zodiaco";
 
 /**
  * Puntos de agarre de un arma (en su propio espacio: cañón hacia -Z), medidos sobre su malla:
@@ -15,6 +16,10 @@ function firstGeometry(o: THREE.Object3D): object | null {
   o.traverse((c) => { const m = c as THREE.Mesh; if (!g && m.isMesh) g = m.geometry; });
   return g;
 }
+/** Pieza del arma que las manos tocan (el agua, los cristales, los grabados y la mira no cuentan). */
+export const deMano = (o: THREE.Object3D): THREE.Mesh | null => ((o as THREE.Mesh).isMesh && !o.userData.sinMano ? (o as THREE.Mesh) : null);
+/** Puntos medidos a mano de las armas zodiacales (los mismos en su versión fina y en la ligera). */
+const deSigno = (o: THREE.Object3D) => SIGNOS[o.userData.weaponId as string]?.mano;
 /** Copia profunda de un resultado (sus vectores se pueden modificar sin tocar el guardado). */
 function cloneResult<T>(r: T): T {
   if (r instanceof THREE.Vector3) return r.clone() as T;
@@ -35,7 +40,9 @@ function cached<T>(o: THREE.Object3D, tag: string, compute: () => T): T {
 }
 
 /** Puntos de agarre (se calculan una vez por modelo de arma: cada cambio de arma de un bot era un tirón). */
-export function gripPoints(o: THREE.Object3D) {
+export function gripPoints(o: THREE.Object3D): { grip: THREE.Vector3; stock: THREE.Vector3; hueco: THREE.Vector3 | null } {
+  const s = deSigno(o), p = (a: readonly number[]) => new THREE.Vector3(0, a[0], a[1]);
+  if (s) return { grip: p(s.grip), stock: p(s.culata), hueco: p(s.gatillo) };
   return cached(o, "grip", () => gripPointsRaw(o));
 }
 
@@ -43,9 +50,9 @@ function gripPointsRaw(o: THREE.Object3D) {
   o.updateMatrixWorld(true);
   const pts: THREE.Vector3[] = [];
   o.traverse((c) => {
-    const m = c as THREE.Mesh;
-    const pos = m.isMesh ? m.geometry.getAttribute("position") : null;
-    if (!pos) return;
+    const m = deMano(c);
+    const pos = m ? m.geometry.getAttribute("position") : null;
+    if (!m || !pos) return;
     const step = Math.max(1, Math.floor(pos.count / 6000));
     for (let i = 0; i < pos.count; i += step) pts.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld));
   });
@@ -63,8 +70,8 @@ function trasGatillo(o: THREE.Object3D, pts: THREE.Vector3[]): { y: number; z: n
   const lleno = new Uint8Array(nz * ny), v = new THREE.Vector3(), t = [0, 0, 0, 0, 0, 0];
   const pinta = (z: number, y: number) => { if (z >= 0 && y >= 0 && z < nz && y < ny) lleno[y * nz + z] = 1; };
   o.traverse((c) => {
-    const m = c as THREE.Mesh, pos = m.isMesh ? m.geometry.getAttribute("position") : null;
-    if (!pos) return;
+    const m = deMano(c), pos = m ? m.geometry.getAttribute("position") : null;
+    if (!m || !pos) return;
     const q = new Float32Array(pos.count * 2), idx = m.geometry.index, n = idx ? idx.count : pos.count;
     for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld); q[i * 2] = (v.z - b.min.z) / h + 2; q[i * 2 + 1] = (v.y - b.min.y) / h + 2; }
     for (let i = 0; i + 2 < n; i += 3) {
@@ -154,7 +161,7 @@ function trasGatillo(o: THREE.Object3D, pts: THREE.Vector3[]): { y: number; z: n
 function surfacePoints(o: THREE.Object3D, budget = 8000) {
   o.updateMatrixWorld(true);
   const meshes: THREE.Mesh[] = [];
-  o.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh && m.geometry.getAttribute("position")) meshes.push(m); });
+  o.traverse((c) => { const m = deMano(c); if (m?.geometry.getAttribute("position")) meshes.push(m); });
   const pts: THREE.Vector3[] = [];
   for (const m of meshes) {
     const pos = m.geometry.getAttribute("position");
@@ -217,6 +224,8 @@ function gripFromPoints(pts: THREE.Vector3[]) {
  * que nada sobresalga por debajo y que no asomen por la punta. `alto`: cuánto mide el arma de abajo arriba en ese punto.
  */
 export function puntoBajo(o: THREE.Object3D, z: number, grip: THREE.Vector3, tag: string, delante = 0): { y: number; z: number; alto: number } {
+  const s = deSigno(o);
+  if (s) return { y: s.palma[0], z: s.palma[1], alto: s.palma[2] };
   return cached(o, `palma:${tag}:${delante}`, () => {
     const pts = surfacePoints(o);
     const box = new THREE.Box3().setFromPoints(pts), N = 60, L = box.max.z - box.min.z, low = new Array<number>(N).fill(Infinity), high = new Array<number>(N).fill(-Infinity);

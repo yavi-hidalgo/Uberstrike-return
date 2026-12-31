@@ -17,6 +17,10 @@ export interface WeaponModel {
   source: string;
   /** Cañón: cohete o plasma (proyectil con explosión), riel (rayo) o minigun. */
   cannon?: CannonKind;
+  /** Colección zodiacal: su lema. */
+  lema?: string;
+  /** Lo que cambia respecto a las reglas de su tipo. */
+  reglas?: Partial<WeaponStats>;
 }
 
 export interface WeaponStats {
@@ -97,7 +101,25 @@ export const CATEGORY_NAMES: Record<Category, string> = {
   rifle: "Rifle de asalto", smg: "Subfusil", shotgun: "Escopeta", sniper: "Francotirador", cannon: "Cañón",
 };
 
+const signo = (id: string, name: string, lema: string, category: Category, reglas?: Partial<WeaponStats>): WeaponModel => ({ id, name, author: "Neonstrike", category, futuristic: true, source: "", lema, reglas });
+/** Colección zodiacal: doce armas propias, una por signo, cada una con su mira. */
+export const ZODIACO: WeaponModel[] = [
+  signo("aries", "Aries", "Furia del Carnero", "rifle"),
+  signo("tauro", "Tauro", "Fuerza del Toro", "shotgun"),
+  signo("geminis", "Géminis", "Dualidad Eterna", "sniper"),
+  signo("cancer", "Cáncer", "Fortaleza Abismal", "rifle"),
+  signo("leo", "Leo", "Dominio Solar", "rifle", { damage: 21, headshotDamage: 42 }),
+  signo("virgo", "Virgo", "Orden y Equilibrio", "rifle"),
+  // Libra es un rifle con mira de dos aumentos
+  signo("libra", "Libra", "Equilibrio Perfecto", "rifle", { damage: 24, headshotDamage: 47, scope: true, zoomFov: 40 }),
+  signo("escorpion", "Escorpión", "Transformación Total", "sniper"),
+  signo("sagitario", "Sagitario", "Libertad Sin Límites", "sniper"),
+  signo("capricornio", "Capricornio", "Disciplina Eterna", "shotgun"),
+  signo("acuario", "Acuario", "Flujo Infinito", "rifle", { damage: 24, headshotDamage: 47 }),
+  signo("piscis", "Piscis", "Unión Eterna", "shotgun"),
+];
 export const WEAPON_MODELS: WeaponModel[] = [
+  ...ZODIACO,
   { id: "f32fe06215", name: "AR-181", author: "Frostoise", category: "rifle", futuristic: false, source: "https://sketchfab.com/3d-models/none-f32fe06215434fb2a159d29343079a1e" },
   { id: "4b38c16024", name: "AR-H470", author: "Frostoise", category: "rifle", futuristic: false, source: "https://sketchfab.com/3d-models/none-4b38c160243743d681d6fdaf3bd77ddb" },
   { id: "2d0d341097", name: "Sci-Fi AK Rifle gameready", author: "Egor Likhachev", category: "rifle", futuristic: true, source: "https://sketchfab.com/3d-models/none-2d0d3410970d49c6865d00be15048f72" },
@@ -177,11 +199,12 @@ export function weaponStats(id: string): WeaponStats {
     magazine: Math.max(1, Math.round(base.magazine * magK)),
     energy: m.futuristic,
     falloffMin: m.futuristic ? Math.max(base.falloffMin, 0.9) : base.falloffMin,
+    ...m.reglas,
   };
 }
 
-export const DEFAULT_PRIMARY = "f32fe06215"; // AR-181
-export const DEFAULT_PRIMARY2 = "6db0ad4764"; // Remington 870
+export const DEFAULT_PRIMARY = "aries";
+export const DEFAULT_PRIMARY2 = "tauro";
 
 /** Ranuras en partida: las dos armas del equipo (teclas 1 y 2) y la hoja del dios (tecla 3). */
 export const SLOT_COUNT = 3;

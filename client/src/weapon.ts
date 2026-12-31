@@ -414,6 +414,9 @@ export class ViewWeapon {
     return a ? a.ejector.getWorldPosition(new THREE.Vector3()) : this.root.getWorldPosition(new THREE.Vector3());
   }
 
+  /** Retroceso del arma en este cuadro (0 = quieta), para la vista por la mira. */
+  get golpe() { return this.recoil * 0.55; }
+
   /** Fogonazo y golpe del arma, según su perfil de efectos. */
   fire(fx: { flashSize: number; flashLight: number; flashTime: number; color: number; kick: number; energy: boolean }) {
     this.recoil = Math.min(2.2, fx.kick);

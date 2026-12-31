@@ -6,6 +6,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { fixLoader } from "./gltffix";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { buildKestrel } from "./weapon";
+import { preparaSigno, SIGNOS } from "./zodiaco";
 
 const loader = fixLoader(new GLTFLoader());
 loader.setMeshoptDecoder(MeshoptDecoder);
@@ -57,19 +58,20 @@ function prepare(o: THREE.Object3D) {
   o.traverse((c) => {
     const m = c as THREE.Mesh;
     if (!m.isMesh) return;
-    m.castShadow = true;
+    m.castShadow = !m.userData.efecto;
     m.frustumCulled = false; // el arma en primera persona está pegada a la cámara
   });
 }
 
-async function loadTemplate(id: string): Promise<THREE.Object3D | null> {
+async function loadTemplate(id: string, lejos: boolean): Promise<THREE.Object3D | null> {
   if (id === "kestrel") {
     const k = buildKestrel().group;
     k.scale.setScalar(0.82);
     return center(k);
   }
   try {
-    const g = await loader.loadAsync(`${import.meta.env.BASE_URL}assets/weapons/${id}.glb`);
+    const g = await loader.loadAsync(`${import.meta.env.BASE_URL}assets/weapons/${id}${lejos ? "-lejos" : ""}.glb`);
+    if (SIGNOS[id]) { preparaSigno(id, g.scene, lejos); return g.scene; } // ya viene centrada y orientada
     const fix = MODEL_FIX[id];
     if (fix?.hide) {
       const drop: THREE.Object3D[] = [];
@@ -90,12 +92,13 @@ async function loadTemplate(id: string): Promise<THREE.Object3D | null> {
   }
 }
 
-/** Devuelve una copia del modelo del arma (o null si falla). */
-export async function weaponObject(id: string): Promise<THREE.Object3D | null> {
-  let t = templates.get(id);
+/** Devuelve una copia del modelo del arma (o null si falla). `lejos`: la versión ligera, para las que llevan los demás. */
+export async function weaponObject(id: string, lejos = false): Promise<THREE.Object3D | null> {
+  const clave = lejos && SIGNOS[id] ? `${id}-lejos` : id;
+  let t = templates.get(clave);
   if (!t) {
-    t = loadTemplate(id);
-    templates.set(id, t);
+    t = loadTemplate(id, clave !== id);
+    templates.set(clave, t);
   }
   const tpl = await t;
   if (!tpl) return null;
@@ -108,11 +111,11 @@ export async function weaponObject(id: string): Promise<THREE.Object3D | null> {
 /** Puntos de referencia del arma a partir de su caja: cañón, ventana de expulsión y tamaño. */
 export function weaponAnchors(o: THREE.Object3D) {
   const box = new THREE.Box3().setFromObject(o);
-  const size = box.getSize(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3()), boca = SIGNOS[o.userData.weaponId as string]?.mano.boca;
   return {
     size,
     box,
-    muzzle: new THREE.Vector3(0, box.min.y + size.y * 0.72, box.min.z - 0.01),
+    muzzle: boca ? new THREE.Vector3(0, boca[0], boca[1] - 0.01) : new THREE.Vector3(0, box.min.y + size.y * 0.72, box.min.z - 0.01),
     ejector: new THREE.Vector3(0.03, box.min.y + size.y * 0.7, box.min.z + size.z * 0.55),
   };
 }

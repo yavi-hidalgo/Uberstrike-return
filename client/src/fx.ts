@@ -1,6 +1,7 @@
 // Perfil de efectos de cada arma: cómo se ve y suena su disparo y cuánto patea.
 // Sale del tipo de arma, de si es de energía y, para el color y el tono, de su propio id,
 // así que dos armas del mismo tipo tampoco se sienten iguales.
+import { SIGNOS } from "./zodiaco";
 import { weaponModel, type CannonKind, type Category } from "../../shared/src/weapons";
 
 export type TracerStyle = "bullet" | "pellet" | "vapor" | "beam" | "bolt" | "rail";
@@ -81,7 +82,7 @@ export function weaponFx(id: string): WeaponFx {
   fx = {
     ...b,
     category, energy,
-    color: energy ? ENERGY_COLORS[Math.floor(hash(id, 3) * ENERGY_COLORS.length)] : 0xffc37a,
+    color: SIGNOS[id] ? parseInt(SIGNOS[id].color.slice(1), 16) : energy ? ENERGY_COLORS[Math.floor(hash(id, 3) * ENERGY_COLORS.length)] : 0xffc37a,
     pitch: 0.88 + hash(id, 11) * 0.26,
     soundVariant: hash(id, 17),
     ...(energy ? ENERGY[category] : {}),

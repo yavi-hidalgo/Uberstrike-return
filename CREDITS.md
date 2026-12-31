@@ -19,6 +19,13 @@ Recursos de terceros, todos con licencias libres. Textos de las licencias:
 | Postprocesado (`postprocessing`) | Raoul van Rüschen | Zlib |
 | Servidor multijugador Colyseus | Endel Dreyer y colaboradores | MIT |
 
+## Armas zodiacales
+
+Aries, Tauro, Géminis, Cáncer, Leo, Virgo, Libra, Escorpión, Sagitario, Capricornio, Acuario y Piscis
+(`client/public/assets/weapons/<signo>.glb`) y sus miras (`client/public/assets/ui/miras`) son diseño propio de Neonstrike: se modelaron y
+texturizaron para este juego. Las fotos de las miras llevan la luz y la textura de estos materiales de Poly Haven (CC0): Metal Plate 02,
+Kloofendal 48d Partly Cloudy Puresky, Cape Recife Beach, Hangar Interior y Studio Small 08.
+
 ## Armas de Sketchfab (CC Attribution 4.0)
 
 | Arma | Tipo | Autor | Enlace |

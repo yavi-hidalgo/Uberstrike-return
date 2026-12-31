@@ -2,6 +2,7 @@
 // guardamanos y dobla cada dedo, falange por falange, hasta que toca el arma. Así agarra cualquier modelo
 // sin atravesarlo ni quedarse en el aire. Se resuelve una vez por arma, al cargarla.
 import * as THREE from "three";
+import { deMano } from "./agarre";
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion();
 const RAD = Math.PI / 180;
@@ -87,8 +88,8 @@ class Campo {
     const a = V(), b = V(), c = V(), p = V(), lado = V(), caja = new THREE.Box3(min, max), tri = new THREE.Box3();
     o.updateMatrixWorld(true);
     o.traverse((x) => {
-      const m = x as THREE.Mesh, at = m.isMesh ? m.geometry.getAttribute("position") : null, ix = m.isMesh ? m.geometry.index : null;
-      if (!at) return;
+      const m = deMano(x), at = m ? m.geometry.getAttribute("position") : null, ix = m ? m.geometry.index : null;
+      if (!m || !at) return;
       for (let t = 0, T = (ix ? ix.count : at.count) - 2; t < T; t += 3) {
         [a, b, c].forEach((q, k) => q.fromBufferAttribute(at, ix ? ix.getX(t + k) : t + k).applyMatrix4(m.matrixWorld));
         if (!tri.setFromPoints([a, b, c]).intersectsBox(caja)) continue;
@@ -281,10 +282,22 @@ export function cierra(o: THREE.Object3D, m: Medida, p: THREE.Vector3, q: THREE.
     p.addScaledVector(u, limita(alto - limita(alto, -0.012, 0.008), -0.035, 0.035)).addScaledVector(n, limita(largo - 0.042, -0.05, 0));
   }
   // --- del dedo medio hacia los lados, cada uno mirando al anterior ---
-  const listo: number[][] = [];
+  const listo: number[][] = [], bases = m.dedos.map((D) => D.base), alPulgar = V().crossVectors(m.palma, m.nud).dot(m.pul) > 0 ? RAD : -RAD;
   const dedo = (i: number, vecino: number, fino: boolean) => {
-    const D = m.dedos[i], extendido = i === 1 && !!c.gatillo, gat = extendido ? hueco : null, ref = extendido ? TENDIDO : SUELTA, cerca = extendido ? null : listo[vecino];
-    prepara(i, D.base);
+    if (!fino || i !== 1 || !c.gatillo || !hueco) return dobla(i, vecino, fino);
+    // el índice también se ladea un poco, como el de verdad, para entrar en el hueco del gatillo
+    let mejor = Infinity, a = listo[1], b = bases[1];
+    for (const g of [0, 7, 14, 21, -7]) {
+      bases[1] = Q().setFromAxisAngle(m.palma, g * alPulgar).multiply(m.dedos[1].base);
+      const v = dobla(1, vecino, true) + cuadra(g / 12) * 0.4;
+      if (v < mejor - 0.05) { mejor = v; a = listo[1]; b = bases[1]; }
+    }
+    listo[1] = a; bases[1] = b;
+    return mejor;
+  };
+  const dobla = (i: number, vecino: number, fino: boolean) => {
+    const extendido = i === 1 && !!c.gatillo, gat = extendido ? hueco : null, ref = extendido ? TENDIDO : SUELTA, cerca = extendido ? null : listo[vecino];
+    prepara(i, bases[i]);
     const peso = extendido ? [0.2, 0.3, 0.5] : [0.5, 1, 1.4], de = [ref, [65, 85, 50], ...(fino ? [[10, 20, 10], ...(cerca ? [cerca] : [])] : [])];
     const { a, v } = busca(de, [-12, 0, 0], [85, 105, 65], (z) => {
       lleva(z);
@@ -344,7 +357,7 @@ export function cierra(o: THREE.Object3D, m: Medida, p: THREE.Vector3, q: THREE.
   } else apoya();
   for (const [i, vecino] of [[2, -1], [3, 2], [4, 3], [1, 2]]) {
     const D = m.dedos[i];
-    dedo(i, vecino, true); prepara(i, D.base); lleva(listo[i]); guarda(i, D.base, listo[i]);
+    dedo(i, vecino, true); prepara(i, bases[i]); lleva(listo[i]); guarda(i, bases[i], listo[i]);
     for (let f = 1; f < 3; f++) puestos.push([P[f * 3], P[f * 3 + 1], P[f * 3 + 2], P[f * 3 + 3], P[f * 3 + 4], P[f * 3 + 5], D.r[f] * escala]);
   }
 
@@ -370,8 +383,8 @@ export function borde(o: THREE.Object3D, z: number, piso: number, hacia: THREE.V
   o.updateMatrixWorld(true);
   const a = V(), b = V(), t = V();
   o.traverse((n) => {
-    const m = n as THREE.Mesh, at = m.isMesh ? m.geometry.getAttribute("position") : null, ix = m.isMesh ? m.geometry.index : null;
-    if (!at) return;
+    const m = deMano(n), at = m ? m.geometry.getAttribute("position") : null, ix = m ? m.geometry.index : null;
+    if (!m || !at) return;
     for (let k = 0, T = (ix ? ix.count : at.count) - 2; k < T; k += 3) {
       [a, b, t].forEach((q, j) => q.fromBufferAttribute(at, ix ? ix.getX(k + j) : k + j).applyMatrix4(m.matrixWorld));
       const lo = Math.min(a.z, b.z, t.z), hi = Math.max(a.z, b.z, t.z);

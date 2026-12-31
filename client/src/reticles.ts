@@ -1,7 +1,10 @@
 // Miras: la cruz al disparar desde la cadera (distinta por tipo de arma y abierta según la
 // dispersión real), la mira holográfica al apuntar con clic derecho y la mira telescópica de los
 // francotiradores (óptica en las armas normales, digital en las de energía, con la distancia).
+// Las armas zodiacales llevan las suyas (miras.ts).
 import type { WeaponFx } from "./fx";
+import { SIGNOS } from "./zodiaco";
+import { abertura, colores, cruzSvg, type Mira } from "./miras";
 
 export type Reticle = "rifle" | "smg" | "shotgun" | "sniper" | "launcher" | "plasma" | "rail" | "minigun" | "hoja";
 
@@ -84,8 +87,10 @@ export class Reticles {
   private zoom: HTMLElement;
   private kind: Reticle | "" = "";
   private energy = false;
+  /** Signo del arma en la mano, si es zodiacal. */
+  private signo = "";
 
-  constructor(hip: HTMLElement, ads: HTMLElement, scope: HTMLElement) {
+  constructor(hip: HTMLElement, ads: HTMLElement, scope: HTMLElement, private mira: Mira) {
     this.hip = hip; this.ads = ads; this.scope = scope;
     // cruz de la cadera: rayas, anillo, punto, chevrón y marcas de caída (cada tipo muestra lo suyo)
     hip.replaceChildren();
@@ -103,7 +108,16 @@ export class Reticles {
   }
 
   /** Cambia las miras según el arma en la mano (null: la hoja, un punto entre dos arcos). */
-  setWeapon(fx: Pick<WeaponFx, "category" | "cannon" | "energy"> | null) {
+  setWeapon(fx: Pick<WeaponFx, "category" | "cannon" | "energy"> | null, id = "") {
+    if (fx && SIGNOS[id]) {
+      if (id === this.signo) return;
+      this.signo = id; this.kind = "";
+      this.hip.querySelector("svg")?.remove();
+      this.hip.insertAdjacentHTML("beforeend", cruzSvg(id));
+      this.hip.className = "signo"; colores(this.hip, id); this.mira.pon(id);
+      return;
+    }
+    this.signo = "";
     if (!fx) {
       if (this.kind !== "hoja") { this.kind = "hoja"; this.hip.className = "k-hoja"; }
       return;
@@ -121,11 +135,14 @@ export class Reticles {
 
   /**
    * Estado de cada cuadro: `gap` apertura de la cruz (px), `ads` apuntando sin mira telescópica,
-   * `scoped` con mira telescópica, `range` distancia al punto apuntado (m) y `zoom` aumentos.
+   * `scoped` con mira telescópica, `range` distancia al punto apuntado (m), `zoom` aumentos y `kick` retroceso del arma.
    */
-  update(s: { gap: number; ads: boolean; scoped: boolean; range: number | null; zoom: number }) {
-    this.hip.style.setProperty("--gap", `${s.gap.toFixed(1)}px`);
+  update(s: { gap: number; ads: boolean; scoped: boolean; range: number | null; zoom: number; kick: number }) {
     this.hip.classList.toggle("off", s.ads || s.scoped);
+    const z = !!this.signo;
+    this.mira.update(z && (s.ads || s.scoped), s.kick, s.range, s.zoom);
+    if (z) { this.hip.style.setProperty("--g", abertura(s.gap, window.innerHeight).toFixed(2)); s = { ...s, ads: false, scoped: false }; }
+    else this.hip.style.setProperty("--gap", `${s.gap.toFixed(1)}px`);
     this.ads.classList.toggle("on", s.ads);
     this.scope.classList.toggle("hidden", !s.scoped);
     if (s.scoped) {

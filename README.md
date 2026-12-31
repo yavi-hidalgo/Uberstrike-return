@@ -30,7 +30,15 @@ Las texturas son escaneos fotográficos de Poly Haven (CC0) con color, relieve y
 
 ## Armería
 
-Antes de entrar eliges en el menú, en **Armas**, **dos armas** distintas. Hay armas realistas y futuristas:
+Antes de entrar eliges en el menú, en **Armas**, **dos armas** distintas. Primero salen las **doce armas zodiacales**, cada una con su lema, su color y su propia mira:
+
+| Tipo | Armas zodiacales |
+|---|---|
+| Rifles | Aries, Cáncer, Leo, Virgo, Libra (mira de dos aumentos) y Acuario |
+| Escopetas | Tauro, Capricornio y Piscis |
+| Francotiradores | Géminis, Escorpión y Sagitario |
+
+Después vienen las demás, realistas y futuristas:
 
 | Tipo | Cómo se juega |
 |---|---|
@@ -202,6 +210,8 @@ client/src/
   filo.ts        Hojas de energía: la guarda, la energía animada y la estela de cada dios
   golpes.ts      Los tres ganchos con la hoja, vistos desde los ojos y desde fuera
   mano.ts        La mano que se cierra sobre cualquier arma: busca el gatillo, apoya la palma, dobla los dedos y cuida la muñeca
+  zodiaco.ts     Armas zodiacales: color de cada signo, dónde se agarran y el agua que corre en Cáncer, Acuario, Piscis y Géminis
+  miras.ts       Miras de las armas zodiacales: la cruz común y la vista al apuntar de cada una
   halos.ts       Efectos de los personajes: halos, llamas, gotas y chispas
   audio.ts       Sonido: disparos grabados en capas, la hoja de cada dios, eco según el mapa y sonido posicional
 ```

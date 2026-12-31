@@ -3,7 +3,7 @@
 // Las del juego en línea (salas, perfil, ranking y amigos) las dibuja enlinea.ts con el mismo encabezado.
 // Todo lo que se elige se guarda en el navegador.
 import {
-  CATEGORY_NAMES, GOLPES, HOJA, HOJA_SLOT, WEAPON_MODELS, hojaName, validLoadout, weaponModel, weaponStats, type Category, type Loadout, type WeaponStats,
+  CATEGORY_NAMES, GOLPES, HOJA, HOJA_SLOT, WEAPON_MODELS, ZODIACO, hojaName, validLoadout, weaponModel, weaponStats, type Category, type Loadout, type WeaponStats,
 } from "../../shared/src/weapons";
 import { SKINS, validLook, type Look } from "../../shared/src/gear";
 import { MAX_HP } from "../../shared/src/constants";
@@ -26,10 +26,18 @@ const num = (k: string, d: number) => { const v = parseFloat(store.get(k) ?? "")
 /** El último modo elegido, si se puede jugar; si no, el de siempre. */
 const modoGuardado = (): ModoId => { const m = modoDe(store.get("mode")); return m.listo ? m.id : MODOS[0].id; };
 
+/** Las armas guardadas. A quien seguía con las de fábrica de antes le tocan, una vez, las nuevas de fábrica. */
+function armasGuardadas(): Loadout {
+  const a = store.get("primary"), b = store.get("primary2"), eran = a === "f32fe06215" && b === "6db0ad4764" && !store.get("zodiaco");
+  const armas = eran ? validLoadout(null, null) : validLoadout(a, b);
+  store.set("zodiaco", "1"); store.set("primary", armas[0]); store.set("primary2", armas[1]);
+  return armas;
+}
+
 export function loadState(): MenuState {
   return {
     name: store.get("name") ?? "",
-    loadout: validLoadout(store.get("primary"), store.get("primary2")),
+    loadout: armasGuardadas(),
     look: validLook({ skin: store.get("skin") }),
     modo: modoGuardado(),
     settings: { sens: num("sens", 1), volume: num("volume", 0.8), music: num("music", 0.5), bots: num("bots", 3) },
@@ -80,7 +88,7 @@ function describe(id: string): string {
   const dmg = st.pellets > 1 ? `${st.pellets}×${st.damage}` : `${st.damage}`;
   const reach = st.energy ? "De energía: casi no pierde daño con la distancia y tiene poco retroceso."
     : st.falloffMin >= 1 ? "Daño completo a cualquier distancia." : `Daño completo hasta ${st.falloffStart}\u00a0m; baja al ${Math.round(st.falloffMin * 100)} % desde ${st.falloffEnd}\u00a0m.`;
-  return `${CATEGORY_NAMES[m.category]}. Daño ${dmg}, ${rate} disparos por segundo, cargador ${st.magazine}. ${reach}${st.scope ? " Mira telescópica." : ""}`;
+  return `${CATEGORY_NAMES[m.category]}. Daño ${dmg}, ${rate} disparos por segundo, cargador ${st.magazine}. ${reach}${st.scope ? ` Mira de ${st.zoomFov > 30 ? "dos" : "casi cinco"} aumentos.` : ""}`;
 }
 
 export interface MenuOptions {
@@ -355,10 +363,13 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
   }
 
   // ---------- ARMAS ----------
-  /** Armas del tipo elegido, en orden: por tipo y, en cada uno, primero las clásicas. */
-  const lista = () => CATS.flatMap((c) => [false, true].flatMap((fut) => WEAPON_MODELS.filter((w) => w.category === c && w.futuristic === fut && (filtro === "all" || filtro === c)).map((w) => w.id)));
+  /** Armas del tipo elegido, en orden: la colección zodiacal y luego las demás por tipo (en cada uno, primero las clásicas). */
+  const lista = () => {
+    const vale = (w: { category: string }) => filtro === "all" || filtro === w.category;
+    return [...ZODIACO.filter(vale), ...CATS.flatMap((c) => [false, true].flatMap((fut) => WEAPON_MODELS.filter((w) => !w.lema && w.category === c && w.futuristic === fut && vale(w))))].map((w) => w.id);
+  };
   const paginaDe = (id: string) => Math.max(0, Math.floor(lista().indexOf(id) / POR_PAGINA));
-  const tipoDe = (id: string) => { const m = weaponModel(id)!; return `${CATEGORY_NAMES[m.category]}${m.futuristic ? " · energía" : ""}`; };
+  const tipoDe = (id: string) => { const m = weaponModel(id)!; return m.lema ? `${CATEGORY_NAMES[m.category]} zodiacal · «${m.lema}»` : `${CATEGORY_NAMES[m.category]}${m.futuristic ? " · energía" : ""}`; };
   const enRanura = (i: number) => { ranura = i; if (i !== HOJA_SLOT) { mira = state.loadout[i]; filtro = "all"; pagina = paginaDe(mira); } render(); };
   const ponFiltro = (k: string) => {
     if (k === filtro) return;
