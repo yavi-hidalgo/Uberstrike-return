@@ -12,7 +12,7 @@ export type PieceKind =
   | "shed" | "dock" | "step" | "gantryLeg" | "gantryBeam" | "lightmast" | "pallet"
   // hangar
   | "hangarFloor" | "hangarWall" | "hangarCeiling" | "column" | "catwalk" | "railing" | "stairs"
-  | "dropship" | "scicrate" | "scicrate2" | "forcefield" | "corridor";
+  | "forcefield" | "corridor";
 
 export interface Piece {
   kind: PieceKind;
@@ -72,7 +72,7 @@ const KIND_MATERIAL: Partial<Record<PieceKind, Material>> = {
   container: "metal", containerOpen: "metal", stepbox: "wood", curb: "concrete", car: "metal", barrier: "concrete", barrier2: "concrete", crate: "wood", milcrate: "wood",
   drums: "metal", tyres: "rock", trash: "metal", shed: "metal", dock: "concrete", step: "concrete",
   gantryLeg: "metal", lightmast: "metal", pallet: "wood", hangarWall: "metal", column: "metal", catwalk: "metal",
-  railing: "metal", stairs: "metal", dropship: "metal", scicrate: "metal", scicrate2: "metal", forcefield: "invisible",
+  railing: "metal", stairs: "metal", forcefield: "invisible",
   corridor: "metal",
 };
 

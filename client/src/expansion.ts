@@ -230,7 +230,7 @@ class ContainerLOD {
 }
 
 /** Piezas que no proyectan sombra (ver Instancer.build). */
-const SMALL = /^(crate|milcrate|plasticbin|drum|tyre|trash\d|seclight|aircon|tube|scicrate2?|shutter\d)$|^fac\|(window_|door_)/;
+const SMALL = /^(crate|milcrate|plasticbin|drum|tyre|trash\d|seclight|aircon|tube|shutter\d)$|^fac\|(window_|door_)/;
 
 /** Matriz que encaja la caja de la plantilla dentro de la caja de la pieza. */
 function fitMatrix(tplBox: THREE.Box3, p: Piece, opts: { uniform?: boolean; rotY?: number } = {}): THREE.Matrix4 {
@@ -325,8 +325,6 @@ function neededTemplates(e: Expansion, indoor: boolean): Set<string> {
       case "trash": need.add("metal_trash_can"); break;
       case "shed": need.add("rollershutter_door"); need.add("security_light"); need.add("exterior_aircon_unit"); break;
       case "lightmast": need.add("security_light"); break;
-      case "dropship": need.add("dropship"); break;
-      case "scicrate": case "scicrate2": need.add(p.kind); break;
     }
   }
   if (indoor) need.add("mounted_fluorescent_lights");
@@ -404,7 +402,7 @@ export async function buildExpansion(e: Expansion, quality: Quality, opts: { ind
   glows.push(lampGlass);
 
   // ---------- Plantillas ----------
-  // Solo se descargan los modelos que usa este mapa (la estación no necesita autos ni la fábrica la nave)
+  // Solo se descargan los modelos que usa este mapa
   // Lo que se arma después de los modelos (fachadas, barriles, fotos de chapa y hormigón) se pide ya:
   // así baja junto con todo lo demás en vez de esperar a que lleguen y se armen los modelos.
   const kinds = new Set<string>(e.pieces.map((p) => p.kind));
@@ -658,16 +656,6 @@ export async function buildExpansion(e: Expansion, quality: Quality, opts: { ind
       case "railing": case "forcefield": case "hangarFloor":
         buildHangarPiece(p, group, shadows, glows, updaters);
         break;
-      case "dropship": {
-        const t = tpl.get("dropship");
-        if (t) inst.add(t, fitMatrix(bbox(t), { ...p, h: p.h * 1.25 }, { uniform: true, rotY: 0 }), "dropship");
-        break;
-      }
-      case "scicrate": case "scicrate2": {
-        const t = tpl.get(p.kind);
-        if (t) inst.add(t, fitMatrix(bbox(t), p), p.kind, tinted(0x9aa2ac));
-        break;
-      }
     }
   }
 

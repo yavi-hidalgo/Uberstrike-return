@@ -1,6 +1,6 @@
 # Créditos
 
-Todo el diseño del juego (mapa "Observatorio Andino", armas zodiacales, cielo, efectos e interfaz) es original y está hecho con código en este repositorio. Los modelos y texturas de Poly Haven se descargaron de polyhaven.com y se optimizaron (geometría reducida y texturas en WebP).
+Todo el diseño del juego (mapas, dioses, armas zodiacales, efectos e interfaz) es original, salvo lo que se nombra aquí. Los modelos y texturas de Poly Haven se descargaron de polyhaven.com y se optimizaron (geometría reducida y texturas comprimidas).
 
 Recursos de terceros, todos con licencias libres. Textos de las licencias:
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.es),
@@ -12,11 +12,9 @@ Recursos de terceros, todos con licencias libres. Textos de las licencias:
 | Recurso | Autor | Licencia |
 |---|---|---|
 | Tipografía Saira Condensed (paquete `@fontsource/saira-condensed`) | Omnibus-Type | SIL Open Font License 1.1 |
-| Texturas fotográficas: Snow 01, Cracked Concrete Wall, Rock Face 03, Wood Planks Dirt, Metal Plate, Stone Tiles 02 | Poly Haven (varios autores) | CC0 1.0 |
-| Cielo HDRI Rogland Clear Night (iluminación) | Poly Haven | CC0 1.0 |
-| Modelos 3D: Barrel 01, Barrel 03, Metal Jerrycan, Portable Generator, Utility Box 01/02, Metal Tool Chest, Barrel Stove, Wooden Crate 01, Lantern 01, Street Lamp 02, Rock 09, Stone 01, Fir Sapling Medium | Poly Haven (varios autores) | CC0 1.0 |
 | Motor 3D Three.js | mrdoob y colaboradores | MIT |
 | Postprocesado (`postprocessing`) | Raoul van Rüschen | Zlib |
+| Oclusión ambiental en pantalla ([N8AO](https://github.com/N8python/n8ao)) | N8python | ISC |
 | Servidor multijugador Colyseus | Endel Dreyer y colaboradores | MIT |
 
 ## Armas zodiacales
@@ -26,14 +24,6 @@ Aries, Tauro, Géminis, Cáncer, Leo, Virgo, Libra, Escorpión, Sagitario, Capri
 texturizaron para este juego. Las fotos de las miras llevan la luz y la textura de estos materiales de Poly Haven (CC0): Metal Plate 02,
 Kloofendal 48d Partly Cloudy Puresky, Cape Recife Beach, Hangar Interior y Studio Small 08.
 
-## Mapas de Sketchfab (CC Attribution 4.0)
-
-| Mapa | Modelo | Autor | Enlace |
-|---|---|---|---|
-| Fábrica abandonada | Abandoned factory | Pasha | [sketchfab](https://sketchfab.com/3d-models/none-c08537c06acd46bba24ad8251bcdf941) |
-
-El escenario se modificó: escalado a metros reales, texturas comprimidas a WebP y colisiones generadas automáticamente a partir de su geometría.
-
 ## Personajes
 
 Los dioses de Fuego, Aire, Agua y Tierra (`client/public/assets/dioses`), sus brazos en primera persona y sus hojas de energía
@@ -42,16 +32,14 @@ Los dioses de Fuego, Aire, Agua y Tierra (`client/public/assets/dioses`), sus br
 - [TripoSG](https://github.com/VAST-AI-Research/TripoSG), de VAST AI (licencia MIT): volúmenes de partida.
 - [FLUX.2 klein 4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B), de Black Forest Labs (licencia Apache 2.0): bocetos y los paisajes de fondo del menú (`client/public/assets/ui/menu`).
 
-## Ampliación de los mapas
+## Mapa Fábrica abandonada
 
 ### Sketchfab (CC Attribution 4.0)
 
-| Objeto | Autor | Enlace |
+| Modelo | Autor | Enlace |
 |---|---|---|
+| Abandoned factory | Pasha | [sketchfab](https://sketchfab.com/3d-models/none-c08537c06acd46bba24ad8251bcdf941) |
 | Classic Shipping Container (Free/Gameready) | Sebastian Webster | [sketchfab](https://sketchfab.com/3d-models/none-772f4be391a245f699c54e6cf157c58d) |
-| Sci-fi Dropship | Pascal T. Monette | [sketchfab](https://sketchfab.com/3d-models/none-709a1916c0cc4cbebe197e7ef26964cb) |
-| Sci-Fi crate / ammunition box (1) | ul1tka | [sketchfab](https://sketchfab.com/3d-models/none-69fe3211493c4a4db26ad0c4e2e49a83) |
-| Sci-Fi crate / ammunition box (2) | ul1tka | [sketchfab](https://sketchfab.com/3d-models/none-342efe4d70f94d37a4edd66a15c39502) |
 | Abandoned Generic Sedan 1 - Game Ready | Rashad Ibrahimli | [sketchfab](https://sketchfab.com/3d-models/abandoned-generic-sedan-1-game-ready-6a2169dafc254f399387a679305bb1bf) |
 | Abandoned Generic Sedan 2 - Game Ready | Rashad Ibrahimli | [sketchfab](https://sketchfab.com/3d-models/abandoned-generic-sedan-2-game-ready-db2df46c49f9441286c84c66208ef7ac) |
 | Crashed Abandoned Car - Game Ready | Rashad Ibrahimli | [sketchfab](https://sketchfab.com/3d-models/crashed-abandoned-car-game-ready-66ef51a84c9843dda53bf0b4b9020011) |
@@ -59,24 +47,20 @@ Los dioses de Fuego, Aire, Agua y Tierra (`client/public/assets/dioses`), sus br
 | Crashed Abandoned Truck - Game Ready | Rashad Ibrahimli | [sketchfab](https://sketchfab.com/3d-models/crashed-abandoned-truck-game-ready-1e9afcb999814bcfa2ea27b22df14059) |
 | Lowpoly Abandoned Simple Car Prop - Game Ready | Rashad Ibrahimli | [sketchfab](https://sketchfab.com/3d-models/lowpoly-abandoned-simple-car-prop-game-ready-946f633dca3b4008926d7049e538008a) |
 
-Se modificaron: texturas comprimidas a WebP, escala y color (contenedores teñidos en varios tonos). Los autos se
-giraron, se llevaron a su tamaño real en metros (4 a 5,35 m de largo) y sus texturas se redujeron a 1024 px en KTX2.
+Se modificaron: la fábrica se escaló a metros reales, sus texturas se comprimieron y sus colisiones se generaron a
+partir de su geometría; los contenedores se tiñeron en varios tonos; y los autos se giraron, se llevaron a su tamaño
+real en metros (4 a 5,35 m de largo) y sus texturas se redujeron a 1024 px.
 
 ### Poly Haven (CC0)
 
 Modelos: modular_factory_facade (fachadas de ladrillo armadas pieza por pieza), concrete_road_barrier, concrete_road_barrier_02,
 rollershutter_door, security_light, metal_trash_can, old_tyre, wooden_crate_02, wooden_military_crate,
-mounted_fluorescent_lights, industrial_pastic_container, exterior_aircon_unit, old_military_crate, plastic_crate_03,
-propane_tank, steel_frame_shelves_02.
+industrial_pastic_container, exterior_aircon_unit, Barrel_01.
 
-Texturas: asphalt_02, concrete_floor_worn_001, corrugated_iron, concrete_wall_007, rusty_metal_02, blue_metal_plate,
-concrete_floor_painted, metal_plate_02.
+Texturas: asphalt_02, concrete_floor_worn_001, corrugated_iron, concrete_wall_007, rusty_metal_02, metal_plate_02,
+wood_planks_dirt y metal_plate (esta, en los botiquines de este mapa y de los demás).
 
 Cielo HDRI: industrial_sunset_02_puresky.
-
-### Otras librerías
-
-- [N8AO](https://github.com/N8python/n8ao) (licencia ISC): oclusión ambiental en pantalla.
 
 ## Mapa Tres Islas
 
@@ -179,13 +163,6 @@ todas CC0.
 
 Se modificaron: se recortaron los silencios del principio y del final, se igualó el volumen (-16 LUFS) y se
 codificaron en MP3 a 160 kbps. El juego las repite con un fundido cruzado.
-
-## Skills de Claude Code (licencia MIT)
-
-En `.claude/skills/` hay tres skills de [cloudai-x/threejs-skills](https://github.com/cloudai-x/threejs-skills)
-(© 2026 CloudAI-X, licencia MIT; ver `.claude/skills/LICENSE-threejs-skills.txt`): `threejs-performance`,
-`threejs-loaders` y `threejs-shaders`. Son guías para el asistente de programación, no forman parte del juego.
-El archivo `skills-lock.json` fija la versión instalada.
 
 ## Compresión de texturas
 
