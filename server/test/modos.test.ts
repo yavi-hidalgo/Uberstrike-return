@@ -28,7 +28,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 interface Yo { room: Room; id: number; modo: string; snap: SnapshotMsg | null; roster: RosterMsg | null; hits: any[]; kills: any[] }
 async function entra(opts: Record<string, unknown>, roomId?: string): Promise<Yo> {
   const c = new Client(`ws://localhost:${PORT}`);
-  const room = roomId ? await c.joinById(roomId, opts) : await c.joinOrCreate("arena", { map: "observatory", ...opts });
+  const room = roomId ? await c.joinById(roomId, opts) : await c.joinOrCreate("arena", { map: "hipercubo", ...opts });
   const yo: Yo = { room, id: 0, modo: "", snap: null, roster: null, hits: [], kills: [] };
   room.onMessage("welcome", (m) => { yo.id = m.id; yo.modo = m.modo; });
   room.onMessage("snap", (m) => (yo.snap = m));
@@ -44,8 +44,8 @@ const jugador = (y: Yo): any => sala(y).players.get(y.room.sessionId);
 const bots = (y: Yo): any[] => [...sala(y).players.values()].filter((p: any) => p.bot);
 /** Pone a `a` y `b` cara a cara en campo abierto (los bots quietos, para que no se muevan de ahí). */
 function enfrenta(a: any, b: any) {
-  Object.assign(a.move, { x: -27, y: 0, z: -12, vy: 0, onGround: true });
-  Object.assign(b.move, { x: -27, y: 0, z: -4, vy: 0, onGround: true });
+  Object.assign(a.move, { x: 12, y: 0, z: -12, vy: 0, onGround: true });
+  Object.assign(b.move, { x: 12, y: 0, z: -4, vy: 0, onGround: true });
 }
 async function dispara(y: Yo, ticks: number, keys: number = KEY.FIRE) {
   let seq = jugador(y).lastSeq + 1;
@@ -92,13 +92,12 @@ test("Colaborativo: entre compañeros no hay daño, a los bots sí, y se ven sie
   assert.equal(a.hits.length, 0);
   // con la hoja tampoco
   await dispara(a, 14, KEY.WEAPON3);
-  Object.assign(pa.move, { x: -27, y: 0, z: -5.5 });
+  Object.assign(pa.move, { x: 12, y: 0, z: -5.5 });
   await dispara(a, 20);
   assert.equal(pb.hp, 100);
-  // detrás de una pared, el compañero sigue llegando y un rival no
-  const pared = MAPS.observatory.boxes.find((o) => o.max[1] > 3 && o.max[0] - o.min[0] > 4 && o.min[1] < 0.5)!;
-  Object.assign(pa.move, { x: (pared.min[0] + pared.max[0]) / 2, y: 0, z: pared.max[2] + 6, vx: 0, vz: 0 });
-  Object.assign(pb.move, { x: pa.move.x, y: 0, z: pared.min[2] - 6, vx: 0, vz: 0 });
+  // detrás de una pila de cubos (la misma de la prueba anti wallhack), el compañero sigue llegando
+  Object.assign(pa.move, { x: -42, y: 0, z: 8, vx: 0, vz: 0 });
+  Object.assign(pb.move, { x: -28, y: 0, z: 8, vx: 0, vz: 0 });
   await sleep(900);
   assert.ok(a.snap!.others.some((o) => o[0] === b.id), "el compañero se ve siempre");
   // al bot sí se le hace daño, y su baja es del equipo

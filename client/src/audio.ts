@@ -82,8 +82,6 @@ const ACOUSTICS: Record<string, Acoustics> = {
   factory: { decay: 2.0, pre: 0.012, bright: 0.5, damp: 1.4, echoes: [[0.11, 0.5], [0.19, 0.34], [0.33, 0.24], [0.54, 0.14]], wet: 0.3 },
   // estación espacial: metal, rebotes muy seguidos y cola brillante
   station: { decay: 1.4, pre: 0.006, bright: 0.8, damp: 2.6, echoes: [[0.028, 0.42], [0.052, 0.32], [0.085, 0.26], [0.13, 0.16]], wet: 0.36 },
-  // montaña abierta: eco largo que vuelve desde las laderas
-  observatory: { decay: 2.8, pre: 0.02, bright: 0.32, damp: 1.0, echoes: [[0.38, 0.34], [0.72, 0.2], [1.12, 0.11]], wet: 0.26 },
   // sala cerrada enorme de paneles: rebotes lejanos de pared a pared y cola larga
   hipercubo: { decay: 2.6, pre: 0.018, bright: 0.62, damp: 1.5, echoes: [[0.16, 0.38], [0.29, 0.28], [0.45, 0.2], [0.62, 0.12]], wet: 0.34 },
   // islas al aire libre: casi sin cola, con un eco suave que vuelve de los acantilados
@@ -479,9 +477,9 @@ export const sfx = {
     noise(0.05, "bandpass", 1600, 0.3, 2, 4, 0.55);
     noise(0.04, "bandpass", 3000, 0.25, 2, 5, 1.2);
   },
-  /** Pisada: crujido de nieve o golpe sobre piedra/metal. */
-  step: (onSnow: boolean) => {
-    if (onSnow) noise(0.12, "bandpass", 1800 + Math.random() * 900, 0.09, 2, 1.2);
+  /** Pisada: arena blanda (Tres Islas) o golpe sobre piedra/metal. */
+  step: (blanda: boolean) => {
+    if (blanda) noise(0.12, "bandpass", 1800 + Math.random() * 900, 0.09, 2, 1.2);
     else { noise(0.05, "lowpass", 700, 0.12, 2); tone(70 + Math.random() * 20, 0.06, 0.06); }
   },
   jump: () => noise(0.1, "bandpass", 1200, 0.07, 2, 1),

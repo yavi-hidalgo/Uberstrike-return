@@ -4,15 +4,15 @@ Shooter arena multijugador que se juega en el navegador, con **servidor autorita
 
 > El juego está *inspirado* en los shooters arcade tipo arena, pero todo (nombre, mapa, arte) es propio.
 
-## El mapa: Observatorio Andino
+## Los mapas
 
-Estación científica en una cumbre nevada, de noche, rodeada de una cordillera y un mar de nubes:
+- **Fábrica abandonada:** naves de ladrillo, patio de contenedores con grúa y estacionamiento, al atardecer.
+- **Estación orbital:** módulos de dos pisos, hangar, reactor y puente de mando, con la Tierra debajo.
+- **Hipercubo:** sala cerrada enorme llena de cubos, con trampolines.
+- **Tres Islas:** islas con túneles, muelle y galeones; se puede nadar.
+- **El Castillo:** fortaleza de piedra con patio, salas, murallas y torres.
 
-- **Centro:** observatorio de hormigón octogonal con cúpula de metal blanco. Se sube al techo por dos escaleras.
-- **Laterales:** terrazas de roca con parapeto.
-- **Esquinas:** cabañas de madera iluminadas, una antena con luz roja y una antena parabólica.
-- **Coberturas:** muros, rocas, contenedores y cajas de suministros.
-- **Botiquines:** 5 botiquines que da y repone el servidor.
+En todos hay botiquines que da y repone el servidor.
 
 Lo que choca (para el servidor) son cajas simples; lo que se ve son modelos detallados encima. Así el juego se ve bien sin perder velocidad ni seguridad.
 
@@ -22,11 +22,11 @@ Se elige en el menú, en **Ajustes**:
 
 | Calidad | Qué incluye | Para qué equipos |
 |---|---|---|
-| **Baja** | Sin sombras ni postprocesado, menos nieve y menos luces | PCs modestos y portátiles |
-| **Media** | Sombras de la luna, brillo (bloom), viñeta, luces de las farolas | La mayoría de PCs |
+| **Baja** | Sin sombras ni postprocesado y con menos luces | PCs modestos y portátiles |
+| **Media** | Sombras del sol, brillo (bloom), viñeta y más luces | La mayoría de PCs |
 | **Alta** | Sombras suaves de alta resolución, antialiasing SMAA y luces en los botiquines | Tarjetas tipo GTX 1660 o superiores |
 
-Las texturas son escaneos fotográficos de Poly Haven (CC0) con color, relieve y oclusión/rugosidad/metal; los objetos (barriles, generador, armarios eléctricos, faroles, rocas, abetos...) son modelos 3D reales optimizados. Los recursos están en `client/public/assets/` y los créditos en [CREDITS.md](CREDITS.md).
+Las texturas son escaneos fotográficos de Poly Haven (CC0) con color, relieve y oclusión/rugosidad/metal; los objetos (barriles, autos, contenedores, barreras...) son modelos 3D reales optimizados. Los recursos están en `client/public/assets/` y los créditos en [CREDITS.md](CREDITS.md).
 
 ## Armería
 
@@ -85,7 +85,7 @@ Para jugar con alguien de tu misma red Wi-Fi, comparte la dirección "Network" q
 | `Tab` | ver el marcador |
 | `Esc` | pausa: ajustes de sensibilidad y volumen, y salir al menú |
 
-Los botiquines rojos (+25 a +50 de vida) aparecen sobre el techo del observatorio, en las terrazas y en los extremos norte y sur del mapa.
+Los botiquines rojos (+30 o +50 de vida) están repartidos por todo el mapa y salen marcados en el radar.
 
 **Modos de juego** (se eligen en la pantalla principal del menú):
 
@@ -171,7 +171,8 @@ Con `npm run dev` (o `npm run publicar`) comparte la dirección "Network" que mu
 ```
 shared/src/      Código común (lo usan el servidor y el cliente)
   constants.ts   Velocidad, gravedad, daño, cadencia, límites anti-trampas
-  map.ts         El mapa: cajas sólidas y puntos de aparición
+  map.ts         Tipos comunes de los mapas: cajas sólidas, relieve, puntos de aparición y botiquines
+  maps.ts        Los cinco mapas que se juegan
   modos.ts       Modos de juego: cuántos caben, a cuántas bajas se gana y bots mínimos
   physics.ts     Física de movimiento, colisiones y rayos de disparo
   protocol.ts    Formato de los mensajes cliente <-> servidor
@@ -193,9 +194,8 @@ client/src/
   enlinea.ts     Juego en línea: cuenta, partidas, sala privada, perfil, ranking y amigos
   radar.ts       Radar (mini mapa): planta actual, botiquines y desde dónde te dispararon
   world.ts       Motor de la escena: luces, calidad, postprocesado
-  environment.ts Cielo nocturno, luna, cordillera, nubes y nieve
-  mapbuilder.ts  Modelos del mapa: observatorio, cabañas, antena...
-  textures.ts    Texturas PBR generadas por código
+  mapbuilder.ts  Botiquines
+  textures.ts    Texturas: fotos (color, relieve y rugosidad) y dibujos por código (brillos, fogonazos)
   weapon.ts      Arma en primera persona y efectos de disparo
   avatars.ts     Jugadores rivales: posición, nombre, vida, golpes y muerte
   dioses.ts      Personajes (Fuego, Aire, Agua y Tierra): movimientos y armas en las manos

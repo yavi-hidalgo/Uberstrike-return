@@ -10,6 +10,7 @@ import { DT, KEY, MOVE_SPEED, SWITCH_TICKS, VISIBILITY_GRACE_MS } from "../../sh
 import { CATEGORY_NAMES, COMBO_TICKS, Combo, DEFAULT_PRIMARY, DEFAULT_PRIMARY2, GOLPES, HOJA, HOJA_ID, HOJA_SLOT, SLOT_COUNT, ZODIACO, hojaName, slotStatsOf, weaponStats } from "../../shared/src/weapons";
 import { SKINS } from "../../shared/src/gear";
 import { BotBrain } from "../src/bots";
+import { MAPS, PLAYABLE_MAPS, mapById } from "../../shared/src/maps";
 import { modoDe } from "../../shared/src/modos";
 const FRAG_LIMIT = modoDe("todos").limite;
 const WEAPON = weaponStats(DEFAULT_PRIMARY);
@@ -42,7 +43,7 @@ async function join(name: string, roomId?: string, extra: Record<string, unknown
   const client = new Client(`ws://localhost:${PORT}`);
   const room = roomId
     ? await client.joinById(roomId, { name, ...extra })
-    : await client.create("arena", { name, map: "observatory", ...extra });
+    : await client.create("arena", { name, map: "hipercubo", ...extra });
   const bot: Bot = { room, id: 0, last: null, events: [] };
   room.onMessage("welcome", (m) => (bot.id = m.id));
   room.onMessage("snap", (m) => (bot.last = m));
@@ -71,6 +72,12 @@ test("un jugador entra, recibe su id y su estado", async () => {
   await a.room.leave();
 });
 
+test("mapas: solo los cinco que se juegan; uno que ya no existe abre la Fábrica", () => {
+  assert.deepEqual(Object.keys(MAPS).sort(), ["castillo", "factory", "hipercubo", "islas", "station"]);
+  assert.deepEqual(PLAYABLE_MAPS, Object.keys(MAPS));
+  for (const id of ["observatory", "", null, 3]) assert.equal(mapById(id).id, "factory");
+});
+
 test("los nombres se limpian en el servidor", async () => {
   const a = await join("<script>alert(1)</script>Ana_con_un_nombre_larguisimo");
   const p = serverPlayer(a);
@@ -83,7 +90,7 @@ test("anti speed-hack: mandar 300 inputs de golpe no te hace ir más rápido", a
   const a = await join("Rapido");
   const p = serverPlayer(a);
   // Lo ponemos en un sitio despejado mirando a lo largo de un pasillo libre.
-  Object.assign(p.move, { x: -27, y: 0, z: -12, vy: 0, onGround: true });
+  Object.assign(p.move, { x: 12, y: 0, z: -12, vy: 0, onGround: true });
   const start = { x: p.move.x, z: p.move.z };
 
   for (let i = 1; i <= 300; i++) {
@@ -100,7 +107,7 @@ test("anti speed-hack: mandar 300 inputs de golpe no te hace ir más rápido", a
 test("movimiento normal: 30 inputs por segundo avanzan ~MOVE_SPEED metros", async () => {
   const a = await join("Normal");
   const p = serverPlayer(a);
-  Object.assign(p.move, { x: -27, y: 0, z: -12, vy: 0, onGround: true });
+  Object.assign(p.move, { x: 12, y: 0, z: -12, vy: 0, onGround: true });
   for (let i = 1; i <= 30; i++) {
     a.room.send("input", { seq: i, keys: KEY.FORWARD, yaw: Math.PI, pitch: 0 });
     await sleep(DT * 1000);
@@ -125,8 +132,8 @@ test("disparo autoritativo: el servidor calcula el impacto y la muerte", async (
   const b = await join("Blanco", a.room.roomId);
   const pa = serverPlayer(a), pb = serverPlayer(b);
   // Frente a frente en campo abierto, a 10 m, sin nada entre medio.
-  Object.assign(pa.move, { x: -27, y: 0, z: -12, vy: 0, onGround: true });
-  Object.assign(pb.move, { x: -27, y: 0, z: -2, vy: 0, onGround: true });
+  Object.assign(pa.move, { x: 12, y: 0, z: -12, vy: 0, onGround: true });
+  Object.assign(pb.move, { x: 12, y: 0, z: -2, vy: 0, onGround: true });
   await sleep(500); // llenar el historial de posiciones
 
   const shotsToKill = Math.ceil(100 / WEAPON.damage);
@@ -151,7 +158,7 @@ test("disparo autoritativo: el servidor calcula el impacto y la muerte", async (
   const dmg = b.events.find((e) => e.type === "damaged");
   assert.ok(dmg, "aviso de daño");
   assert.equal(dmg!.msg.by, a.id);
-  assert.deepEqual(dmg!.msg.from, [-27, 0, -12]);
+  assert.deepEqual(dmg!.msg.from, [12, 0, -12]);
   assert.ok(!a.events.some((e) => e.type === "damaged"), "el tirador no recibe el aviso");
   await a.room.leave();
   await b.room.leave();
@@ -161,15 +168,15 @@ test("anti wallhack: no recibes la posición de enemigos detrás de una pared", 
   const a = await join("Ojo");
   const b = await join("Escondido", a.room.roomId);
   const pa = serverPlayer(a), pb = serverPlayer(b);
-  // La cabaña de (-18, -20) mide 5 x 4 m y 3 m de alto: tapa por completo.
-  Object.assign(pa.move, { x: -25, y: 0, z: -20, vy: 0, onGround: true });
-  Object.assign(pb.move, { x: -11, y: 0, z: -20, vy: 0, onGround: true, vx: 0, vz: 0 });
+  // Entre (-42, 8) y (-28, 8) hay una pila de cubos que tapa por completo.
+  Object.assign(pa.move, { x: -42, y: 0, z: 8, vy: 0, onGround: true });
+  Object.assign(pb.move, { x: -28, y: 0, z: 8, vy: 0, onGround: true, vx: 0, vz: 0 });
   Object.assign(pa.move, { vx: 0, vz: 0 });
   await sleep(VISIBILITY_GRACE_MS + 400);
-  assert.equal(a.last!.others.length, 0, "detrás de la cabaña no debe llegar nada");
+  assert.equal(a.last!.others.length, 0, "detrás de los cubos no debe llegar nada");
 
-  // Sale de detrás de la cabaña: ahora sí debe aparecer.
-  Object.assign(pb.move, { x: -11, y: 0, z: -12 });
+  // Sale de detrás de los cubos: ahora sí debe aparecer.
+  Object.assign(pb.move, { x: -28, y: 0, z: 0 });
   await sleep(200);
   assert.equal(a.last!.others.length, 1);
   assert.equal(a.last!.others[0][0], b.id);
@@ -182,10 +189,10 @@ test("botiquín: lo recoge el servidor y desaparece hasta reaparecer", async () 
   const p = serverPlayer(a);
   const room = serverRoom(a);
   p.hp = 40;
-  // Botiquín 4 en (0, 0, -27), +25 de vida
-  Object.assign(p.move, { x: 0, y: 0, z: -27, vy: 0, onGround: true });
+  // Botiquín 4 en (15, 0, 15), +30 de vida
+  Object.assign(p.move, { x: 15, y: 0, z: 15, vy: 0, onGround: true });
   await sleep(200);
-  assert.equal(p.hp, 65);
+  assert.equal(p.hp, 70);
   assert.ok(a.events.some((e) => e.type === "picked"));
   assert.ok(room.pickupRespawn.get(4) > 0, "debe quedar en espera de reaparición");
   await a.room.leave();
@@ -194,7 +201,7 @@ test("botiquín: lo recoge el servidor y desaparece hasta reaparecer", async () 
 test("cadencia de disparo limitada aunque se mande FIRE en cada input", async () => {
   const a = await join("Metralla");
   const p = serverPlayer(a);
-  Object.assign(p.move, { x: -27, y: 0, z: -12, vy: 0, onGround: true });
+  Object.assign(p.move, { x: 12, y: 0, z: -12, vy: 0, onGround: true });
   for (let i = 1; i <= 200; i++) a.room.send("input", { seq: i, keys: KEY.FIRE, yaw: 0, pitch: 0 });
   await sleep(1000);
   const used = WEAPON.magazine - p.ammo[0];
@@ -206,7 +213,7 @@ test("cadencia de disparo limitada aunque se mande FIRE en cada input", async ()
 test("cambio de arma y escopeta semiautomática: mantener el gatillo dispara solo una vez", async () => {
   const a = await join("Escopetero");
   const p = serverPlayer(a);
-  Object.assign(p.move, { x: -27, y: 0, z: -12, vy: 0, onGround: true });
+  Object.assign(p.move, { x: 12, y: 0, z: -12, vy: 0, onGround: true });
   let seq = 1;
   a.room.send("input", { seq: seq++, keys: KEY.WEAPON2, yaw: 0, pitch: 0 });
   for (let i = 0; i < SWITCH_TICKS + 2; i++) {
@@ -232,7 +239,7 @@ test("dos armas: la tecla 2 saca la segunda y cada una tiene su cargador", async
   const p = serverPlayer(a);
   assert.deepEqual(p.loadout, ["leo", "acuario"]);
   const segunda = weaponStats("acuario");
-  Object.assign(p.move, { x: -27, y: 0, z: -12, vy: 0, onGround: true });
+  Object.assign(p.move, { x: 12, y: 0, z: -12, vy: 0, onGround: true });
   let seq = 1;
   a.room.send("input", { seq: seq++, keys: KEY.WEAPON2, yaw: 0, pitch: 0 });
   for (let i = 0; i < SWITCH_TICKS + 2; i++) {
@@ -294,8 +301,8 @@ test("escopeta: un disparo lanza varios perdigones y suma su daño", async () =>
   const pa = serverPlayer(a), pb = serverPlayer(b);
   const sg = weaponStats("piscis");
   assert.equal(sg.pellets, 8);
-  Object.assign(pa.move, { x: -27, y: 0, z: -12, vy: 0, onGround: true });
-  Object.assign(pb.move, { x: -27, y: 0, z: -9, vy: 0, onGround: true }); // a 3 m
+  Object.assign(pa.move, { x: 12, y: 0, z: -12, vy: 0, onGround: true });
+  Object.assign(pb.move, { x: 12, y: 0, z: -9, vy: 0, onGround: true }); // a 3 m
   await sleep(500);
   a.room.send("input", { seq: 1, keys: KEY.FIRE, yaw: Math.PI, pitch: -0.05 });
   await sleep(300);
@@ -440,8 +447,8 @@ test("hoja: tecla 3 sin elegirla, golpea de cerca, no gasta munición, no pasa p
   const a = await join("Filo", undefined, { skin: "agua" });
   const b = await join("Blanco3", a.room.roomId);
   const pa = serverPlayer(a), pb = serverPlayer(b);
-  Object.assign(pa.move, { x: -27, y: 0, z: -12, vy: 0, onGround: true, vx: 0, vz: 0 });
-  Object.assign(pb.move, { x: -27, y: 0, z: -10, vy: 0, onGround: true, vx: 0, vz: 0 }); // a 2 m
+  Object.assign(pa.move, { x: 12, y: 0, z: -12, vy: 0, onGround: true, vx: 0, vz: 0 });
+  Object.assign(pb.move, { x: 12, y: 0, z: -10, vy: 0, onGround: true, vx: 0, vz: 0 }); // a 2 m
   await sleep(400);
   let seq = 0;
   const manda = async (keys: number, yaw = Math.PI) => { a.room.send("input", { seq: ++seq, keys, yaw, pitch: 0 }); await sleep(DT * 1000); };
@@ -467,12 +474,12 @@ test("hoja: tecla 3 sin elegirla, golpea de cerca, no gasta munición, no pasa p
   // de espaldas no acierta; a 6 m no llega
   a.events.length = 0;
   await golpea(0);
-  Object.assign(pb.move, { x: -27, y: 0, z: -6 });
+  Object.assign(pb.move, { x: 12, y: 0, z: -6 });
   await sleep(500);
   await golpea();
   assert.ok(!a.events.find((e) => e.type === "hit"), "de espaldas o fuera de alcance no acierta");
   // segundo golpe: lo tumba y la baja se apunta a la hoja
-  Object.assign(pb.move, { x: -27, y: 0, z: -10 });
+  Object.assign(pb.move, { x: 12, y: 0, z: -10 });
   await sleep(500);
   await golpea();
   assert.equal(pb.alive, false, "dos golpes tumban a un rival");
@@ -503,8 +510,8 @@ test("hoja: con el clic apretado encadena gancho largo, ascendente y doble ganch
   const a = await join("Combo", undefined, { skin: "fuego" });
   const b = await join("Saco", a.room.roomId);
   const pa = serverPlayer(a), pb = serverPlayer(b);
-  Object.assign(pa.move, { x: -27, y: 0, z: -12, vy: 0, onGround: true, vx: 0, vz: 0 });
-  Object.assign(pb.move, { x: -27, y: 0, z: -10, vy: 0, onGround: true, vx: 0, vz: 0 });
+  Object.assign(pa.move, { x: 12, y: 0, z: -12, vy: 0, onGround: true, vx: 0, vz: 0 });
+  Object.assign(pb.move, { x: 12, y: 0, z: -10, vy: 0, onGround: true, vx: 0, vz: 0 });
   pb.hp = pb.maxHp = 1000;
   await sleep(400);
   let seq = 0;
@@ -568,9 +575,12 @@ test("bots: aparecen al pedirlos, se mueven, disparan y se van cuando no queda n
   for (let i = 0; i < 40; i++) { me.hp = me.maxHp; await sleep(100); }
   const moved = bots().filter((p: any, i: number) => Math.hypot(p.move.x - start[i].x, p.move.z - start[i].z) > 1).length;
   assert.ok(moved >= 2, `los bots caminan (se movieron ${moved})`);
-  // con muchos bots, alguien termina disparando (su munición baja o hubo daño)
-  const shots = bots().reduce((n: number, p: any) => n + (p.stats[0].magazine - p.ammo[0]) + p.kills + p.deaths, 0) + a.events.filter((e) => e.type === "damaged" || e.type === "shot").length;
-  assert.ok(shots > 0, "los bots disparan");
+  // con un bot delante del probador, en campo abierto, termina disparando (su munición baja o hubo daño)
+  Object.assign(me.move, { x: 12, y: 0, z: -12, vy: 0, onGround: true, vx: 0, vz: 0 });
+  Object.assign(bots()[0].move, { x: 12, y: 0, z: -2, vy: 0, onGround: true, vx: 0, vz: 0 });
+  const disparos = () => bots().reduce((n: number, p: any) => n + (p.stats[0].magazine - p.ammo[0]) + p.kills + p.deaths, 0) + a.events.filter((e) => e.type === "damaged" || e.type === "shot").length;
+  for (let i = 0; i < 40 && !disparos(); i++) { me.hp = me.maxHp; await sleep(100); }
+  assert.ok(disparos() > 0, "los bots disparan");
   await a.room.leave();
   await sleep(150);
   assert.equal(bots().length, 0, "sin personas no quedan bots");
@@ -580,8 +590,8 @@ test("fin de partida: estadísticas en la lista y «Jugar otra vez» empieza la 
   const a = await join("Ganador");
   const b = await join("Perdedor", a.room.roomId);
   const pa = serverPlayer(a), pb = serverPlayer(b);
-  Object.assign(pa.move, { x: -27, y: 0, z: -12, vy: 0, onGround: true });
-  Object.assign(pb.move, { x: -27, y: 0, z: -2, vy: 0, onGround: true });
+  Object.assign(pa.move, { x: 12, y: 0, z: -12, vy: 0, onGround: true });
+  Object.assign(pb.move, { x: 12, y: 0, z: -2, vy: 0, onGround: true });
   pa.kills = FRAG_LIMIT - 1; // le falta una baja para ganar
   await sleep(500);
 
@@ -633,8 +643,8 @@ test("deslizarse: el servidor lo acepta y los demás lo ven", async () => {
   const a = await join("Corre");
   const b = await join("Mira", a.room.roomId);
   const pa = serverPlayer(a), pb = serverPlayer(b);
-  Object.assign(pa.move, { x: -27, y: 0, z: -12, vy: 0, vx: 0, vz: 0, onGround: true });
-  Object.assign(pb.move, { x: -24, y: 0, z: -6, vy: 0, vx: 0, vz: 0, onGround: true });
+  Object.assign(pa.move, { x: 12, y: 0, z: -12, vy: 0, vx: 0, vz: 0, onGround: true });
+  Object.assign(pb.move, { x: 15, y: 0, z: -6, vy: 0, vx: 0, vz: 0, onGround: true });
   let seq = 0;
   const send = (keys: number) => a.room.send("input", { seq: ++seq, keys, yaw: Math.PI, pitch: 0 });
   for (let i = 0; i < 15; i++) { send(KEY.FORWARD | KEY.SPRINT); await sleep(DT * 1000); }

@@ -7,12 +7,8 @@
 import type { Box, Material } from "./map";
 
 export type PieceKind =
-  // patio industrial
   | "container" | "containerOpen" | "stepbox" | "curb" | "car" | "barrier" | "barrier2" | "crate" | "milcrate" | "drums" | "tyres" | "trash"
-  | "shed" | "dock" | "step" | "gantryLeg" | "gantryBeam" | "lightmast" | "pallet"
-  // hangar
-  | "hangarFloor" | "hangarWall" | "hangarCeiling" | "column" | "catwalk" | "railing" | "stairs"
-  | "forcefield" | "corridor";
+  | "shed" | "dock" | "step" | "gantryLeg" | "gantryBeam" | "lightmast" | "pallet";
 
 export interface Piece {
   kind: PieceKind;
@@ -44,14 +40,14 @@ export interface Expansion {
   pieces: Piece[];
   facades: FacadeRun[];
   /** Zonas de suelo nuevo: [x0, z0, x1, z1, material]. */
-  grounds: [number, number, number, number, "asphalt" | "yard" | "hangar"][];
+  grounds: [number, number, number, number, "asphalt" | "yard"][];
   /** Rejillas de desagüe sobre las uniones entre suelos distintos: [x0, z0, x1, z1]. */
   seams: [number, number, number, number][];
   /** Líneas pintadas en el suelo: [x0, z0, x1, z1, ancho, color 0 = blanco, 1 = amarillo]. */
   lines: [number, number, number, number, number, number][];
   /** Muros invisibles que cierran el área de juego. */
   walls: Box[];
-  /** Luces: [x, y, z, tipo] (1 = foco de patio, 2 = tubo de hangar, 3 = farola). */
+  /** Luces: [x, y, z, tipo] (1 = foco de patio, 3 = farola). */
   lights: [number, number, number, number][];
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
 }
@@ -71,9 +67,7 @@ function rng(seed: number) {
 const KIND_MATERIAL: Partial<Record<PieceKind, Material>> = {
   container: "metal", containerOpen: "metal", stepbox: "wood", curb: "concrete", car: "metal", barrier: "concrete", barrier2: "concrete", crate: "wood", milcrate: "wood",
   drums: "metal", tyres: "rock", trash: "metal", shed: "metal", dock: "concrete", step: "concrete",
-  gantryLeg: "metal", lightmast: "metal", pallet: "wood", hangarWall: "metal", column: "metal", catwalk: "metal",
-  railing: "metal", stairs: "metal", forcefield: "invisible",
-  corridor: "metal",
+  gantryLeg: "metal", lightmast: "metal", pallet: "wood",
 };
 
 /** Caja en coordenadas locales de una pieza (x a lo ancho, z a lo largo), llevada al mundo. */

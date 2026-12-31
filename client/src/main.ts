@@ -757,9 +757,9 @@ function footsteps(keys: number) {
   if (pred.onGround && horizSpeed > 1) {
     stepTimer -= DT;
     if (stepTimer <= 0) {
-      // nieve (observatorio) o arena (Tres Islas): pisada blanda; en el agua por las rodillas, chapoteo
+      // en la arena de Tres Islas la pisada es blanda; en el agua por las rodillas, chapoteo; en los demás mapas, suelo duro
       if (mapDef.terrain && pred.y < mapDef.terrain.water - 0.2) sfx.stroke();
-      else sfx.step(mapDef.terrain ? pred.y < 7.6 && pred.y > mapDef.terrain.floor(pred.x, pred.z, pred.y) - 0.05 : pred.y < 0.05 && !mapDef.cubeRoom && !mapDef.castle && !mapDef.orbital); // en el Hipercubo el piso es de paneles, en el Castillo de piedra y en la Estación de metal, no nieve
+      else sfx.step(!!mapDef.terrain && pred.y < 7.6 && pred.y > mapDef.terrain.floor(pred.x, pred.z, pred.y) - 0.05);
       stepTimer = sprinting ? 0.27 : 0.36;
     }
   } else {

@@ -1,8 +1,5 @@
 // Registro de mapas. Cada sala del servidor usa uno; el cliente carga el que le indica el servidor.
-import {
-  MAP_BOXES as OBS_BOXES, PICKUPS as OBS_PICKUPS, SPAWN_POINTS as OBS_SPAWNS, ARENA_HALF,
-  type Box, type Pickup, type SpawnPoint, type Terrain,
-} from "./map";
+import type { Box, Pickup, SpawnPoint, Terrain } from "./map";
 import * as IS from "./islas";
 import factoryData from "./maps/factory.json";
 import { expansionBoxes, factoryExpansion, type Expansion } from "./layout";
@@ -23,7 +20,7 @@ export interface MapDef {
   model?: { file: string; scale: number; groundOffset: number; credit: string; source: string; hide?: string[] };
   /** Ampliación construida por código alrededor del escenario modelado. */
   expansion?: Expansion;
-  /** Sala cerrada construida por código (Hipercubo): sin cielo ni montañas. */
+  /** Sala cerrada construida por código (Hipercubo): sin cielo. */
   cubeRoom?: boolean;
   /** Trampolines que lanzan por el aire. */
   pads?: HC.Pad[];
@@ -70,15 +67,6 @@ function spreadPoints(boxes: Box[], zones: [number, number, number, number][], c
   }
   return chosen;
 }
-
-const observatory: MapDef = {
-  id: "observatory",
-  name: "Observatorio Andino",
-  boxes: OBS_BOXES,
-  spawns: OBS_SPAWNS,
-  pickups: OBS_PICKUPS,
-  bounds: { minX: -ARENA_HALF, maxX: ARENA_HALF, minZ: -ARENA_HALF, maxZ: ARENA_HALF },
-};
 
 const factoryExp = factoryExpansion();
 const factoryBounds = factoryExp.bounds;
@@ -159,9 +147,9 @@ const castillo: MapDef = {
   maxPlayers: 16,
 };
 
-export const MAPS: Record<string, MapDef> = { factory, station, hipercubo, islas, castillo, observatory };
+export const MAPS: Record<string, MapDef> = { factory, station, hipercubo, islas, castillo };
 /** Mapas que se pueden elegir en el menú. */
-export const PLAYABLE_MAPS = ["factory", "station", "hipercubo", "islas", "castillo"];
+export const PLAYABLE_MAPS = Object.keys(MAPS);
 export const DEFAULT_MAP = "factory";
 
 export function mapById(id: unknown): MapDef {

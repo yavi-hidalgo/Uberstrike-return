@@ -10,12 +10,10 @@ import type { MapDef } from "../../shared/src/maps";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { fixLoader } from "./gltffix";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import { Environment, MOON_DIR } from "./environment";
-import { buildMap, buildPickups, type MapVisuals } from "./mapbuilder";
+import { buildPickups, type MapVisuals } from "./mapbuilder";
 import { ShotEffects, ViewWeapon } from "./weapon";
 import { cargaFilo, creaFilo, Estela } from "./filo";
 import { Avatar } from "./avatars";
-import { buildProps, hasModel, loadPropModels } from "./props";
 import { weaponAnchors, weaponObject } from "./weaponmodels";
 import { loadBrazos } from "./brazos";
 import { photoTexturesReady, softSprite } from "./textures";
@@ -101,6 +99,9 @@ export function loadQuality(): Quality {
   return "medium";
 }
 
+/** De dónde viene el sol hasta que el mapa pone el suyo (en calidad baja, la Fábrica se queda con este). */
+const SUN_DIR = new THREE.Vector3(-0.45, 0.62, -0.64).normalize();
+
 export class World {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -108,7 +109,6 @@ export class World {
   readonly weapon = new ViewWeapon();
   readonly effects: ShotEffects;
   private composer: EffectComposer | null = null;
-  private env: Environment;
   private map: MapVisuals;
   private avatars = new Map<number, Avatar>();
   private tracerFx = new Tracers(this.scene);
@@ -118,9 +118,9 @@ export class World {
   private time = 0;
   /** El arma en primera persona se dibuja en su propia escena, con luz de estudio. */
   private hemi!: THREE.HemisphereLight;
-  /** Luz principal (sol, luna o luz del planeta en el hangar) y su sombra que sigue a la cámara. */
+  /** Luz principal (el sol; en el Hipercubo, la luz del techo) y su sombra que sigue a la cámara. */
   private sun!: THREE.DirectionalLight;
-  private sunDir = MOON_DIR.clone();
+  private sunDir = SUN_DIR.clone();
   private shadowHalf = 0;
   private expansion: ExpansionVisuals | null = null;
   /** Sala del Hipercubo (cubos, paredes, trampolines). */
@@ -161,27 +161,15 @@ export class World {
     this.renderer.shadowMap.enabled = quality !== "low";
     this.renderer.shadowMap.type = quality === "high" ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
 
-    // Entorno
-    this.env = new Environment(quality === "low" ? 600 : quality === "medium" ? 1500 : 2500);
-    this.scene.add(this.env.group);
-    this.scene.fog = new THREE.FogExp2(0x161d33, 0.0042);
-
-    // Luz ambiental y reflejos a partir del cielo
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const envTex = pmrem.fromScene(this.env.skyOnlyScene(), 0.02).texture;
-    this.scene.environment = envTex;
-    this.scene.environmentIntensity = 1.6;
-    pmrem.dispose();
-
-    // Luz de luna con sombras y luz de cielo
+    // Sol con sombras y luz de cielo: cada mapa les pone su color y su fuerza al cargarse
     this.hemi = new THREE.HemisphereLight(0x6a7fb8, 0x2a2f3c, 0.9);
     this.scene.add(this.hemi);
-    const moon = new THREE.DirectionalLight(0xbfd0ff, 2.1);
-    moon.position.copy(MOON_DIR).multiplyScalar(60);
-    moon.castShadow = quality !== "low";
+    const sun = new THREE.DirectionalLight(0xbfd0ff, 2.1);
+    sun.position.copy(SUN_DIR).multiplyScalar(60);
+    sun.castShadow = quality !== "low";
     const sz = quality === "high" ? 4096 : 2048;
-    moon.shadow.mapSize.set(sz, sz);
-    const sc = moon.shadow.camera;
+    sun.shadow.mapSize.set(sz, sz);
+    const sc = sun.shadow.camera;
     // La sombra cubre todo el mapa
     const bnd = mapDef.bounds;
     const half = Math.max(bnd.maxX - bnd.minX, bnd.maxZ - bnd.minZ) / 2 + 6;
@@ -190,42 +178,42 @@ export class World {
     sc.right = sc.top = half;
     sc.near = 1;
     sc.far = 260;
-    moon.position.add(new THREE.Vector3(cx, 30, cz));
-    moon.target.position.set(cx, 0, cz);
-    this.scene.add(moon.target);
-    moon.shadow.bias = -0.0004;
-    moon.shadow.normalBias = 0.03;
-    if (quality === "high") moon.shadow.radius = 3;
-    this.scene.add(moon);
-    this.sun = moon;
+    sun.position.add(new THREE.Vector3(cx, 30, cz));
+    sun.target.position.set(cx, 0, cz);
+    this.scene.add(sun.target);
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.03;
+    if (quality === "high") sun.shadow.radius = 3;
+    this.scene.add(sun);
+    this.sun = sun;
     // Mapas grandes: la sombra cubre un cuadrado alrededor del jugador (más nítida que cubrir todo el mapa)
     if ((mapDef.model || mapDef.terrain || mapDef.castle || mapDef.orbital) && quality !== "low") {
       this.shadowHalf = quality === "high" ? 48 : 40;
       sc.left = sc.bottom = -this.shadowHalf;
       sc.right = sc.top = this.shadowHalf;
       sc.far = 320;
-      moon.shadow.bias = -0.0003;
-      moon.shadow.normalBias = 0.04;
+      sun.shadow.bias = -0.0003;
+      sun.shadow.normalBias = 0.04;
     }
 
     // Sala cerrada (Hipercubo): luz desde el techo, casi vertical, y la sombra cubre toda la sala
     if (mapDef.cubeRoom) {
       this.sunDir.set(20, 95, 30).normalize();
-      moon.position.copy(this.sunDir).multiplyScalar(100);
-      moon.target.position.set(0, 0, 0);
+      sun.position.copy(this.sunDir).multiplyScalar(100);
+      sun.target.position.set(0, 0, 0);
       sc.left = sc.bottom = -62;
       sc.right = sc.top = 62;
       sc.near = 30;
       sc.far = 170;
-      moon.color.set(0xffffff);
+      sun.color.set(0xffffff);
     }
 
-    // Mapa: construido por código (observatorio y Hipercubo) o escenario modelado (se carga en load())
+    // El Hipercubo se arma aquí mismo; los demás escenarios se cargan en load()
     if (mapDef.cubeRoom) {
       this.room = buildHipercubo(quality, this.renderer.capabilities.getMaxAnisotropy());
       this.scene.add(this.room.group);
     }
-    this.map = mapDef.model || mapDef.cubeRoom || mapDef.terrain || mapDef.castle || mapDef.orbital ? buildPickups(quality, mapDef.pickups) : buildMap(quality);
+    this.map = buildPickups(quality, mapDef.pickups);
     this.scene.add(this.map.group);
 
     // Arma en primera persona
@@ -271,7 +259,7 @@ export class World {
     // un respiro para que se pinte «Preparando gráficos…»: la compilación de abajo ocupa el navegador un rato
     if (onCompile) await new Promise((r) => setTimeout(r, 40));
     // Compila todos los shaders ahora, durante la pantalla de carga, para que la primera vez
-    // que se ve algo (un disparo, el hangar) no haya un tirón.
+    // que se ve algo (un disparo, un botiquín) no haya un tirón.
     this.warmEffects();
     await this.prewarm();
   }
@@ -384,27 +372,12 @@ export class World {
     if (this.mapDef.castle) { await this.loadCastillo(); return; }
     if (this.mapDef.orbital) { await this.loadEstacion(); return; }
     await Promise.all([
-      // los objetos sueltos (barriles, rocas, pinos…) solo los usa el mapa hecho por código
-      this.mapDef.model ? Promise.resolve() : loadPropModels(),
-      this.mapDef.model
-        ? this.loadSunsetSky(`${base}assets/hdri/industrial_sunset_02_puresky_2k.hdr`)
-        : this.loadSkyLight(`${base}assets/hdri/rogland_clear_night_1k.hdr`),
-      this.mapDef.model ? this.loadMapModel() : Promise.resolve(),
+      this.loadSunsetSky(`${base}assets/hdri/industrial_sunset_02_puresky_2k.hdr`),
+      this.loadMapModel(),
       this.mapDef.expansion
-        ? buildExpansion(this.mapDef.expansion, this.quality, { indoor: false }).then((v) => { this.expansion = v; this.scene.add(v.group); this.addExpansionLights(); })
+        ? buildExpansion(this.mapDef.expansion, this.quality).then((v) => { this.expansion = v; this.scene.add(v.group); this.addExpansionLights(); })
         : Promise.resolve(),
     ]);
-    if (this.mapDef.model) {
-      return;
-    }
-    // Objetos reales y reemplazo de las versiones generadas por código
-    this.scene.add(buildProps(this.quality));
-    const replaceRocks = hasModel("rock_09"), replaceLamps = hasModel("street_lamp_02");
-    this.map.group.traverse((o) => {
-      if (replaceRocks && o.userData.proceduralRock) o.visible = false;
-      if (replaceLamps && o.userData.proceduralLampHead) o.visible = false;
-      if (replaceLamps && o.userData.lampPole) { o.scale.y = 3.1 / 3.6; o.position.y = 3.1 / 2; }
-    });
   }
 
   /**
@@ -412,7 +385,6 @@ export class World {
    * sacados de una foto de la propia sala desde el centro.
    */
   private lightRoom() {
-    this.env.group.visible = false;
     this.scene.background = new THREE.Color(0x04070f);
     this.hemi.color.set(0xeef3ff);
     this.hemi.groundColor.set(0x5e7bc8);
@@ -437,7 +409,6 @@ export class World {
     const v = buildIslas(this.renderer, this.scene, this.quality, assets);
     this.islas = v;
     this.scene.add(v.group);
-    this.env.group.visible = false;
     const L = v.light;
     this.sunDir.copy(L.dir);
     this.sun.color.copy(L.color);
@@ -458,7 +429,6 @@ export class World {
     const v = buildCastillo(this.renderer, this.scene, this.quality, assets);
     this.castle = v;
     this.scene.add(v.group);
-    this.env.group.visible = false;
     const L = v.light;
     this.sunDir.copy(L.dir);
     this.sun.color.copy(L.color);
@@ -479,7 +449,6 @@ export class World {
     const v = buildEstacion(this.renderer, this.scene, this.quality, assets);
     this.orbital = v;
     this.scene.add(v.group);
-    this.env.group.visible = false;
     const L = v.light;
     this.sunDir.copy(L.dir);
     this.sun.color.copy(L.color);
@@ -511,7 +480,6 @@ export class World {
     root.scale.setScalar(m.scale);
     root.position.y = m.groundOffset;
     const shadows = this.quality !== "low";
-    const sunset = true;
     for (const name of m.hide ?? []) { const o = root.getObjectByName(name); if (o) o.visible = false; }
     root.traverse((o) => {
       const mesh = o as THREE.Mesh;
@@ -524,7 +492,7 @@ export class World {
         if (sm.map) sm.map.anisotropy = 8;
         // Lámparas encendidas y ventanas con algo de luz interior
         if (/^(Lights|LampPosts)/i.test(sm.name)) { sm.emissive = new THREE.Color(0xffc27a); sm.emissiveIntensity = /^Lights/i.test(sm.name) ? 2.5 : 0.25; }
-        if (/Windows/i.test(sm.name)) { sm.emissive = new THREE.Color(0x4a3418); sm.emissiveIntensity = sunset ? 0.18 : 0.55; sm.emissiveMap = sm.map; }
+        if (/Windows/i.test(sm.name)) { sm.emissive = new THREE.Color(0x4a3418); sm.emissiveIntensity = 0.18; sm.emissiveMap = sm.map; }
         // Vallas, rejas, cables y carteles usan el canal alfa de la textura: recorte nítido
         // (también proyecta sombras con su forma) en lugar de mezcla, que se ordena mal.
         if (sm.transparent || sm.alphaTest > 0) {
@@ -609,31 +577,20 @@ export class World {
       this.hemi.color.set(0xa8b8d8);
       this.hemi.groundColor.set(0x4a3a30);
       this.hemi.intensity = 0.35;
-      this.env.group.visible = false;
     } catch (e) {
-      console.warn("Sin cielo de atardecer; se usa la noche.", e);
+      console.warn("Sin cielo de atardecer; queda un cielo liso.", e);
+      this.scene.background = new THREE.Color(0xc9a88a);
+      this.scene.fog = new THREE.FogExp2(0xc9a88a, 0.0024);
+      this.hemi.intensity = 2;
     }
   }
 
-  /** Luces de la ampliación: focos del patio (solo brillo) y tubos del hangar (luces reales). */
+  /** Focos del patio de la ampliación (solo brillo: al atardecer recién se encienden). */
   private addExpansionLights() {
     const e = this.mapDef.expansion;
     if (!e) return;
-    const max = this.quality === "high" ? 10 : this.quality === "medium" ? 6 : 0;
-    const glowTex = softSprite("rgba(255,214,150,0.6)");
-    let n = 0;
-    const glows = new GlowBatch(glowTex);
-    for (const [x, y, z, kind] of e.lights) {
-      if (kind !== 2) {
-        // al atardecer los focos recién se encienden: brillo suave
-        glows.add(new THREE.Vector3(x, y - 0.3, z), kind === 1 ? 2.6 : 1.4, 0.4);
-        continue;
-      }
-      if (n++ >= max) continue;
-      const l = new THREE.PointLight(0xdfe9ff, 110, 30, 1.5);
-      l.position.set(x, y - 1.2, z);
-      this.scene.add(l);
-    }
+    const glows = new GlowBatch(softSprite("rgba(255,214,150,0.6)"));
+    for (const [x, y, z, kind] of e.lights) glows.add(new THREE.Vector3(x, y - 0.3, z), kind === 1 ? 2.6 : 1.4, 0.4);
     const batch = glows.build();
     if (batch) this.scene.add(batch);
   }
@@ -669,23 +626,8 @@ export class World {
     this.camera.updateProjectionMatrix();
   }
 
-  /** Luz ambiental y reflejos a partir de una foto HDR de cielo nocturno (Poly Haven, CC0). */
-  private async loadSkyLight(url: string) {
-    try {
-      const hdr = await new HDRLoader().loadAsync(url);
-      hdr.mapping = THREE.EquirectangularReflectionMapping;
-      const pmrem = new THREE.PMREMGenerator(this.renderer);
-      this.scene.environment = pmrem.fromEquirectangular(hdr).texture;
-      this.scene.environmentIntensity = 0.9;
-      hdr.dispose();
-      pmrem.dispose();
-    } catch (e) {
-      console.warn("Sin HDRI; se usa la luz del cielo generado.", e);
-    }
-  }
-
   /**
-   * Escena aparte para el arma: luz de estudio suave con un toque frío de luna,
+   * Escena aparte para el arma: luz de estudio suave con un toque frío,
    * para que los materiales se vean como en el visor 3D. Además el arma nunca
    * atraviesa las paredes, porque se dibuja encima del mundo.
    */
@@ -837,8 +779,7 @@ export class World {
 
   render(dt: number, view: { speed: number; onGround: boolean; lookDX: number; lookDY: number; reloading: boolean; alive: boolean; aiming: boolean; ads?: boolean; sprinting?: boolean; sliding?: number; reloadSeconds?: number }) {
     this.time += dt;
-    this.env.update(dt, this.time, this.camera.position);
-    this.expansion?.update(this.time, this.camera);
+    this.expansion?.update(this.camera);
     this.room?.update(this.time, this.camera);
     this.islas?.update(this.time, dt, this.camera);
     this.castle?.update(this.time, dt, this.camera);
@@ -851,9 +792,6 @@ export class World {
       this.sun.target.position.set(tx, 0, tz);
       this.sun.position.copy(this.sunDir).multiplyScalar(150).add(this.sun.target.position);
     }
-    if (this.map.dome) this.map.dome.rotation.y += dt * 0.02;
-    const blink = Math.sin(this.time * 3) > 0.2;
-    for (const b of this.map.blinkers) b.visible = blink;
     for (const v of this.map.pickups.values()) {
       v.item.rotation.y += dt * 1.4;
       v.item.position.y = v.baseY + Math.sin(this.time * 2.2) * 0.07;
