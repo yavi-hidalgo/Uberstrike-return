@@ -1,9 +1,7 @@
-// Trazadoras: cada tipo de arma deja un rastro distinto.
-//  - bullet / pellet: un destello corto que viaja del cañón al impacto.
-//  - vapor: la bala del francotirador y, detrás, una estela pálida que tarda en disiparse.
-//  - bolt: proyectil de energía de color, más lento y brillante.
-//  - beam: rayo instantáneo que se apaga enseguida (escopeta de energía).
-//  - rail: rayo grueso con núcleo blanco que se va afinando (cañón de riel).
+// Trazadoras: cada tipo de arma deja un rastro distinto, del color de su signo.
+//  - bolt: proyectil de energía brillante que viaja del cañón al impacto (rifles).
+//  - beam: rayo instantáneo que se apaga enseguida (escopetas).
+//  - rail: rayo grueso con núcleo blanco que se va afinando (francotiradores).
 import * as THREE from "three";
 import type { WeaponFx } from "./fx";
 
@@ -61,18 +59,12 @@ export class Tracers {
     const dist = dir.length();
     if (dist < 0.05) { onArrive?.(); return; }
     dir.divideScalar(dist);
-    const color = fx.energy ? fx.color : 0xffe2a8;
+    const color = fx.color;
     const moving = (streak: number, speed: number, width: number, opacity: number, c = color, arrive = onArrive) =>
       this.push({ from, dir, dist, streak: Math.min(streak, dist), speed, width, opacity, color: c, life: dist / speed + 0.02, onArrive: arrive });
     const fixed = (life: number, width: number, opacity: number, c = color) =>
       this.push({ from, dir, dist, streak: 0, speed: 0, width, opacity, color: c, life });
     switch (fx.tracer) {
-      case "bullet": moving(9, 320, fx.width, 0.9); break;
-      case "pellet": moving(3.5, 210, fx.width, 0.75); break;
-      case "vapor":
-        moving(14, 520, fx.width, 1);
-        fixed(0.75, 0.016, 0.3, 0xdde6f0);
-        break;
       case "bolt":
         moving(4.5, 150, fx.width, 1);
         moving(1.2, 150, fx.width * 0.45, 1, 0xffffff, undefined); // núcleo blanco

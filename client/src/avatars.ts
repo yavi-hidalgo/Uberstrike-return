@@ -154,7 +154,7 @@ export class Avatar {
   }
 
   /** Muere: con `push` el cuerpo cae por física empujado por el golpe; si no, se inclina y cae. */
-  die(push?: { push: THREE.Vector3; at: number; blast: boolean }) {
+  die(push?: { push: THREE.Vector3; at: number }) {
     // el cuerpo queda en el suelo hasta que reaparece
     this.dyingUntil = performance.now() + RESPAWN_MS + 1500;
     this.tag.visible = false;

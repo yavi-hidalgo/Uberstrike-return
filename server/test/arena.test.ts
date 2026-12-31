@@ -1,13 +1,13 @@
 // Pruebas de integración: levantan un servidor real y conectan clientes por WebSocket.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { Server, matchMaker } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { Client, type Room } from "colyseus.js";
 import { ArenaRoom, INTERMISSION_MS, REMATCH_DELAY_MS } from "../src/ArenaRoom";
 import { DT, KEY, MOVE_SPEED, SWITCH_TICKS, VISIBILITY_GRACE_MS } from "../../shared/src/constants";
-import { CATEGORY_NAMES, COMBO_TICKS, Combo, DEFAULT_PRIMARY, DEFAULT_PRIMARY2, GOLPES, HOJA, HOJA_ID, HOJA_SLOT, SLOT_COUNT, WEAPON_MODELS, ZODIACO, hojaName, slotStatsOf, weaponStats } from "../../shared/src/weapons";
+import { CATEGORY_NAMES, COMBO_TICKS, Combo, DEFAULT_PRIMARY, DEFAULT_PRIMARY2, GOLPES, HOJA, HOJA_ID, HOJA_SLOT, SLOT_COUNT, ZODIACO, hojaName, slotStatsOf, weaponStats } from "../../shared/src/weapons";
 import { SKINS } from "../../shared/src/gear";
 import { BotBrain } from "../src/bots";
 import { modoDe } from "../../shared/src/modos";
@@ -146,7 +146,6 @@ test("disparo autoritativo: el servidor calcula el impacto y la muerte", async (
   assert.ok(Math.hypot(...push) > 1.5 && Math.hypot(...push) <= 8, `empujón ${push}`);
   assert.ok(push[0] * (pb.move.x - pa.move.x) + push[2] * (pb.move.z - pa.move.z) > 0, "empuja alejándolo del tirador");
   assert.ok(kill!.msg.at > 0.2 && kill!.msg.at < 2, `altura ${kill!.msg.at}`);
-  assert.equal(kill!.msg.blast, false);
   assert.equal(pb.alive, false);
   // el radar de quien recibe el daño marca desde dónde le dispararon (y solo a él)
   const dmg = b.events.find((e) => e.type === "damaged");
@@ -229,10 +228,10 @@ test("cambio de arma y escopeta semiautomática: mantener el gatillo dispara sol
 });
 
 test("dos armas: la tecla 2 saca la segunda y cada una tiene su cargador", async () => {
-  const a = await join("Doble", undefined, { primary: "f32fe06215", primary2: "3a5f98f75e" }); // AR-181 y SMG-M32
+  const a = await join("Doble", undefined, { primary: "leo", primary2: "acuario" });
   const p = serverPlayer(a);
-  assert.deepEqual(p.loadout, ["f32fe06215", "3a5f98f75e"]);
-  const smg = weaponStats("3a5f98f75e");
+  assert.deepEqual(p.loadout, ["leo", "acuario"]);
+  const segunda = weaponStats("acuario");
   Object.assign(p.move, { x: -27, y: 0, z: -12, vy: 0, onGround: true });
   let seq = 1;
   a.room.send("input", { seq: seq++, keys: KEY.WEAPON2, yaw: 0, pitch: 0 });
@@ -247,7 +246,7 @@ test("dos armas: la tecla 2 saca la segunda y cada una tiene su cargador", async
   }
   a.room.send("input", { seq: seq++, keys: 0, yaw: 0, pitch: 0 });
   await sleep(200);
-  assert.ok(p.ammo[1] < smg.magazine, "la segunda gasta su cargador");
+  assert.ok(p.ammo[1] < segunda.magazine, "la segunda gasta su cargador");
   assert.equal(p.ammo[0], weaponStats(p.loadout[0]).magazine, "la primera no se toca");
   await a.room.leave();
 });
@@ -257,25 +256,26 @@ test("armas zodiacales: las doce con su tipo, sus reglas y todos sus archivos", 
   assert.equal(ZODIACO.length, 12);
   const assets = new URL("../../client/public/assets/", import.meta.url);
   for (const [tipo, ids] of Object.entries(TIPOS)) {
-    // lo que pega una por segundo se queda entre la más floja y la más fuerte de su tipo
+    // todas las de un tipo pegan parecido por segundo: ninguna se aleja más de un 6 % de la media
     const fuerza = (id: string) => { const s = weaponStats(id); return (s.damage * s.pellets) / s.fireIntervalTicks; };
-    const resto = WEAPON_MODELS.filter((m) => m.category === tipo && !m.lema).map((m) => fuerza(m.id));
+    const media = ids.reduce((n, id) => n + fuerza(id), 0) / ids.length;
     for (const id of ids) {
       const m = ZODIACO.find((x) => x.id === id);
       assert.equal(m?.category, tipo, id);
       assert.ok(m!.lema, `${id} sin lema`);
-      // un 2 % de margen: el daño y los tiempos van en números enteros
-      assert.ok(fuerza(id) >= Math.min(...resto) * 0.98 && fuerza(id) <= Math.max(...resto) * 1.02, `${id} desequilibrada: ${fuerza(id)}`);
+      assert.ok(Math.abs(fuerza(id) / media - 1) < 0.06, `${id} desequilibrada: ${fuerza(id)} (media ${media})`);
       for (const f of [`weapons/${id}.glb`, `weapons/${id}-lejos.glb`, ...["cas", "isl", "est"].map((l) => `ui/miras/${id}-${l}.webp`)]) assert.ok(existsSync(new URL(f, assets)), `falta ${f}`);
     }
   }
+  // y no queda ningún modelo de las armas de antes
+  assert.deepEqual(readdirSync(new URL("weapons/", assets)).sort(), ZODIACO.flatMap((m) => [`${m.id}.glb`, `${m.id}-lejos.glb`]).sort());
   assert.ok(weaponStats("libra").scope && weaponStats("libra").zoomFov > weaponStats("geminis").zoomFov, "Libra aumenta menos que un francotirador");
 });
 
 test("equipamiento: el servidor rechaza armas inventadas y las que ya no están en el juego", async () => {
-  const a = await join("Tramposo", undefined, { primary: "arma_inventada", primary2: "32838f1430", secondary: "32838f1430", melee: "778d3dfe4c" });
+  const a = await join("Tramposo", undefined, { primary: "arma_inventada", primary2: "f32fe06215", secondary: "32838f1430", melee: "778d3dfe4c" });
   const p = serverPlayer(a);
-  assert.deepEqual(p.loadout, [DEFAULT_PRIMARY, DEFAULT_PRIMARY2], "arma desconocida o quitada (una pistola) -> la predeterminada");
+  assert.deepEqual(p.loadout, [DEFAULT_PRIMARY, DEFAULT_PRIMARY2], "arma desconocida o quitada (un rifle de antes) -> la predeterminada");
   // la tecla 4 de antes (bit 8192) ya no cambia de arma
   a.room.send("input", { seq: 1, keys: 8192, yaw: 0, pitch: 0 }); await sleep(120);
   assert.equal(p.weapon, 0);
@@ -289,10 +289,10 @@ test("equipamiento: el servidor rechaza armas inventadas y las que ya no están 
 });
 
 test("escopeta: un disparo lanza varios perdigones y suma su daño", async () => {
-  const a = await join("Escopetero", undefined, { primary: "6db0ad4764" }); // Remington 870
+  const a = await join("Escopetero", undefined, { primary: "piscis" });
   const b = await join("Blanco2", a.room.roomId);
   const pa = serverPlayer(a), pb = serverPlayer(b);
-  const sg = weaponStats("6db0ad4764");
+  const sg = weaponStats("piscis");
   assert.equal(sg.pellets, 8);
   Object.assign(pa.move, { x: -27, y: 0, z: -12, vy: 0, onGround: true });
   Object.assign(pb.move, { x: -27, y: 0, z: -9, vy: 0, onGround: true }); // a 3 m
@@ -341,15 +341,13 @@ test("mapas: cada mapa tiene su propia partida", async () => {
   await f.leave(); await s2.leave();
 });
 
-test("el daño baja con la distancia según el arma, y las de energía casi no lo pierden", async () => {
+test("con la distancia el daño baja un 10 % como mucho; apuntar cierra la mira y correr o disparar la abre", async () => {
   const { damageFalloff, weaponStats, effectiveSpread } = await import("../../shared/src/weapons");
-  const rifle = weaponStats("f32fe06215"), smg = weaponStats("2e9bf75870"), shotgun = weaponStats("6db0ad4764");
-  const sniper = weaponStats("bf79b7f1d4"), energy = weaponStats("2d0d341097");
+  const rifle = weaponStats("aries"), sniper = weaponStats("geminis");
   assert.equal(damageFalloff(rifle, 10), 1);
-  assert.ok(damageFalloff(smg, 40) < damageFalloff(rifle, 40), "el subfusil pierde daño antes que el rifle");
-  assert.ok(damageFalloff(shotgun, 30) < 0.3, "la escopeta casi no hace daño de lejos");
+  assert.ok(damageFalloff(rifle, 60) < 1 && damageFalloff(rifle, 60) > damageFalloff(rifle, 110), "el rifle va perdiendo daño");
+  for (const m of ZODIACO) assert.ok(damageFalloff(weaponStats(m.id), 110) >= 0.9, m.id);
   assert.equal(damageFalloff(sniper, 200), 1);
-  assert.ok(energy.energy && damageFalloff(energy, 110) >= 0.9, "las armas de energía mantienen el daño");
   // Apuntar cierra la mira; correr y disparar en ráfaga la abren
   const still = { aiming: false, bloom: 0, speed: 0, onGround: true };
   assert.ok(effectiveSpread(rifle, { ...still, aiming: true }) < effectiveSpread(rifle, still));
@@ -426,8 +424,8 @@ test("contenedores abiertos: se entra por la hoja abierta y el fondo detiene las
 });
 
 test("el catálogo solo tiene armas de fuego: la hoja no se elige, la llevan todos", () => {
-  assert.deepEqual(Object.keys(CATEGORY_NAMES).sort(), ["cannon", "rifle", "shotgun", "smg", "sniper"]);
-  for (const m of WEAPON_MODELS) {
+  assert.deepEqual(Object.keys(CATEGORY_NAMES).sort(), ["rifle", "shotgun", "sniper"]);
+  for (const m of ZODIACO) {
     assert.ok(m.category in CATEGORY_NAMES, m.name);
     const w = weaponStats(m.id);
     assert.ok(w.magazine > 0 && w.reloadTicks > 0 && w.range > 20 && !w.melee, m.name);
@@ -539,36 +537,6 @@ test("bot sin balas y con el rival encima: saca la hoja, va a por él y luego re
   assert.ok(piensa(6000) & KEY.WEAPON1, "lejos vuelve a su arma");
   me.weapon = 0;
   assert.ok(piensa(6100) & KEY.RELOAD, "y recarga");
-});
-
-test("cañón de cohetes: el proyectil viaja, explota y hace daño en área (también a su dueño)", async () => {
-  const a = await join("Artillero", undefined, { primary: "bf7d92ee04" }); // bazuca
-  const b = await join("Blanco4", a.room.roomId);
-  const pa = serverPlayer(a), pb = serverPlayer(b);
-  const rk = weaponStats("bf7d92ee04");
-  assert.ok(rk.projectile && rk.projectile.radius > 3);
-  Object.assign(pa.move, { x: -27, y: 0, z: -14, vy: 0, onGround: true, vx: 0, vz: 0 });
-  Object.assign(pb.move, { x: -27.3, y: 0, z: -5, vy: 0, onGround: true, vx: 0, vz: 0 }); // a 9 m
-  await sleep(400);
-  // dispara al suelo delante del rival (cae ~1.5 m antes): yaw PI = hacia +z; un poco hacia abajo
-  a.room.send("input", { seq: 1, keys: KEY.FIRE, yaw: Math.PI, pitch: -0.2 });
-  await sleep(150);
-  assert.ok(a.events.find((e) => e.type === "proj"), "todos reciben el aviso del proyectil");
-  assert.equal(pb.hp, 100, "el cohete tarda en llegar: todavía no hay daño");
-  await sleep(700);
-  const boom = b.events.find((e) => e.type === "boom");
-  assert.ok(boom, "debe explotar");
-  assert.ok(pb.hp < 100 && pb.hp > 100 - rk.projectile!.splash, `daño en área parcial (vida ${pb.hp})`);
-  assert.equal(pa.hp, 100, "a 7 m la explosión no alcanza al tirador");
-  // disparo a los pies: el tirador se hace daño (la mitad)
-  await sleep(1300);
-  a.room.send("input", { seq: 2, keys: 0, yaw: Math.PI, pitch: -1.4 });
-  await sleep(100);
-  a.room.send("input", { seq: 3, keys: KEY.FIRE, yaw: Math.PI, pitch: -1.4 });
-  await sleep(500);
-  assert.ok(pa.hp < 100 && pa.hp >= 100 - Math.ceil(rk.projectile!.splash / 2), `el propio cohete hiere a su dueño (vida ${pa.hp})`);
-  await a.room.leave();
-  await b.room.leave();
 });
 
 test("aspecto: se elige uno de los cuatro dioses; lo demás cae en el de siempre y no suma vida", async () => {

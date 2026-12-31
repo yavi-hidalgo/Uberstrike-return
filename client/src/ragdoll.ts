@@ -23,8 +23,6 @@ export interface RagdollPush {
   push: THREE.Vector3;
   /** Altura del impacto sobre los pies (m). */
   at: number;
-  /** Explosión: empuja todo el cuerpo. */
-  blast: boolean;
   /** Velocidad que llevaba el jugador (m/s). */
   vel: THREE.Vector3;
 }
@@ -166,14 +164,9 @@ export class Ragdoll {
     for (let i = 0; i < N; i++) {
       const h = this.v(i).y - feet;
       v.copy(vel);
-      if (push.blast) {
-        // explosión: todo el cuerpo sale despedido, la parte de arriba un poco más (gira en el aire)
-        v.addScaledVector(push.push, 0.8 + 0.35 * (h / 1.8));
-      } else {
-        // disparo: empuja sobre todo la zona donde dio
-        const k = Math.exp(-(((h - push.at) / 0.45) ** 2));
-        v.addScaledVector(push.push, 0.25 + 0.95 * k);
-      }
+      // empuja sobre todo la zona donde dio
+      const k = Math.exp(-(((h - push.at) / 0.45) ** 2));
+      v.addScaledVector(push.push, 0.25 + 0.95 * k);
       // un poco de azar para que no caigan todos igual
       v.x += (Math.random() - 0.5) * 0.3; v.z += (Math.random() - 0.5) * 0.3;
       // las rodillas ceden hacia delante: el cuerpo se desploma en vez de caer rígido como una tabla

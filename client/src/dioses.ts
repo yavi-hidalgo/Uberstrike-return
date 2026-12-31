@@ -11,7 +11,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { cierra, comodo, mide, MUNECA, orienta, PULGAR, type Medida } from "./mano";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { DEFAULT_SKIN, SKINS } from "../../shared/src/gear";
-import { gripPoints, puntoBajo } from "./agarre";
+import { puntosAgarre } from "./agarre";
 import { cargaFilo, creaFilo, Estela, type Filo } from "./filo";
 import { cicloCorre, DURA, MUESTRAS, NR, pliegue, VELOCIDAD } from "./carrera";
 import { ATAQUES, corte, curvasDe, GUARDIA_PLANA, NC, type Ataque } from "./golpes";
@@ -53,9 +53,8 @@ export interface Movimiento {
 }
 
 // ---------- Datos de cada dios ----------
-export type TipoArma = "nada" | "ak" | "rail" | "hoja";
-/** Agarres de las armas de fuego. */
-export type ArmaLarga = "ak" | "rail";
+/** Con las manos vacías, con un arma (`ak`) o con la hoja. */
+export type TipoArma = "nada" | "ak" | "hoja";
 type Conjunto = "corre" | "quieto" | "apunta";
 interface CrudoArriba { dur: number; vel: number; e: number; dedos: [number[], number[]]; corre: number[]; quieto: number[]; apunta?: number[]; arma?: Partial<Record<Conjunto, number[]>>; izq?: Partial<Record<Conjunto, number[]>>; tronco?: number[] }
 interface Crudo {
@@ -81,19 +80,8 @@ interface Plantilla {
 const NA = 43, NB = 30;
 /** Dónde empiezan los giros dentro de cada cuadro. */
 const GA = [3, 7, 11, 15, 19, 23, 27, 31, 35, 39], GB = [3, 7, 11, 18, 22, 26];
-/**
- * Armas con las que se resolvieron los agarres: su empuñadura y, desde ella, dónde apoya la palma izquierda
- * (`palma`: a qué distancia hacia la boca se busca; `y`, `z`: el apoyo encontrado en esa arma).
- */
-export const REF: Record<ArmaLarga, { grip: THREE.Vector3; palma: number; y: number; z: number }> = {
-  ak: { grip: new THREE.Vector3(0, -0.0297, 0.1781), palma: -0.3563, y: 0.0685, z: -0.3602 },
-  rail: { grip: new THREE.Vector3(0, -0.0631, 0.1094), palma: -0.375, y: 0.0116, z: -0.3698 },
-};
-
-/** Con qué agarre se lleva un arma: las largas con la empuñadura adelantada y sin gatillo a la vista (cañones) van como el fusil de riel. */
-export function tipoAgarre(pts: { grip: THREE.Vector3; stock: THREE.Vector3; hueco: THREE.Vector3 | null }): ArmaLarga {
-  return !pts.hueco && pts.stock.z - pts.grip.z > 0.4 ? "rail" : "ak";
-}
+/** El arma con la que se resolvió la postura de las manos: su empuñadura y, desde ella, dónde apoyaba la palma izquierda (`y`, `z`). */
+export const REF = { grip: new THREE.Vector3(0, -0.0297, 0.1781), y: 0.0685, z: -0.3602 };
 
 /** Cuánto se cierran los dedos de la mano izquierda según lo grueso que es el guardamanos (0 = como en el fusil, 1 = puño). */
 export const cierre = (alto: number) => Math.min(1, Math.max(0, (0.075 - alto) / 0.04));
@@ -131,7 +119,7 @@ async function carga(id: string): Promise<Plantilla> {
   const abajo: Record<string, Ciclo> = {};
   for (const [k, c] of Object.entries(crudo.abajo)) abajo[k] = { n: c.n, d: f32(c.d, 1e4), f: f32(c.f, 1e3) };
   const arriba = {} as Plantilla["arriba"];
-  for (const k of ["nada", "ak", "rail", "hoja"] as const) {
+  for (const k of ["nada", "ak", "hoja"] as const) {
     const a = crudo.arriba[k];
     const tres = (o?: Partial<Record<Conjunto, number[]>>) => (o ? { corre: f32(o.corre!, 1e4), quieto: f32(o.quieto!, 1e4), apunta: f32((o.apunta ?? o.quieto)!, 1e4) } : null);
     arriba[k] = { dur: a.dur, vel: a.vel, e: a.e, dedos: [f32(a.dedos[0], 1e4), f32(a.dedos[1], 1e4)], corre: f32(a.corre, 1e4), quieto: f32(a.quieto, 1e4), apunta: f32(a.apunta ?? a.quieto, 1e4), arma: tres(a.arma), izq: tres(a.izq), tronco: a.tronco ? f32(a.tronco, 1e4) : null };
@@ -173,8 +161,8 @@ function naturales(p: Plantilla) {
     const n = d.dot(L.nud), a = comodo(Math.atan2(d.dot(L.palma), n), MUNECA.dorso, MUNECA.palma), b = comodo(Math.atan2(-d.dot(L.pul), n), MUNECA.pulgar, MUNECA.menique);
     return Q().setFromUnitVectors(L.nud.clone().addScaledVector(L.palma, Math.tan(a)).addScaledVector(L.pul, -Math.tan(b)).normalize(), d);
   };
-  for (const t of ["ak", "rail"] as const) for (const c of ["quieto", "corre", "apunta"] as const) {
-    const A = p.arriba[t], b = A[c], arma = A.arma![c], izq = A.izq![c], [D, I] = lados, N = b.length / NB;
+  for (const c of ["quieto", "corre", "apunta"] as const) {
+    const A = p.arriba.ak, b = A[c], arma = A.arma![c], izq = A.izq![c], [D, I] = lados, N = b.length / NB;
     // al sostener el arma el codo derecho no pasa de la altura de la muñeca (tapaba la cara)
     if (c !== "corre") {
       lee(D, b, 0);
@@ -384,17 +372,17 @@ function manosDe(p: Plantilla): Medida[] {
 }
 const pedidos = new Map<string, ((a: Ajuste) => void)[]>();
 /** Resuelve en dos ratos (derecha e izquierda) cómo cierra las manos este dios sobre el arma `o`, y avisa. */
-function ajuste(clave: string, p: Plantilla, tipo: ArmaLarga, o: THREE.Object3D, izqMueve: THREE.Vector3, hueco: THREE.Vector3 | null, listo: (a: Ajuste) => void) {
+function ajuste(clave: string, p: Plantilla, o: THREE.Object3D, izqMueve: THREE.Vector3, hueco: THREE.Vector3, listo: (a: Ajuste) => void) {
   const ya = pedidos.get(clave);
   if (ya) { ya.push(listo); return; }
   pedidos.set(clave, [listo]);
-  const A = p.arriba[tipo], arma = A.arma!.quieto, izq = A.izq!.quieto, escala = 1 / A.e, paso = 0.007, a: Ajuste = { der: [], izq: [], mueve: V(), izqMueve };
+  const A = p.arriba.ak, arma = A.arma!.quieto, izq = A.izq!.quieto, escala = 1 / A.e, paso = 0.007, a: Ajuste = { der: [], izq: [], mueve: V(), izqMueve };
   const eje = (v: THREE.Vector3, k: number, q: THREE.Quaternion) => v.clone().multiplyScalar(k).applyQuaternion(q);
   const fin = () => { ajustes.set(clave, a); pedidos.get(clave)!.forEach((f) => f(a)); pedidos.delete(clave); };
   enRatos(() => {
     // la mano vista desde el arma
     const m = manosDe(p)[0], q = Q().fromArray(arma, 3).normalize().invert(), w = V().fromArray(arma).multiplyScalar(-escala).applyQuaternion(q), w0 = w.clone();
-    a.der = cierra(o, m, w, q, escala, { aparta: eje(m.palma, -1, q), desde: 0.03, hasta: 0.03, palma: true, paso, corre: [eje(m.nud, 0.02, q), eje(m.pul, 0.02, q)], pulgar: PULGAR[0], gatillo: REF[tipo].grip, hueco: hueco && hueco.clone().add(REF[tipo].grip) });
+    a.der = cierra(o, m, w, q, escala, { aparta: eje(m.palma, -1, q), desde: 0.03, hasta: 0.03, palma: true, paso, corre: [eje(m.nud, 0.02, q), eje(m.pul, 0.02, q)], pulgar: PULGAR[0], gatillo: REF.grip, hueco: hueco.clone().add(REF.grip) });
     a.mueve.copy(w).sub(w0); o.position.sub(a.mueve);
     izqMueve.addScaledVector(a.mueve, -A.e);
     enRatos(() => {
@@ -740,25 +728,20 @@ class Dios implements Character {
     this.sujeta?.removeFromParent();
     this.sujeta = null;
     if (!o) { this.tipo = "nada"; this.dedos(); return; }
-    const pts = gripPoints(o), tipo = tipoAgarre(pts);
-    this.tipo = tipo; this.dedos();
-    const A = this.p.arriba[tipo], ref = REF[tipo];
-    // la palma izquierda va bajo el guardamanos de esta arma (sin meterse en el cargador)
-    const s = puntoBajo(o, pts.grip.z + ref.palma, pts.grip, tipo, 0.09);
-    this.izqMueve.set(0, s.y - pts.grip.y - ref.y, s.z - pts.grip.z - ref.z).multiplyScalar(A.e);
-    this.dedos(cierre(s.alto));
+    const { grip, hueco, palma } = puntosAgarre(o), A = this.p.arriba.ak;
+    this.tipo = "ak"; this.dedos();
+    // la palma izquierda va bajo el guardamanos de esta arma
+    this.izqMueve.set(0, palma.y - grip.y - REF.y, palma.z - grip.z - REF.z).multiplyScalar(A.e);
+    this.dedos(cierre(palma.alto));
     // `sujeta` mira a +Z (así espera el arma la caída por física); dentro, el arma con su cañón a -Z
     const g = new THREE.Group(), vuelta = new THREE.Group();
     vuelta.quaternion.copy(MEDIA); g.scale.setScalar(A.e);
-    o.position.copy(ref.grip).sub(pts.grip);
+    o.position.copy(REF.grip).sub(grip);
     o.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.frustumCulled = true; } });
     // los dedos, a la medida de esta arma: la primera vez se calcula en un rato libre
-    const id = o.userData.weaponId as string | undefined;
-    if (id) {
-      const clave = `${this.p.id}|${id}`, listo = ajustes.get(clave);
-      if (listo) this.ajusta(listo, o);
-      else ajuste(clave, this.p, tipo, o.clone(), this.izqMueve.clone(), pts.hueco && pts.hueco.sub(pts.grip), (a) => { if (this.sujeta === g && !this.rag) this.ajusta(a, o); });
-    }
+    const clave = `${this.p.id}|${o.userData.weaponId as string}`, listo = ajustes.get(clave);
+    if (listo) this.ajusta(listo, o);
+    else ajuste(clave, this.p, o.clone(), this.izqMueve.clone(), hueco.sub(grip), (a) => { if (this.sujeta === g && !this.rag) this.ajusta(a, o); });
     vuelta.add(o); g.add(vuelta); this.h.ManoD.add(g); this.sujeta = g;
   }
   private ajusta(a: Ajuste, o: THREE.Object3D) {

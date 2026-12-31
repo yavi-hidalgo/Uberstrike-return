@@ -90,11 +90,10 @@ test("Colaborativo: entre compañeros no hay daño, a los bots sí, y se ven sie
   await dispara(a, 30);
   assert.equal(pb.hp, 100, "el compañero no pierde vida");
   assert.equal(a.hits.length, 0);
-  // con la hoja y con una explosión tampoco
+  // con la hoja tampoco
   await dispara(a, 14, KEY.WEAPON3);
   Object.assign(pa.move, { x: -27, y: 0, z: -5.5 });
   await dispara(a, 20);
-  sala(a).explode({ id: 1, owner: pa, slot: 0, w: { damage: 90, projectile: { splash: 80, radius: 4 } } }, pb.move.x, 1, pb.move.z, pb, 0, 1, 0);
   assert.equal(pb.hp, 100);
   // detrás de una pared, el compañero sigue llegando y un rival no
   const pared = MAPS.observatory.boxes.find((o) => o.max[1] > 3 && o.max[0] - o.min[0] > 4 && o.min[1] < 0.5)!;

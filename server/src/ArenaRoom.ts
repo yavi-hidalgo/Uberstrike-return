@@ -18,7 +18,7 @@ import {
   type InputCmd, type MoveState,
 } from "../../shared/src/physics";
 import type {
-  BoomMsg, DamagedMsg, HitMsg, KillMsg, OtherSnapshot, PickedMsg, PickupsMsg, ProjMsg, RosterMsg, ShotMsg, SwingMsg,
+  DamagedMsg, HitMsg, KillMsg, OtherSnapshot, PickedMsg, PickupsMsg, RosterMsg, ShotMsg, SwingMsg,
   SnapshotMsg, WelcomeMsg,
 } from "../../shared/src/protocol";
 
@@ -33,7 +33,7 @@ const MAX_REWIND_TICKS = 9; // nunca se retrocede más de ~300 ms
 
 interface PastPos { tick: number; x: number; y: number; z: number; alive: boolean; /** deslizándose (más bajo) */ low?: boolean }
 /** Empujón del golpe que mata (para la caída del cuerpo en los clientes). */
-interface Push { v: [number, number, number]; at: number; blast: boolean }
+interface Push { v: [number, number, number]; at: number }
 /** El vector con la longitud dada (cero si no tiene dirección). */
 function scaled(v: [number, number, number], len: number): [number, number, number] {
   const l = Math.hypot(v[0], v[1], v[2]);
@@ -72,7 +72,7 @@ class Player {
   // Estadísticas de la partida (se reinician al empezar la siguiente)
   headshots = 0;
   damageDealt = 0;
-  /** Disparos con armas de fuego y cañones, y cuántos dieron a alguien. */
+  /** Disparos y cuántos dieron a alguien. */
   shots = 0;
   hits = 0;
   streak = 0;
@@ -450,7 +450,6 @@ export class ArenaRoom extends Room {
       if (p.history.length > HISTORY_TICKS) p.history.shift();
     }
 
-    this.updateProjectiles();
     this.updatePickups(now);
 
     this.sendSnapshots(now);
@@ -468,7 +467,7 @@ export class ArenaRoom extends Room {
       p.drownTicks++;
       if (p.drownTicks >= TICK_RATE) {
         p.drownTicks = 0;
-        this.applyDamage(p, p, DROWN_DAMAGE, false, { v: [0, 0.5, 0], at: 1.2, blast: false }, true);
+        this.applyDamage(p, p, DROWN_DAMAGE, false, { v: [0, 0.5, 0], at: 1.2 });
         if (!p.alive) return;
       }
     } else p.drownTicks = 0;
@@ -511,8 +510,7 @@ export class ArenaRoom extends Room {
     if (trigger && p.fireCooldown === 0 && p.reloadTicks === 0 && p.switchTicks === 0 && p.ammo[p.weapon] > 0) {
       p.ammo[p.weapon]--;
       p.fireCooldown = w.fireIntervalTicks;
-      if (w.projectile) this.launch(p);
-      else this.fire(p, (cmd.keys & KEY.AIM) !== 0);
+      this.fire(p, (cmd.keys & KEY.AIM) !== 0);
       p.bloom = Math.min(1, p.bloom + w.bloom);
       if (p.ammo[p.weapon] === 0) p.reloadTicks = w.reloadTicks;
     }
@@ -585,13 +583,12 @@ export class ArenaRoom extends Room {
     for (const [victim, { damage, headshot, dir, at }] of damageTo) {
       // cuanto más daño, más fuerte el empujón (escopeta y francotirador tiran el cuerpo hacia atrás)
       const force = Math.min(8, 1.6 + damage * 0.045);
-      this.applyDamage(p, victim, damage, headshot, { v: scaled(dir, force), at, blast: false });
+      this.applyDamage(p, victim, damage, headshot, { v: scaled(dir, force), at });
     }
   }
 
-  /** Aplica daño de `p` a `victim`: avisa a ambos y, si muere, cuenta la baja. */
-  /** `drowned`: murió ahogado (cuenta como muerte, pero no le resta una baja como matarse con su propio cohete). */
-  private applyDamage(p: Player, victim: Player, rawDamage: number, headshot: boolean, push?: Push, drowned = false) {
+  /** Aplica daño de `p` a `victim` (él mismo si se ahoga): avisa a ambos y, si muere, cuenta la baja; ahogarse solo cuenta como muerte. */
+  private applyDamage(p: Player, victim: Player, rawDamage: number, headshot: boolean, push?: Push) {
     if (!victim.alive || this.intermissionUntil) return;
     const damage = Math.max(1, Math.round(rawDamage));
     if (victim !== p) p.damageDealt += Math.min(victim.hp, damage);
@@ -612,9 +609,7 @@ export class ArenaRoom extends Room {
       victim.deaths++;
       victim.respawnAt = Date.now() + RESPAWN_MS;
       victim.streak = 0;
-      // Matarse con el propio cohete resta una baja
-      if (victim === p) { if (!drowned) { p.kills = Math.max(0, p.kills - 1); this.anota(p, -1); } }
-      else {
+      if (victim !== p) {
         p.kills++;
         this.anota(p, 1);
         p.streak++;
@@ -625,10 +620,10 @@ export class ArenaRoom extends Room {
         const w = p.loadout[p.weapon] ?? HOJA_ID;
         p.weaponKills[w] = (p.weaponKills[w] ?? 0) + 1;
       }
-      const pu = push ?? { v: scaled([victim.move.x - p.move.x, 0, victim.move.z - p.move.z], 2.5), at: 1.1, blast: false };
+      const pu = push ?? { v: scaled([victim.move.x - p.move.x, 0, victim.move.z - p.move.z], 2.5), at: 1.1 };
       this.broadcast("kill", {
         killer: p.id, victim: victim.id, headshot,
-        push: [round2(pu.v[0]), round2(pu.v[1]), round2(pu.v[2])], at: round2(pu.at), blast: pu.blast,
+        push: [round2(pu.v[0]), round2(pu.v[1]), round2(pu.v[2])], at: round2(pu.at),
       } satisfies KillMsg);
       if (this.modo.id === "junto") {
         const e = p.bot ? "bots" : "personas";
@@ -666,86 +661,7 @@ export class ArenaRoom extends Room {
       if (!lineOfSight(ox, oy, oz, past.x, ty, past.z, this.map.boxes)) continue;
       best = q; bestD = d;
     }
-    if (best) this.applyDamage(p, best, damage, false, { v: scaled([dx, Math.max(dy, 0) + 0.15, dz], 3.5), at: Math.min(1.5, Math.max(0.6, oy - best.move.y)), blast: false });
-  }
-
-  // ---------- Proyectiles de los cañones ----------
-
-  private projectiles: { id: number; owner: Player; slot: number; w: WeaponStats; x: number; y: number; z: number; dx: number; dy: number; dz: number; vy: number; life: number; age: number }[] = [];
-  private nextProjId = 1;
-
-  /** Lanza un proyectil desde los ojos del jugador. */
-  private launch(p: Player) {
-    const w = p.stats[p.weapon];
-    if (!this.intermissionUntil) p.shots++;
-    const pr = w.projectile!;
-    const [dx, dy, dz] = aimDirection(p.yaw, p.pitch);
-    const proj = {
-      id: this.nextProjId++, owner: p, slot: p.weapon, w,
-      x: p.move.x + dx * 0.5, y: p.move.y + eyeHeight(p.move) - 0.12 + dy * 0.5, z: p.move.z + dz * 0.5,
-      dx, dy, dz, vy: 0, life: w.range / pr.speed, age: 0,
-    };
-    this.projectiles.push(proj);
-    this.broadcast("proj", {
-      id: proj.id, owner: p.id, slot: p.weapon, from: [proj.x, proj.y, proj.z], dir: [dx, dy, dz], speed: pr.speed, gravity: pr.gravity,
-    } satisfies ProjMsg);
-  }
-
-  private updateProjectiles() {
-    for (let i = this.projectiles.length - 1; i >= 0; i--) {
-      const pr = this.projectiles[i];
-      const cfg = pr.w.projectile!;
-      // velocidad de este tick (la gravedad curva la trayectoria)
-      pr.vy -= cfg.gravity * DT;
-      let vx = pr.dx * cfg.speed, vy = pr.dy * cfg.speed + pr.vy, vz = pr.dz * cfg.speed;
-      const step = Math.hypot(vx, vy, vz) * DT;
-      vx /= step / DT; vy /= step / DT; vz /= step / DT;
-      let t = rayMap(pr.x, pr.y, pr.z, vx, vy, vz, step, this.map.boxes);
-      let direct: Player | null = null;
-      for (const q of this.players.values()) {
-        if (!q.alive || (q === pr.owner && pr.age < 6) || this.aliados(pr.owner, q)) continue;
-        const hb = hitboxes(q.move.x, q.move.y, q.move.z, !!q.move.slide);
-        const tq = Math.min(
-          rayBox(pr.x, pr.y, pr.z, vx, vy, vz, hb.head.min, hb.head.max),
-          rayBox(pr.x, pr.y, pr.z, vx, vy, vz, hb.body.min, hb.body.max),
-        );
-        if (tq < t) { t = tq; direct = q; }
-      }
-      pr.age++;
-      pr.life -= DT;
-      if (t < step || pr.life <= 0 || !this.players.has(pr.owner.client.sessionId)) {
-        const d = Math.min(t, step);
-        this.explode(pr, pr.x + vx * d, pr.y + vy * d, pr.z + vz * d, direct, -vx, -vy, -vz);
-        this.projectiles.splice(i, 1);
-      } else {
-        pr.x += vx * step; pr.y += vy * step; pr.z += vz * step;
-      }
-    }
-  }
-
-  /** Explosión: daño completo al impacto directo y decreciente con la distancia para los demás. */
-  private explode(pr: { id: number; owner: Player; slot: number; w: WeaponStats }, x: number, y: number, z: number, direct: Player | null, bx: number, by: number, bz: number) {
-    const cfg = pr.w.projectile!;
-    this.broadcast("boom", { id: pr.id, owner: pr.owner.id, slot: pr.slot, pos: [x, y, z], radius: cfg.radius } satisfies BoomMsg);
-    // el punto de la explosión se separa un poco de la pared para comprobar la línea de visión
-    const ex = x + bx * 0.15, ey = y + by * 0.15, ez = z + bz * 0.15;
-    let hit = false; // alcanzó a alguien que no es el tirador (cuenta como acierto)
-    for (const q of [...this.players.values()]) {
-      if (!q.alive || this.aliados(pr.owner, q)) continue;
-      const cy = q.move.y + 0.9;
-      // la explosión lanza el cuerpo hacia fuera y un poco hacia arriba
-      const away = (force: number): Push => ({ v: scaled([q.move.x - x, Math.max(0, cy - y) + 0.6, q.move.z - z], force), at: 0.9, blast: true });
-      if (q === direct) { this.applyDamage(pr.owner, q, pr.w.damage, false, away(9)); hit ||= q !== pr.owner; continue; }
-      const d = Math.hypot(q.move.x - ex, cy - ey, q.move.z - ez);
-      if (d > cfg.radius) continue;
-      if (!lineOfSight(ex, ey, ez, q.move.x, cy, q.move.z, this.map.boxes) &&
-          !lineOfSight(ex, ey, ez, q.move.x, q.move.y + PLAYER_HEIGHT - 0.1, q.move.z, this.map.boxes)) continue;
-      const k = 1 - 0.8 * (d / cfg.radius);
-      // el propio tirador recibe la mitad
-      this.applyDamage(pr.owner, q, cfg.splash * k * (q === pr.owner ? 0.5 : 1), false, away(3.5 + 5 * k));
-      hit ||= q !== pr.owner;
-    }
-    if (hit && !this.intermissionUntil) pr.owner.hits++;
+    if (best) this.applyDamage(p, best, damage, false, { v: scaled([dx, Math.max(dy, 0) + 0.15, dz], 3.5), at: Math.min(1.5, Math.max(0.6, oy - best.move.y)) });
   }
 
   // ---------- Botiquines ----------
@@ -861,7 +777,6 @@ export class ArenaRoom extends Room {
   }
 
   private startRound() {
-    this.projectiles = [];
     this.intermissionUntil = 0;
     this.winner = null;
     this.winnerId = null;

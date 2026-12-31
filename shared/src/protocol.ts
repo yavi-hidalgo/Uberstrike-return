@@ -57,7 +57,7 @@ export interface RosterEntry {
   headshots: number;
   /** Daño causado a otros jugadores. */
   damage: number;
-  /** Disparos (armas de fuego y cañones) y cuántos alcanzaron a alguien. */
+  /** Disparos y cuántos alcanzaron a alguien. */
   shots: number;
   hits: number;
   /** Mayor número de bajas seguidas sin morir. */
@@ -109,8 +109,6 @@ export interface KillMsg {
   push: [number, number, number];
   /** Altura del impacto sobre los pies (m). */
   at: number;
-  /** Murió por una explosión: el empujón va a todo el cuerpo. */
-  blast: boolean;
 }
 
 export interface HitMsg {
@@ -128,26 +126,6 @@ export interface DamagedMsg {
   by?: number;
   /** Dónde estaba (pies) al disparar: [x, y, z]. */
   from?: [number, number, number];
-}
-
-/** Proyectil de un cañón: sale de `from` en dirección `dir`. */
-export interface ProjMsg {
-  id: number;
-  owner: number;
-  slot: number;
-  from: [number, number, number];
-  dir: [number, number, number];
-  speed: number;
-  gravity: number;
-}
-
-/** Explosión de un proyectil. */
-export interface BoomMsg {
-  id: number;
-  owner: number;
-  slot: number;
-  pos: [number, number, number];
-  radius: number;
 }
 
 /** Otro jugador empieza un ataque con la hoja (para la animación y el sonido). `n`: cuál, de `GOLPES`. */

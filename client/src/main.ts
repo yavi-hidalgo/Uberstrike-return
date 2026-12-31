@@ -10,7 +10,7 @@ import {
 } from "../../shared/src/weapons";
 import { aimDirection, eyeHeight, rayMap, rayMapHit, staminaFrac, stepMove, type InputCmd, type MoveState } from "../../shared/src/physics";
 import type {
-  BoomMsg, DamagedMsg, HitMsg, KillMsg, OtherSnapshot, PickedMsg, PickupsMsg, ProjMsg, RosterEntry, RosterMsg,
+  DamagedMsg, HitMsg, KillMsg, OtherSnapshot, PickedMsg, PickupsMsg, RosterEntry, RosterMsg,
   ShotMsg, SnapshotMsg, SwingMsg, WelcomeMsg,
 } from "../../shared/src/protocol";
 import { World, loadQuality, type Quality } from "./world";
@@ -25,7 +25,6 @@ import { createMenu, loadState, type Settings } from "./menu";
 import { music } from "./music";
 import { Mira } from "./miras";
 import { Reticles } from "./reticles";
-import { SIGNOS } from "./zodiaco";
 import { setRagdollWorld } from "./ragdoll";
 import { SERVER_URL, sessionToken } from "./enlinea";
 import { createRadar } from "./radar";
@@ -61,7 +60,7 @@ function rememberMap(id: string) {
 }
 const boxes = mapDef.boxes;
 const mira = new Mira($("mira"), mapDef.id, quality !== "low");
-const reticles = new Reticles($("crosshair"), $("ads-reticle"), $("scope"), mira);
+const reticles = new Reticles($("crosshair"), mira);
 setRagdollWorld(boxes);
 
 // ---------- Pantalla de carga (está en index.html para verse al instante) ----------
@@ -316,8 +315,6 @@ async function connect(name: string, roomId?: string) {
   room.onMessage("roster", onRoster);
   room.onMessage("shot", onRemoteShot);
   room.onMessage("swing", onRemoteSwing);
-  room.onMessage("proj", onProjectile);
-  room.onMessage("boom", onBoom);
   room.onMessage("kill", onKill);
   room.onMessage("hit", onHit);
   room.onMessage("damaged", onDamaged);
@@ -486,11 +483,11 @@ function onRemoteShot(s: ShotMsg) {
   lastShotSound.set(s.id, now);
   sfx.weapon(fx, soundAt(s.from[0], s.from[2]));
   music.bump(d < 40 ? 0.12 : 0.04);
-  // Silbido si la bala pasa cerca de la cabeza
+  // Zumbido si el disparo pasa cerca de la cabeza
   const eye = new THREE.Vector3(pred.x, pred.y + eyeHeight(pred), pred.z);
   const along = Math.max(0, Math.min(dist, eye.clone().sub(from).dot(dir)));
   const miss = from.clone().addScaledVector(dir, along).distanceTo(eye);
-  if (miss < 1.6 && along > 3 && along < dist - 0.5) { if (fx.energy) sfx.zap(0.8); else sfx.whizz(); }
+  if (miss < 1.6 && along > 3 && along < dist - 0.5) sfx.zap(0.8);
 }
 
 const lastShotSound = new Map<number, number>();
@@ -511,26 +508,6 @@ function onRemoteSwing(s: SwingMsg) {
   music.bump(0.06);
 }
 
-/** Proyectil de un cañón (los propios ya se dibujan al disparar). */
-function onProjectile(m: ProjMsg) {
-  if (m.owner === myId) return;
-  const fx = weaponFx(roster.get(m.owner)?.loadout?.[m.slot] ?? DEFAULT_PRIMARY);
-  const from = new THREE.Vector3(...m.from), dir = new THREE.Vector3(...m.dir);
-  const hit = rayMapHit(from.x, from.y, from.z, dir.x, dir.y, dir.z, 200, boxes);
-  world.spawnProjectile(m.id, from, dir, m.speed, m.gravity, hit.t, fx, false);
-  world.getAvatar(m.owner)?.aimPulse();
-  sfx.weapon(fx, soundAt(m.from[0], m.from[2]));
-}
-
-function onBoom(m: BoomMsg) {
-  const fx = weaponFx(roster.get(m.owner)?.loadout?.[m.slot] ?? DEFAULT_PRIMARY);
-  const pos = new THREE.Vector3(...m.pos);
-  world.explode(m.id, pos, m.radius, fx, m.owner === myId);
-  const d = pos.distanceTo(new THREE.Vector3(pred.x, pred.y + EYE_HEIGHT, pred.z));
-  sfx.explosion(Math.min(1, 1.2 - d / 45), m.radius > 3.5, soundAt(pos.x, pos.z).pan);
-  if (d < m.radius * 3) shake = Math.min(0.07, shake + 0.05 * (1 - d / (m.radius * 3)));
-}
-
 function onKill(k: KillMsg) {
   const killer = roster.get(k.killer)?.name ?? "?";
   const victim = roster.get(k.victim)?.name ?? "?";
@@ -538,7 +515,7 @@ function onKill(k: KillMsg) {
   if (k.victim === myId) { miAtaque?.calla(); lastKiller = killer; radar.killed(k.killer, performance.now()); }
   // las fotos guardadas para interpolar aún lo tienen vivo: se quita para que no "resucite" un instante
   for (const s of remoteBuffer) s.others.delete(k.victim);
-  world.getAvatar(k.victim)?.die(k.push ? { push: new THREE.Vector3(...k.push), at: k.at, blast: k.blast } : undefined);
+  world.getAvatar(k.victim)?.die(k.push ? { push: new THREE.Vector3(...k.push), at: k.at } : undefined);
   const el = document.createElement("div");
   el.className = "kill-entry";
   const span = (txt: string, mine: boolean) => {
@@ -820,19 +797,6 @@ function predictLocalFire(keys: number) {
   localFireCooldown = w.fireIntervalTicks;
   const ox = pred.x, oy = pred.y + eyeHeight(pred), oz = pred.z;
   const fx = weaponFx(loadout[me.weapon]);
-  // Cañón de proyectil: se dibuja el proyectil al instante; la explosión la confirma el servidor
-  if (w.projectile) {
-    const [dx, dy, dz] = aimDirection(aimYaw(), aimPitch());
-    const from = new THREE.Vector3(ox + dx * 0.5, oy - 0.12 + dy * 0.5, oz + dz * 0.5);
-    const hit = rayMapHit(from.x, from.y, from.z, dx, dy, dz, w.range, boxes);
-    world.localShot([], pred.y, fx);
-    world.spawnProjectile(-seq, from, new THREE.Vector3(dx, dy, dz), w.projectile.speed, w.projectile.gravity, hit.t, fx, true);
-    sfx.weapon(fx);
-    recoilPitch += fx.recoilUp * (0.85 + Math.random() * 0.3);
-    recoilYaw += (Math.random() * 2 - 1) * fx.recoilSide;
-    shake = Math.min(0.05, shake + fx.shake);
-    return;
-  }
   // Los perdigones y la dispersión de aquí son solo visuales: el servidor tira los suyos
   const spread = currentSpread();
   const ay = aimYaw(), ap = aimPitch();
@@ -844,7 +808,7 @@ function predictLocalFire(keys: number) {
     const isWall = hit.t < w.range - 0.01;
     hits.push({ point: new THREE.Vector3(ox + dx * hit.t, oy + dy * hit.t, oz + dz * hit.t), normal: new THREE.Vector3(...hit.normal), kind: isWall ? hit.kind : null });
   }
-  world.localShot(hits, pred.y, fx);
+  world.localShot(hits, fx);
   sfx.weapon(fx);
   music.bump(0.05);
   // Retroceso: la mira sube y se desvía; apuntando se controla mejor
@@ -853,8 +817,8 @@ function predictLocalFire(keys: number) {
   recoilYaw += (Math.random() * 2 - 1) * fx.recoilSide * control;
   shake = Math.min(0.05, shake + fx.shake);
   bloom = Math.min(1, bloom + w.bloom);
-  // Escopetas y rifles de cerrojo: al disparar se sale de la mira
-  if (fx.category === "sniper" || fx.category === "shotgun" || fx.cannon === "rail") aiming = false;
+  // Escopetas y francotiradores: al disparar se sale de la mira
+  if (fx.category === "sniper" || fx.category === "shotgun") aiming = false;
 }
 
 /** Dispersión actual del arma en mano (misma fórmula que el servidor). */
@@ -956,19 +920,18 @@ function updateHud() {
   const zoomed = aiming && me.alive && !me.reloading && !me.switching && w.zoomFov > 0;
   // Al correr el campo de visión se abre un poco: da sensación de velocidad
   world.setZoom(zoomed ? w.zoomFov : 0, sprinting ? 5 : pred.slide ? 8 : 0, frameDt);
-  // Miras: la cruz se abre con la dispersión real del arma (movimiento, saltos y ráfagas); al apuntar
-  // aparece la mira holográfica y, en los francotiradores, la telescópica con la distancia al objetivo
+  // La cruz se abre con la dispersión real del arma (movimiento, saltos y ráfagas); al apuntar se ve por su mira,
+  // y las de aumento dicen la distancia al objetivo
   const fovRad = (world.camera.fov * Math.PI) / 180;
   const gap = Math.max(3, Math.min(90, (Math.tan(currentSpread()) / Math.tan(fovRad / 2)) * (window.innerHeight / 2)));
-  reticles.setWeapon(w.melee ? null : weaponFx(loadout[me.weapon]), loadout[me.weapon]);
-  const scoped = zoomed && w.scope;
+  reticles.setWeapon(w.melee ? null : loadout[me.weapon]);
   let range: number | null = null;
-  if (scoped) {
+  if (zoomed && w.scope) {
     const cam = world.camera, d = cam.getWorldDirection(scopeDir);
     const t = rayMap(cam.position.x, cam.position.y, cam.position.z, d.x, d.y, d.z, 400, boxes);
     range = t < 399 ? t : null;
   }
-  reticles.update({ gap, ads: zoomed && !w.scope, scoped, range, zoom: Math.tan((72 * Math.PI) / 360) / Math.tan(fovRad / 2), kick: world.weapon.golpe });
+  reticles.update({ gap, aiming: zoomed, range, zoom: Math.tan((72 * Math.PI) / 360) / Math.tan(fovRad / 2), kick: world.weapon.golpe });
   for (let i = 0; i < SLOT_COUNT; i++) $(`slot-${i + 1}`).classList.toggle("active", me.weapon === i);
   $("reload").classList.toggle("hidden", !me.reloading);
   // FPS y ping a la vista: así se distingue si el "lag" es la red (ping alto) o el PC (pocos FPS)
@@ -1202,9 +1165,7 @@ function frame(now: number) {
   world.render(dt, {
     speed: horizSpeed, onGround: pred.onGround, lookDX, lookDY,
     reloading: me.reloading, alive: !!room && me.alive,
-    // con mira propia (telescópica o zodiacal) el arma deja paso a la vista por la mira
-    aiming: aiming && (slotStats[me.weapon].scope || !!SIGNOS[loadout[me.weapon]]) && !me.reloading && !me.switching,
-    ads: aiming && !slotStats[me.weapon].scope && !SIGNOS[loadout[me.weapon]] && slotStats[me.weapon].zoomFov > 0 && !me.reloading && !me.switching,
+    aiming: aiming && slotStats[me.weapon].zoomFov > 0 && !me.reloading && !me.switching,
     sprinting,
     sliding: slideCam,
     reloadSeconds: slotStats[me.weapon].reloadTicks * DT,

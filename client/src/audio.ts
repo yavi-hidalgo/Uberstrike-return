@@ -2,18 +2,17 @@
 //
 // Los disparos usan grabaciones reales (client/public/assets/sfx, créditos en CREDITS.md) mezcladas
 // en capas, como en los shooters comerciales:
-//  1. el disparo grabado (cada modelo de arma usa una grabación y un tono propios, con una ligera
+//  1. el disparo grabado (cada arma usa una grabación y un tono propios, con una ligera
 //     variación en cada tiro para que una ráfaga no suene a "ametralladora de juguete");
 //  2. un golpe grave sintetizado que da peso;
-//  3. el mecanismo (bombeo de la escopeta, cerrojo del francotirador);
-//  4. eco por convolución que depende del mapa: rebotes entre edificios, nave metálica o montaña.
+//  3. eco por convolución que depende del mapa: rebotes entre edificios, nave metálica o montaña.
 // Los disparos de otros se oyen desde su dirección, más apagados y con más eco cuanto más lejos,
 // y llegan con el retraso real del sonido. Si las grabaciones aún no cargaron, se sintetizan.
 // La hoja suena al elemento de su dios (volcán, tornado, tempestad o terremoto): cada ataque es una
 // grabación entera que empieza con el movimiento y revienta en el corte.
 
 import { DT } from "../../shared/src/constants";
-import { GOLPES } from "../../shared/src/weapons";
+import { GOLPES, type Category } from "../../shared/src/weapons";
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
@@ -35,7 +34,7 @@ function ac(): AudioContext | null {
       const comp = ctx.createDynamicsCompressor();
       comp.threshold.value = -16; comp.knee.value = 10; comp.ratio.value = 4;
       comp.attack.value = 0.003; comp.release.value = 0.18;
-      // Limitador final: nunca pasa de 0 dB aunque coincidan muchos disparos y explosiones
+      // Limitador final: nunca pasa de 0 dB aunque coincidan muchos disparos
       const lim = ctx.createDynamicsCompressor();
       lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20;
       lim.attack.value = 0.001; lim.release.value = 0.08;
@@ -130,13 +129,7 @@ function applyEnvironment() {
 
 // ---------- Grabaciones ----------
 
-const SAMPLES = [
-  "rifle_lmg", "rifle_mb", "rifle_sks_a", "rifle_sks_b", "rifle_sks_c", "smg_mb",
-  "pistol_mb", "shotgun_10g", "shotgun_mb",
-  "sniper_mosin_a", "sniper_mosin_b", "sniper_mosin_c", "e_rifle_a", "e_rifle_b", "e_shotgun", "e_sniper",
-  "rocket", "plasma_a", "plasma_b", "explode_big", "explode_small", "pump", "bolt",
-  "reload_rifle", "reload_shotgun", "click_switch", "click_empty",
-] as const;
+const SAMPLES = ["e_rifle_a", "e_rifle_b", "e_shotgun", "e_sniper", "reload_rifle", "reload_shotgun", "click_switch", "click_empty"] as const;
 /** Una por dios. Cada archivo trae seguidos los tres ataques (en el orden de `GOLPES`) y el impacto. */
 const HOJAS = ["hoja_fuego", "hoja_aire", "hoja_agua", "hoja_tierra"] as const;
 type SampleName = (typeof SAMPLES)[number] | (typeof HOJAS)[number];
@@ -182,8 +175,6 @@ interface PlayOpts {
   /** Cantidad de eco y de sonido directo. */
   wet?: number;
   dry?: number;
-  /** Corta la cola a los n segundos (armas muy rápidas, para que no se emborronen). */
-  cut?: number;
 }
 
 let voices = 0;
@@ -223,11 +214,6 @@ function play(name: SampleName, o: PlayOpts = {}): boolean {
     node.connect(w).connect(revSend);
   }
   src.start(t, s.offset);
-  if (o.cut) {
-    g.gain.setValueAtTime(gain, t + o.cut);
-    g.gain.exponentialRampToValueAtTime(0.0005, t + o.cut + 0.07);
-    src.stop(t + o.cut + 0.09);
-  }
   voices++;
   src.onended = () => { voices--; };
   return true;
@@ -352,16 +338,8 @@ function thump(f0: number, f1: number, dur: number, gain: number) {
 }
 
 /** Disparo 100 % sintetizado: se usa si las grabaciones no cargaron. */
-function synthShot(category: string, energy: boolean) {
-  if (energy) {
-    tone(980, 0.13, 0.32, "sawtooth", 230); tone(1960, 0.07, 0.12, "square", 600); noise(0.07, "highpass", 3200, 0.22, 3); tone(110, 0.1, 0.25, "sine", 50);
-    return;
-  }
-  switch (category) {
-    case "shotgun": noise(0.07, "highpass", 1800, 0.5, 3); noise(0.3, "lowpass", 1100, 0.7, 2.2); tone(90, 0.22, 0.55, "sine", 38); break;
-    case "sniper": noise(0.05, "highpass", 3500, 0.6, 3); noise(0.2, "lowpass", 2200, 0.6, 2.5); tone(120, 0.18, 0.5, "sine", 40); break;
-    default: noise(0.05, "highpass", 2500, 0.5, 3); noise(0.18, "lowpass", 1800, 0.55, 2.5); tone(150, 0.12, 0.45, "sine", 45);
-  }
+function synthShot() {
+  tone(980, 0.13, 0.32, "sawtooth", 230); tone(1960, 0.07, 0.12, "square", 600); noise(0.07, "highpass", 3200, 0.22, 3); tone(110, 0.1, 0.25, "sine", 50);
 }
 
 /** Corte de la hoja sintetizado, por si la grabación no cargó: silbido de energía con un toque de su elemento. */
@@ -383,43 +361,19 @@ interface Recipe {
   rate: number;
   gain: number;
   /** Golpe grave: [frecuencia inicial, final, duración, volumen]. */
-  sub?: [number, number, number, number];
-  cut?: number;
-  /** Mecanismo después del disparo (solo cerca). */
-  mech?: { name: SampleName; delay: number; gain: number; rate?: number };
-  /** Capa sintetizada extra (zumbidos de energía, silbido del riel…). */
+  sub: [number, number, number, number];
+  /** Capa sintetizada extra (el silbido del francotirador). */
   extra?: () => void;
 }
 
-const SKS: SampleName[] = ["rifle_sks_a", "rifle_sks_b", "rifle_sks_c"];
-const MOSIN: SampleName[] = ["sniper_mosin_a", "sniper_mosin_b", "sniper_mosin_c"];
-
-const RECIPES: Record<string, Recipe> = {
-  rifle: { pools: [["rifle_lmg"], ["rifle_mb"], SKS], rate: 1, gain: 0.95, sub: [80, 38, 0.16, 0.42] },
-  smg: { pools: [["smg_mb"], ["pistol_mb"], SKS], rate: 1.14, gain: 0.85, sub: [95, 45, 0.1, 0.3], cut: 0.32 },
-  shotgun: { pools: [["shotgun_10g"], ["shotgun_mb"]], rate: 0.97, gain: 1, sub: [62, 30, 0.26, 0.6], mech: { name: "pump", delay: 0.36, gain: 0.55 } },
-  sniper: { pools: [MOSIN, ["rifle_lmg"]], rate: 0.9, gain: 1, sub: [58, 28, 0.3, 0.6], mech: { name: "bolt", delay: 0.5, gain: 0.45 } },
-  minigun: { pools: [["smg_mb"], ["rifle_mb"]], rate: 1.04, gain: 0.75, sub: [85, 45, 0.07, 0.25], cut: 0.15 },
-  rocket: { pools: [["rocket"]], rate: 1, gain: 1, sub: [55, 30, 0.35, 0.55] },
-  plasma: { pools: [["plasma_a"], ["plasma_b"]], rate: 1, gain: 0.9, sub: [70, 34, 0.22, 0.45], extra: () => tone(420, 0.28, 0.12, "sawtooth", 90) },
-  rail: {
-    pools: [["e_sniper"]], rate: 0.8, gain: 1, sub: [60, 28, 0.35, 0.55],
-    extra: () => { tone(240, 0.07, 0.1, "sawtooth", 1900); tone(2600, 0.45, 0.12, "sawtooth", 90, 0.05, 0.3); },
-  },
-  e_rifle: { pools: [["e_rifle_a"], ["e_rifle_b"]], rate: 1.06, gain: 0.95, sub: [70, 34, 0.14, 0.35] },
-  e_smg: { pools: [["e_rifle_a"], ["e_rifle_b"]], rate: 1.3, gain: 0.8, sub: [90, 45, 0.08, 0.25], cut: 0.22 },
-  e_shotgun: { pools: [["e_shotgun"]], rate: 1, gain: 1, sub: [60, 30, 0.24, 0.55] },
-  e_sniper: {
+const RECIPES: Record<Category, Recipe> = {
+  rifle: { pools: [["e_rifle_a"], ["e_rifle_b"]], rate: 1.06, gain: 0.95, sub: [70, 34, 0.14, 0.35] },
+  shotgun: { pools: [["e_shotgun"]], rate: 1, gain: 1, sub: [60, 30, 0.24, 0.55] },
+  sniper: {
     pools: [["e_sniper"]], rate: 0.86, gain: 1, sub: [58, 28, 0.3, 0.55],
     extra: () => tone(2400, 0.4, 0.08, "sawtooth", 120, 0.03, 0.35),
   },
 };
-
-function recipeFor(fx: { category: string; energy: boolean; cannon?: string }): Recipe {
-  if (fx.cannon === "minigun" && fx.energy) return { ...RECIPES.e_smg, cut: 0.14, rate: 1.4 };
-  if (fx.cannon) return RECIPES[fx.cannon] ?? RECIPES.rifle;
-  return RECIPES[(fx.energy ? "e_" : "") + fx.category] ?? RECIPES[fx.category] ?? RECIPES.rifle;
-}
 
 /** Dónde suena: distancia y dirección (las de otro jugador) o, sin nada, en la cabeza. */
 const nearOf = (where?: Where) => (where ? Math.max(0.1, 1 - where.distance / 25) : 1);
@@ -463,11 +417,11 @@ export const sfx = {
    * Disparo según el arma. Sin `where` es el propio (en la cabeza); con `where`, el de otro jugador.
    * (Por compatibilidad, un número como segundo argumento es el volumen de un disparo lejano.)
    */
-  weapon: (fx: { category: string; energy: boolean; pitch: number; soundVariant?: number; cannon?: string }, where?: Where | number) => {
+  weapon: (fx: { category: Category; pitch: number; soundVariant: number }, where?: Where | number) => {
     const w: Where | null = typeof where === "number" ? { distance: (1 - where) * 70, pan: 0 } : where ?? null;
     const d = w?.distance ?? 0;
     const own = !w;
-    const r = recipeFor(fx);
+    const r = RECIPES[fx.category];
     // tono propio del modelo (dentro de ±6 % para no deformar la grabación) y variación por disparo
     const modelRate = 0.94 + Math.max(0, Math.min(1, (fx.pitch - 0.88) / 0.26)) * 0.12;
     const shotRate = r.rate * modelRate * (0.975 + Math.random() * 0.05);
@@ -477,34 +431,21 @@ export const sfx = {
     // dirección: cuanto más lejos, más definida (pero sin dejar nunca un oído en silencio)
     const pan = own ? 0 : w!.pan * Math.min(0.75, 0.35 + d / 40);
     const wet = own ? acoustics.wet : Math.min(0.85, acoustics.wet * (1 + d / 35));
-    const family = r.pools[Math.floor((fx.soundVariant ?? 0) * r.pools.length) % r.pools.length];
-    const played = play(pick(family), { rate: shotRate, gain: r.gain * near, delay, pan, lowpass, wet, dry: own ? 1 : 0.9, cut: r.cut });
+    const family = r.pools[Math.floor(fx.soundVariant * r.pools.length) % r.pools.length];
+    const played = play(pick(family), { rate: shotRate, gain: r.gain * near, delay, pan, lowpass, wet, dry: own ? 1 : 0.9 });
     rate = 1; vol = near; synthPan = pan; synthDelay = delay;
-    if (!played) synthShot(fx.category, fx.energy);
-    // capas de cerca: golpe grave, capa de energía y mecanismo
-    if (r.sub && d < 30) {
+    if (!played) synthShot();
+    // capas de cerca: golpe grave y capa de energía
+    if (d < 30) {
       const [f0, f1, dur, g] = r.sub;
       vol = near * (own ? 1 : 0.6);
       thump(f0, f1, dur, g);
     }
     if (r.extra && d < 45) { vol = near; r.extra(); }
-    if (r.mech && d < 18) play(r.mech.name, { rate: r.mech.rate ?? 1, gain: r.mech.gain * near, delay: delay + r.mech.delay, pan, wet: 0.12, lowpass });
     rate = 1; vol = 1; synthPan = 0; synthDelay = 0;
   },
-  /** Explosión: más fuerte cuanto más cerca (volume 0..1). */
-  explosion: (volume: number, big: boolean, pan = 0) => {
-    const v = Math.max(0.08, volume);
-    const far = 1 - v;
-    const ok = play(big ? "explode_big" : "explode_small", { rate: 0.95 + Math.random() * 0.1, gain: v, pan: pan * 0.8, wet: 0.35 + far * 0.4, lowpass: 900 + 18000 * v * v, delay: Math.min(0.15, far * 0.15) });
-    vol = v; synthPan = pan * 0.8;
-    tone(big ? 60 : 90, big ? 0.6 : 0.35, 0.6, "sine", 26);
-    if (!ok) { noise(big ? 1.4 : 0.7, "lowpass", big ? 320 : 600, 0.9, 1.3); noise(0.12, "highpass", 2000, 0.4, 3); }
-    vol = 1; synthPan = 0;
-  },
-  /** Impacto de energía cercano: chisporroteo. */
+  /** Disparo que pasa cerca: chisporroteo. */
   zap: (volume: number) => { vol = volume; noise(0.12, "highpass", 2600, 0.12, 2, 2); tone(420, 0.1, 0.08, "square", 120); vol = 1; },
-  /** Bala que pasa cerca. */
-  whizz: () => { noise(0.14, "bandpass", 2400, 0.16, 2, 6); tone(1800, 0.12, 0.05, "sine", 700); },
   /** Empieza un ataque con la hoja (`n`, de `GOLPES`): el estallido cae justo cuando corta. Con `where`, el de otro jugador. */
   swing: (skin: string, n: number, where?: Where): Ataque | null => {
     if (where && where.distance > ALCANCE_HOJA) return null;
@@ -531,7 +472,7 @@ export const sfx = {
   kill: () => { tone(820, 0.07, 0.12, "triangle"); tone(1230, 0.12, 0.12, "triangle", undefined, 0.07); },
   hurt: () => { noise(0.12, "lowpass", 400, 0.35, 2); tone(90, 0.18, 0.25, "sine", 60); },
   /** Recarga según el tipo de arma. */
-  reload: (category = "rifle") => {
+  reload: (category: Category) => {
     const name: SampleName = category === "shotgun" ? "reload_shotgun" : "reload_rifle";
     if (play(name, { gain: 0.7, wet: 0.06 })) return;
     noise(0.04, "bandpass", 2400, 0.25, 2, 4);

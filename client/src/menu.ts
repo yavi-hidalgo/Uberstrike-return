@@ -3,7 +3,7 @@
 // Las del juego en línea (salas, perfil, ranking y amigos) las dibuja enlinea.ts con el mismo encabezado.
 // Todo lo que se elige se guarda en el navegador.
 import {
-  CATEGORY_NAMES, GOLPES, HOJA, HOJA_SLOT, WEAPON_MODELS, ZODIACO, hojaName, validLoadout, weaponModel, weaponStats, type Category, type Loadout, type WeaponStats,
+  CATEGORY_NAMES, GOLPES, HOJA, HOJA_SLOT, ZODIACO, hojaName, validLoadout, weaponModel, weaponStats, type Category, type Loadout, type WeaponStats,
 } from "../../shared/src/weapons";
 import { SKINS, validLook, type Look } from "../../shared/src/gear";
 import { MAX_HP } from "../../shared/src/constants";
@@ -11,7 +11,6 @@ import { MAPS, PLAYABLE_MAPS } from "../../shared/src/maps";
 import { MODOS, cupo, modoDe, type ModoId } from "../../shared/src/modos";
 import { icono, type Icono } from "./iconos";
 import { Vista3D } from "./vista3d";
-import MINIATURAS from "./miniaturas.json";
 import { ONLINE_TABS, account, createOnline, type OnlineTab } from "./enlinea";
 
 export interface Settings { sens: number; volume: number; music: number; bots: number }
@@ -26,18 +25,10 @@ const num = (k: string, d: number) => { const v = parseFloat(store.get(k) ?? "")
 /** El último modo elegido, si se puede jugar; si no, el de siempre. */
 const modoGuardado = (): ModoId => { const m = modoDe(store.get("mode")); return m.listo ? m.id : MODOS[0].id; };
 
-/** Las armas guardadas. A quien seguía con las de fábrica de antes le tocan, una vez, las nuevas de fábrica. */
-function armasGuardadas(): Loadout {
-  const a = store.get("primary"), b = store.get("primary2"), eran = a === "f32fe06215" && b === "6db0ad4764" && !store.get("zodiaco");
-  const armas = eran ? validLoadout(null, null) : validLoadout(a, b);
-  store.set("zodiaco", "1"); store.set("primary", armas[0]); store.set("primary2", armas[1]);
-  return armas;
-}
-
 export function loadState(): MenuState {
   return {
     name: store.get("name") ?? "",
-    loadout: armasGuardadas(),
+    loadout: validLoadout(store.get("primary"), store.get("primary2")),
     look: validLook({ skin: store.get("skin") }),
     modo: modoGuardado(),
     settings: { sens: num("sens", 1), volume: num("volume", 0.8), music: num("music", 0.5), bots: num("bots", 3) },
@@ -67,12 +58,10 @@ const UI = `${import.meta.env.BASE_URL}assets/ui/`;
 
 // ---------- Estadísticas en barras ----------
 function bars(st: WeaponStats): [string, number][] {
-  const dmg = st.projectile ? st.projectile.splash + st.damage * 0.3 : st.damage * st.pellets;
-  const reach = Math.min(1, (st.falloffMin >= 0.9 ? st.range : st.falloffEnd) / 220);
   return [
-    ["Daño", Math.min(1, dmg / 130)],
-    ["Cadencia", Math.min(1, (30 / st.fireIntervalTicks) / 16)],
-    ["Alcance", reach],
+    ["Daño", Math.min(1, (st.damage * st.pellets) / 130)],
+    ["Cadencia", Math.min(1, (30 / st.fireIntervalTicks) / 8)],
+    ["Alcance", Math.min(1, st.range / 220)],
     ["Movilidad", Math.min(1, Math.max(0.05, (st.speedK - 0.75) / 0.42))],
   ];
 }
@@ -82,13 +71,8 @@ function describe(id: string): string {
   if (!m) return "";
   const st = weaponStats(id);
   const rate = Math.round(30 / st.fireIntervalTicks * 10) / 10;
-  if (st.projectile) return `Cañón de ${m.cannon === "plasma" ? "plasma" : "cohetes"}. Impacto directo ${st.damage}; la explosión hace hasta ${st.projectile.splash} en ${st.projectile.radius}\u00a0m (también a ti). Cargador ${st.magazine}.`;
-  if (m.cannon === "minigun") return `Minigun. Daño ${st.damage} por bala, ${rate} disparos por segundo, cargador ${st.magazine}. Te vuelve un ${Math.round((1 - st.speedK) * 100)} % más lento.`;
-  if (m.cannon === "rail") return `Cañón de riel. Rayo instantáneo de ${st.damage} de daño (${st.headshotDamage} a la cabeza). Cargador ${st.magazine}, recarga lenta.`;
   const dmg = st.pellets > 1 ? `${st.pellets}×${st.damage}` : `${st.damage}`;
-  const reach = st.energy ? "De energía: casi no pierde daño con la distancia y tiene poco retroceso."
-    : st.falloffMin >= 1 ? "Daño completo a cualquier distancia." : `Daño completo hasta ${st.falloffStart}\u00a0m; baja al ${Math.round(st.falloffMin * 100)} % desde ${st.falloffEnd}\u00a0m.`;
-  return `${CATEGORY_NAMES[m.category]}. Daño ${dmg}, ${rate} disparos por segundo, cargador ${st.magazine}. ${reach}${st.scope ? ` Mira de ${st.zoomFov > 30 ? "dos" : "casi cinco"} aumentos.` : ""}`;
+  return `${CATEGORY_NAMES[m.category]}. Daño ${dmg}, ${rate} disparos por segundo, cargador ${st.magazine}. De energía: casi no pierde daño con la distancia y tiene poco retroceso.${st.scope ? ` Mira de ${st.zoomFov > 30 ? "dos" : "casi cinco"} aumentos.` : ""}`;
 }
 
 export interface MenuOptions {
@@ -154,8 +138,10 @@ const danoGolpe = (i: number) => GOLPES[i].cortes.map(() => String(GOLPES[i].dam
 const MODO_ICONO: Record<ModoId, Icono> = { todos: "todos", junto: "junto", entrena: "diana" };
 const pieModo = (id: ModoId, mapa: string) => { const n = cupo(modoDe(id), MAPS[mapa]); return n === 1 ? "1 jugador" : `1 – ${n} jugadores`; };
 
-const CATS: Category[] = ["rifle", "smg", "shotgun", "sniper", "cannon"];
-const TIPOS: [string, string][] = [["all", "Todas"], ["rifle", "Rifles"], ["smg", "Subfusiles"], ["shotgun", "Escopetas"], ["sniper", "Francotiradores"], ["cannon", "Cañones"]];
+/** Los tipos de arma, en el orden en que salen en ARMAS, y todas las armas en ese orden. */
+const TIPOS: [Category, string][] = [["rifle", "RIFLES"], ["shotgun", "ESCOPETAS"], ["sniper", "FRANCOTIRADORES"]];
+const deTipo = (c: Category) => ZODIACO.filter((w) => w.category === c).map((w) => w.id);
+const TODAS = TIPOS.flatMap(([c]) => deTipo(c));
 const BOT_STEPS = [0, 1, 2, 3, 4, 6, 8];
 const CALIDADES: [string, string, string][] = [["low", "Baja", "PCs modestos y portátiles"], ["medium", "Media", "Sombras y brillo"], ["high", "Alta", "Sombras suaves y nitidez"]];
 const CONTROLES: [string, string[]][] = [
@@ -168,14 +154,12 @@ const HEXAGONO = '<svg aria-hidden="true" viewBox="0 0 460 122"><defs><linearGra
 const LINEA = '<svg aria-hidden="true" viewBox="0 0 150 16"><path d="M0 8h126" stroke="#6fd0ff" stroke-width="2"/><path d="M126 8l10-7 10 7-10 7z" fill="#6fd0ff"/></svg>';
 const dibujo = (clase: string, svg: string) => { const s = el("span", { class: clase, "aria-hidden": "true" }); s.innerHTML = svg; return s; };
 
-/** La foto de un arma, recortada de una sola imagen con todas (6 por fila, en el orden de miniaturas.json). */
+/** La foto de un arma, recortada de una sola imagen con todas (dos filas de 6, en el orden del zodiaco). */
 function miniatura(id: string) {
-  const i = MINIATURAS.indexOf(id), s = el("span", { class: "n-mini", "aria-hidden": "true" });
-  if (i < 0) return s; // arma sin foto: queda el hueco
-  const filas = Math.ceil(MINIATURAS.length / 6);
+  const i = ZODIACO.findIndex((w) => w.id === id), s = el("span", { class: "n-mini", "aria-hidden": "true" });
   s.style.backgroundImage = `url(${UI}menu/miniaturas.webp)`;
-  s.style.backgroundPosition = `${(i % 6) * 20}% ${filas > 1 ? (Math.floor(i / 6) / (filas - 1)) * 100 : 0}%`;
-  s.style.backgroundSize = `600% ${filas * 100}%`;
+  s.style.backgroundPosition = `${(i % 6) * 20}% ${Math.floor(i / 6) * 100}%`;
+  s.style.backgroundSize = "600% 200%";
   return s;
 }
 
@@ -186,13 +170,10 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
   let mapa = opts.mapId;
   let visible = false;
   let ocupado: string | null = null;
-  // ARMAS: ranura que se está cambiando (0 y 1 las armas, 2 la hoja), arma que se mira, tipo y página
+  // ARMAS: ranura que se está cambiando (0 y 1 las armas, 2 la hoja) y arma que se mira
   let ranura = 0;
   let mira = state.loadout[0];
-  let filtro = "all";
-  let pagina = 0;
-  const POR_PAGINA = 12;
-  let armas: { pagina(d: number): void; marca(): void; columnas(): number } | null = null;
+  let armas: { marca(): void; columnas(): number } | null = null;
 
   // ---------- Piezas que no cambian de una pantalla a otra ----------
   const canvas = el("canvas", { id: "preview", "aria-label": "Tu dios en 3D" });
@@ -363,22 +344,7 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
   }
 
   // ---------- ARMAS ----------
-  /** Armas del tipo elegido, en orden: la colección zodiacal y luego las demás por tipo (en cada uno, primero las clásicas). */
-  const lista = () => {
-    const vale = (w: { category: string }) => filtro === "all" || filtro === w.category;
-    return [...ZODIACO.filter(vale), ...CATS.flatMap((c) => [false, true].flatMap((fut) => WEAPON_MODELS.filter((w) => !w.lema && w.category === c && w.futuristic === fut && vale(w))))].map((w) => w.id);
-  };
-  const paginaDe = (id: string) => Math.max(0, Math.floor(lista().indexOf(id) / POR_PAGINA));
-  const tipoDe = (id: string) => { const m = weaponModel(id)!; return m.lema ? `${CATEGORY_NAMES[m.category]} zodiacal · «${m.lema}»` : `${CATEGORY_NAMES[m.category]}${m.futuristic ? " · energía" : ""}`; };
-  const enRanura = (i: number) => { ranura = i; if (i !== HOJA_SLOT) { mira = state.loadout[i]; filtro = "all"; pagina = paginaDe(mira); } render(); };
-  const ponFiltro = (k: string) => {
-    if (k === filtro) return;
-    filtro = k; pagina = 0;
-    const ids = lista();
-    if (ranura !== HOJA_SLOT && !ids.includes(mira)) mira = ids.includes(state.loadout[ranura]) ? state.loadout[ranura] : ids[0];
-    if (ids.includes(mira)) pagina = paginaDe(mira);
-    render();
-  };
+  const enRanura = (i: number) => { ranura = i; if (i !== HOJA_SLOT) mira = state.loadout[i]; render(); };
   /** Ver un arma en las manos del dios y sus datos; para llevarla hay que equiparla. */
   const inspecciona = (id: string) => {
     if (ranura === HOJA_SLOT) ranura = 0;
@@ -396,37 +362,23 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
   };
 
   function arsenal() {
-    const ids = lista(), paginas = Math.max(1, Math.ceil(ids.length / POR_PAGINA));
-    const tipos = el("div", { class: "n-tipos", role: "tablist", "aria-label": "Tipo de arma" }, ...TIPOS.map(([k, n]) =>
-      boton("n-tipo", () => ponFiltro(k), { role: "tab", "aria-selected": String(k === filtro) }, n)));
-    const rejilla = el("div", { class: "n-rejilla" });
-    const cual = el("span", { "aria-live": "polite" });
-    const antes = paso("izq", "Página anterior", () => pasa(-1)), despues = paso("der", "Página siguiente", () => pasa(1));
     const tarjeta = (id: string) => {
       const m = weaponModel(id)!;
       const b = boton("n-carta n-marco", () => inspecciona(id), { "data-id": id, title: `${m.name}: clic para verla, doble clic para equiparla` }, miniatura(id), el("b", {}, m.name), el("small", {}));
       b.addEventListener("dblclick", equipa);
       return b;
     };
-    const pinta = (d: number) => {
-      pagina = Math.max(0, Math.min(paginas - 1, pagina));
-      rejilla.replaceChildren(...ids.slice(pagina * POR_PAGINA, (pagina + 1) * POR_PAGINA).map(tarjeta));
-      rejilla.classList.remove("va", "viene");
-      if (d) { void rejilla.offsetWidth; rejilla.classList.add(d > 0 ? "va" : "viene"); }
-      cual.textContent = `Página ${pagina + 1} de ${paginas}`;
-      antes.disabled = pagina === 0; despues.disabled = pagina >= paginas - 1;
-      marca();
-    };
-    const pasa = (d: number) => { const a = Math.max(0, Math.min(paginas - 1, pagina + d)); if (a === pagina) return; pagina = a; pinta(d); };
+    const cartas = TIPOS.map(([c]) => deTipo(c).map(tarjeta));
+    const rejilla = el("div", { class: "n-rejilla" }, ...TIPOS.flatMap(([, nombre], i) => [rotulo(nombre), ...cartas[i]]));
 
     const ficha = panel("n-ficha", "El arma que miras");
     const ranuras = el("div", { class: "n-ranuras", role: "group", "aria-label": "Tu equipo" });
     const marca = () => {
-      for (const c of rejilla.children as Iterable<HTMLElement> & HTMLCollection) {
-        const id = (c as HTMLElement).dataset.id!, en = state.loadout.indexOf(id);
+      for (const c of cartas.flat()) {
+        const id = c.dataset.id!, en = state.loadout.indexOf(id);
         c.setAttribute("aria-pressed", String(ranura !== HOJA_SLOT && id === mira));
         c.classList.toggle("puesta", en >= 0);
-        c.lastElementChild!.textContent = en >= 0 ? `Equipada en ${en + 1}` : CATEGORY_NAMES[weaponModel(id)!.category];
+        c.lastElementChild!.textContent = en >= 0 ? `Equipada en ${en + 1}` : weaponModel(id)!.lema;
       }
       ranuras.replaceChildren(...[0, 1, HOJA_SLOT].map((i) => {
         const hoja = i === HOJA_SLOT, nombre = hoja ? hojaName(state.look.skin) : weaponModel(state.loadout[i])?.name ?? "";
@@ -450,7 +402,7 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
       b.disabled = puesta;
       ficha.replaceChildren(
         el("h2", {}, hoja ? hojaName(state.look.skin) : weaponModel(mira)!.name),
-        el("span", { class: "n-ficha-tipo" }, hoja ? "Cuerpo a cuerpo · siempre contigo" : tipoDe(mira)),
+        el("span", { class: "n-ficha-tipo" }, hoja ? "Cuerpo a cuerpo · siempre contigo" : `${CATEGORY_NAMES[weaponModel(mira)!.category]} · «${weaponModel(mira)!.lema}»`),
         el("div", { class: "n-barras" }, ...suyas.map(barra)),
         el("p", { class: "n-ficha-nota" }, mias ? `Marca blanca: tu ${weaponModel(mia)!.name}` : ""),
         el("p", { class: "n-ficha-texto" }, hoja ? `La llevan todos en la tecla ${HOJA_SLOT + 1}. Clic tras clic encadena tres golpes: ${danoGolpe(0)}, ${danoGolpe(1)} y ${danoGolpe(2)}. Con ella corres un ${Math.round((HOJA.speedK - 1) * 100)} % más rápido.`
@@ -458,60 +410,37 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
         b);
     };
 
-    // la rueda del ratón pasa páginas (una por gesto, también con panel táctil) y deslizar el dedo también
-    let suma = 0, ultima = 0, tocaX = NaN;
-    rejilla.addEventListener("wheel", (e) => {
-      e.preventDefault();
-      suma += Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
-      const t = performance.now();
-      if (Math.abs(suma) >= 40 && t - ultima > 320) { pasa(Math.sign(suma)); suma = 0; ultima = t; }
-      else if (t - ultima > 600) suma *= 0.5;
-    }, { passive: false });
-    rejilla.addEventListener("touchstart", (e) => { tocaX = e.touches[0].clientX; }, { passive: true });
-    rejilla.addEventListener("touchend", (e) => { const dx = e.changedTouches[0].clientX - tocaX; if (Math.abs(dx) > 60) pasa(dx < 0 ? 1 : -1); tocaX = NaN; });
-
-    pinta(0);
-    armas = { pagina: (d) => pasa(d), marca, columnas: () => Math.max(1, getComputedStyle(rejilla).gridTemplateColumns.split(" ").length) };
+    marca();
+    armas = { marca, columnas: () => Math.max(1, getComputedStyle(rejilla).gridTemplateColumns.split(" ").length) };
     pantalla.append(cabecera("armas"), escena,
-      panel("n-arsenal", "Todas las armas", tipos, rejilla, el("div", { class: "n-paginas" }, antes, cual, despues)),
+      panel("n-arsenal", "Todas las armas", rejilla),
       ficha, ranuras);
   }
 
-  // teclado en ARMAS: flechas para moverse, Enter para equipar, Q/E para el tipo de arma y 1, 2, 3 para la ranura
+  // teclado en ARMAS: flechas para moverse, Enter para equipar y 1, 2, 3 para la ranura
   document.addEventListener("keydown", (e) => {
     if (root.classList.contains("hidden") || e.altKey || e.ctrlKey || e.metaKey || root.querySelector('[role="dialog"]')) return;
     const t = e.target as HTMLElement | null;
     if (e.key === "Escape" && tab !== "jugar") { go("jugar"); return; }
     if (tab !== "armas" || (t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName))) return;
-    const ids = lista(), en = Math.max(0, ids.indexOf(mira)), columnas = armas?.columnas() ?? 3;
+    const en = Math.max(0, TODAS.indexOf(mira)), columnas = armas?.columnas() ?? 3;
     let a = -1;
     switch (e.key) {
       case "ArrowRight": a = en + 1; break;
       case "ArrowLeft": a = en - 1; break;
       case "ArrowDown": a = en + columnas; break;
       case "ArrowUp": a = en - columnas; break;
-      case "PageDown": armas?.pagina(1); e.preventDefault(); return;
-      case "PageUp": armas?.pagina(-1); e.preventDefault(); return;
       case "Enter":
         if (t && t.tagName === "BUTTON" && !t.classList.contains("n-carta")) return;
         e.preventDefault(); equipa();
         return;
-      case "q": case "Q": case "e": case "E": {
-        const k = TIPOS.findIndex(([x]) => x === filtro);
-        ponFiltro(TIPOS[(k + (e.key.toLowerCase() === "e" ? 1 : -1) + TIPOS.length) % TIPOS.length][0]);
-        return;
-      }
       case "1": case "2": case "3": enRanura(Number(e.key) - 1); return;
       default: return;
     }
     e.preventDefault();
-    // si el arma que se mira está en otra página, las flechas empiezan por la que se está viendo
-    if (Math.floor(en / POR_PAGINA) !== pagina) a = pagina * POR_PAGINA;
-    if (a < 0 || a >= ids.length) return;
-    inspecciona(ids[a]);
-    const p = Math.floor(a / POR_PAGINA);
-    if (p !== pagina) armas?.pagina(p - pagina);
-    pantalla.querySelector<HTMLElement>(`.n-carta[data-id="${ids[a]}"]`)?.focus({ preventScroll: true });
+    if (a < 0 || a >= TODAS.length) return;
+    inspecciona(TODAS[a]);
+    pantalla.querySelector<HTMLElement>(`.n-carta[data-id="${TODAS[a]}"]`)?.focus({ preventScroll: true });
   });
 
   // ---------- AJUSTES ----------

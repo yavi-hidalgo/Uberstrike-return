@@ -1,6 +1,6 @@
 # Créditos
 
-Todo el diseño del juego (mapa "Observatorio Andino", arma Kestrel AR-7, cielo, efectos e interfaz) es original y está hecho con código en este repositorio. Los modelos y texturas de Poly Haven se descargaron de polyhaven.com y se optimizaron (geometría reducida y texturas en WebP).
+Todo el diseño del juego (mapa "Observatorio Andino", armas zodiacales, cielo, efectos e interfaz) es original y está hecho con código en este repositorio. Los modelos y texturas de Poly Haven se descargaron de polyhaven.com y se optimizaron (geometría reducida y texturas en WebP).
 
 Recursos de terceros, todos con licencias libres. Textos de las licencias:
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.es),
@@ -25,49 +25,6 @@ Aries, Tauro, Géminis, Cáncer, Leo, Virgo, Libra, Escorpión, Sagitario, Capri
 (`client/public/assets/weapons/<signo>.glb`) y sus miras (`client/public/assets/ui/miras`) son diseño propio de Neonstrike: se modelaron y
 texturizaron para este juego. Las fotos de las miras llevan la luz y la textura de estos materiales de Poly Haven (CC0): Metal Plate 02,
 Kloofendal 48d Partly Cloudy Puresky, Cape Recife Beach, Hangar Interior y Studio Small 08.
-
-## Armas de Sketchfab (CC Attribution 4.0)
-
-| Arma | Tipo | Autor | Enlace |
-|---|---|---|---|
-| AR-181 | Rifle | Frostoise | [sketchfab](https://sketchfab.com/3d-models/none-f32fe06215434fb2a159d29343079a1e) |
-| AR-H470 | Rifle | Frostoise | [sketchfab](https://sketchfab.com/3d-models/none-4b38c160243743d681d6fdaf3bd77ddb) |
-| Sci-Fi AK Rifle gameready | Rifle | Egor Likhachev | [sketchfab](https://sketchfab.com/3d-models/none-2d0d3410970d49c6865d00be15048f72) |
-| Sci-Fi Rifle | Rifle | valterjherson1 | [sketchfab](https://sketchfab.com/3d-models/none-64a4261215724f2bbe083ad916d4f770) |
-| Sci-fi Assault Riffle | Rifle | Fearell | [sketchfab](https://sketchfab.com/3d-models/none-9fcfabb9cf5d4135bcb222f377de9a39) |
-| U-Rifle | Rifle | valerij1987 | [sketchfab](https://sketchfab.com/3d-models/none-5fc3a77cb8de4f5bb01d5fa1b34c5b6c) |
-| Apec Tactical SMG | Subfusil | ROHIT3DMODELS | [sketchfab](https://sketchfab.com/3d-models/none-2e9bf758703847c88d854fa204384203) |
-| SMG-M32 | Subfusil | Frostoise | [sketchfab](https://sketchfab.com/3d-models/none-3a5f98f75e804e5888379cbe640cc883) |
-| VECTOR-P22 | Subfusil | Frostoise | [sketchfab](https://sketchfab.com/3d-models/none-6b2015ec3bbd4e959487135493769190) |
-| Quad Barrel Shotgun | Escopeta | soidev | [sketchfab](https://sketchfab.com/3d-models/none-a564c7b0d4194577baf49e6c5066635d) |
-| Remington 870 Shotgun | Escopeta | Andrei Milin | [sketchfab](https://sketchfab.com/3d-models/none-6db0ad4764d14eee8f063eea3600071b) |
-| Dystopian Shotgun 24g | Escopeta | Igor.Jop | [sketchfab](https://sketchfab.com/3d-models/none-0d654ecfd3164c68a624c6d42b0abe6e) |
-| Quad Barrel Plasma Gun | Escopeta | curichenkow | [sketchfab](https://sketchfab.com/3d-models/none-11d18396863242a19e29e0259755bfa9) |
-| Sci-fi Super Shotgun | Escopeta | tnnv | [sketchfab](https://sketchfab.com/3d-models/none-5929e6949d1e421e927116e117248f07) |
-| R7-X Sniper | Francotirador | Bl4ckGh0st | [sketchfab](https://sketchfab.com/3d-models/none-d6861fe22edf4b4884e87daa66d7deea) |
-| RENEGADE Rail Gun | Francotirador | Bl4ckGh0st | [sketchfab](https://sketchfab.com/3d-models/none-1bfcf07c52914e55a5853e6835d917f5) |
-| Sci-FI Sniper Rifle | Francotirador | Matija Švaco | [sketchfab](https://sketchfab.com/3d-models/none-2d1bef3aa9ae47c5aee26cc3f032ab31) |
-| Sniper Railgun Mk-3 | Francotirador | ReiSakisaka | [sketchfab](https://sketchfab.com/3d-models/none-dafa37e0394b44399929aced2dbcd264) |
-| Honey Badger | Rifle | bagusmars | [sketchfab](https://sketchfab.com/3d-models/none-0328770df6fb4496ace40192b9d3793f) |
-| ARM-A1 | Rifle | Frostoise | [sketchfab](https://sketchfab.com/3d-models/none-187a36444ab646438cff3ef1f6fa90db) |
-| Sci-fi rifle M13-Gaus | Rifle | DigitalTales | [sketchfab](https://sketchfab.com/3d-models/none-648847589fec4ecc9b91d7cdcc9c4d84) |
-| Subfusil futurista | Subfusil | Anatomy by Doctor Jana | [sketchfab](https://sketchfab.com/3d-models/none-39f1767e68834396b9ea1beea41c0abf) |
-| Minebea PM-9 | Subfusil | 8sianDude | [sketchfab](https://sketchfab.com/3d-models/none-9f37aafc02f44e07967703c30e0ec22b) |
-| SV-98M Sniper rifle | Francotirador | AlexFinsher | [sketchfab](https://sketchfab.com/3d-models/none-bf79b7f1d4304123823bb345848de80f) |
-| Lightgun improvisado | Cañón | Christian Rudorff | [sketchfab](https://sketchfab.com/3d-models/none-e2c072b89454484bace2b7675f7577a2) |
-| Minigun M134 | Cañón | Alexander_Borisevich | [sketchfab](https://sketchfab.com/3d-models/none-8f008c3e18934707a834cde8c72364f5) |
-| Minigun futurista | Cañón | Andy B | [sketchfab](https://sketchfab.com/3d-models/none-3cc4cac6aa614f0fbe4a0c46db2a2c8e) |
-| Capsule Gun | Cañón | sc8di | [sketchfab](https://sketchfab.com/3d-models/none-3639c42106334abab57d0592dae745df) |
-| C.A.T. Launcher 8999 | Cañón | andrea.notarstefano | [sketchfab](https://sketchfab.com/3d-models/none-aeaf541086c441a899cbcbcd2b687f7a) |
-| Bazuca | Cañón | Shaz | [sketchfab](https://sketchfab.com/3d-models/none-bf7d92ee041b4506973841f46b14ce62) |
-| Cañón Scifi | Cañón | re1monsen | [sketchfab](https://sketchfab.com/3d-models/none-ca4d7709f49c45eeb4ffb5970c8c96d6) |
-| Rayo láser EM-90A2 | Cañón | Pippa | [sketchfab](https://sketchfab.com/3d-models/none-a8f7b774646a468ea2e4b411ef8c821a) |
-| Cañón de riel | Cañón | Rzyas | [sketchfab](https://sketchfab.com/3d-models/none-eb154eac33bc4b5ebda83ea4652949fe) |
-| Lanzacohetes | Cañón | Miguel Adão | [sketchfab](https://sketchfab.com/3d-models/none-77918335d5554fbbb262f9b029a47267) |
-| Cañón de riel 02 | Cañón | eyewhel3 | [sketchfab](https://sketchfab.com/3d-models/none-9b3ee25dad804064854bf0cedfddb11c) |
-| Mk-1 | Cañón | o0ozexo0o | [sketchfab](https://sketchfab.com/3d-models/none-76590a6aabe6413f86c534496764df2d) |
-
-Se modificaron: texturas comprimidas a WebP, orientación y tamaño normalizados, y en algunos modelos se quitaron piezas sueltas (cargadores, vainas, variantes duplicadas).
 
 ## Mapas de Sketchfab (CC Attribution 4.0)
 
@@ -188,13 +145,7 @@ según el mapa.
 
 | Archivos | Origen | Autor | Licencia |
 |---|---|---|---|
-| `rifle_mb`, `smg_mb`, `pistol_mb`, `shotgun_mb` | [Chaingun, pistol, rifle, shotgun shots](https://opengameart.org/content/chaingun-pistol-rifle-shotgun-shots) | Michel Baradari (apollo-music.de) | CC BY 3.0 |
-| `rocket`, `plasma_a`, `plasma_b` | [4 projectile launches](https://opengameart.org/content/4-projectile-launches) | Michel Baradari | CC BY 3.0 |
-| `explode_big`, `explode_small` | [2 High Quality Explosions](https://opengameart.org/content/2-high-quality-explosions) | Michel Baradari | CC BY 3.0 |
 | `click_switch`, `click_empty` | [2 metal weapon clicks](https://opengameart.org/content/2-metal-weapon-clicks) | Michel Baradari | CC BY 3.0 |
-| `rifle_sks_*`, `sniper_mosin_*` | [Gunshot Sounds](https://opengameart.org/content/gunshot-sounds) | Vincent Sevedge | CC0 |
-| `rifle_lmg` | [Light Machine Gun](https://opengameart.org/content/light-machine-gun) | KuraiWolf | CC BY 4.0 |
-| `shotgun_10g`, `pump`, `bolt` | [Shotgun Shoot + Reload](https://opengameart.org/content/shotgun-shoot-reload) (de SoundBible) | Mike Koenig | CC BY 3.0 |
 | `e_rifle_a`, `e_rifle_b` | [Futuristic Weapons / Assault Rifle](https://opengameart.org/content/futuristic-weapons-assault-rifle) | Michael Klier | CC BY-SA 3.0 |
 | `e_shotgun` | [Futuristic Shotgun](https://opengameart.org/content/futuristic-shotgun) | Michael Klier | CC BY-SA 3.0 |
 | `e_sniper` | [Futuristic Sniper Rifle](https://opengameart.org/content/futuristic-sniper-rifle) | Michael Klier | CC BY-SA 3.0 |

@@ -30,24 +30,17 @@ Las texturas son escaneos fotográficos de Poly Haven (CC0) con color, relieve y
 
 ## Armería
 
-Antes de entrar eliges en el menú, en **Armas**, **dos armas** distintas. Primero salen las **doce armas zodiacales**, cada una con su lema, su color y su propia mira:
+Antes de entrar eliges en el menú, en **Armas**, **dos** de las **doce armas zodiacales**, cada una con su lema, su color y su propia mira:
 
-| Tipo | Armas zodiacales |
-|---|---|
-| Rifles | Aries, Cáncer, Leo, Virgo, Libra (mira de dos aumentos) y Acuario |
-| Escopetas | Tauro, Capricornio y Piscis |
-| Francotiradores | Géminis, Escorpión y Sagitario |
+| Tipo | Armas | Cómo se juega |
+|---|---|---|
+| Rifles | Aries, Cáncer, Leo, Virgo, Libra (mira de dos aumentos) y Acuario | Automáticos y equilibrados |
+| Escopetas | Tauro, Capricornio y Piscis | 8 perdigones por disparo, demoledoras de cerca |
+| Francotiradores | Géminis, Escorpión y Sagitario | Mucho daño, mira de casi cinco aumentos (clic derecho) |
 
-Después vienen las demás, realistas y futuristas:
+Además llevas siempre la **hoja de energía** de tu dios (tecla `3`), que no se elige ni gasta munición.
 
-| Tipo | Cómo se juega |
-|---|---|
-| Rifle de asalto | Automático, equilibrado |
-| Subfusil | Muy rápido, poco alcance |
-| Escopeta | 8 perdigones por disparo, demoledora de cerca |
-| Francotirador | Mucho daño, mira con zoom (clic derecho) |
-
-Cada modelo tiene pequeñas diferencias de daño, cadencia y cargador; las futuristas pegan algo más fuerte con menos balas. El servidor valida la elección y calcula la dispersión de cada perdigón, así que no se puede hacer trampa con el arma. Los autores de los modelos están en [CREDITS.md](CREDITS.md).
+Las de un mismo tipo pegan parecido por segundo: la que hace más daño por disparo tira más despacio. El servidor valida la elección y calcula la dispersión de cada perdigón, así que no se puede hacer trampa con el arma.
 
 ## Requisitos
 
@@ -263,7 +256,7 @@ Las pruebas levantan un servidor real y conectan jugadores falsos para comprobar
   salas privadas con código, lista de partidas, estadísticas, ranking y amigos.
 - [x] **Fase 3:** publicar en internet en un VPS propio.
 - [ ] Más adelante:
-  - más armas y mapas;
+  - más mapas;
   - en CrazyGames: entrar con su cuenta automáticamente;
   - detección de aimbot;
   - controles táctiles para móvil.

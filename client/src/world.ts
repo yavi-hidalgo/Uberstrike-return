@@ -23,7 +23,7 @@ import { Tracers } from "./tracers";
 import { GlowBatch } from "./billboards";
 import { weaponFx, type WeaponFx } from "./fx";
 import type { Look } from "../../shared/src/gear";
-import { HOJA_ID, WEAPON_MODELS } from "../../shared/src/weapons";
+import { HOJA_ID } from "../../shared/src/weapons";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { N8AOPostPass } from "n8ao";
@@ -233,9 +233,9 @@ export class World {
     this.scene.add(this.camera);
     this.setupWeaponScene();
     this.effects = new ShotEffects(this.scene, quality === "low" ? 24 : 64);
-    // Destellos de disparos ajenos, proyectiles y explosiones. Aunque estén apagadas (intensidad 0), cada
-    // luz suma un cálculo de iluminación a CADA píxel de la escena: en calidad baja no se ponen.
-    if (quality !== "low") this.scene.add(this.remoteFlash, this.projLight, this.boomLight);
+    // Destello de los disparos ajenos. Aunque esté apagada (intensidad 0), una luz suma un cálculo de
+    // iluminación a CADA píxel de la escena: en calidad baja no se pone.
+    if (quality !== "low") this.scene.add(this.remoteFlash);
 
     if (usePost) {
       this.composer = new EffectComposer(this.renderer, { frameBufferType: THREE.HalfFloatType });
@@ -271,11 +271,9 @@ export class World {
     // un respiro para que se pinte «Preparando gráficos…»: la compilación de abajo ocupa el navegador un rato
     if (onCompile) await new Promise((r) => setTimeout(r, 40));
     // Compila todos los shaders ahora, durante la pantalla de carga, para que la primera vez
-    // que se ve algo (una explosión, el hangar) no haya un tirón.
+    // que se ve algo (un disparo, el hangar) no haya un tirón.
     this.warmEffects();
     await this.prewarm();
-    // los proyectiles de muestra no avanzan solos: se quitan ya compilados
-    for (const p of this.projectiles.filter((q) => q.id <= -1000)) this.removeProjectile(p.id, false);
   }
 
   // ---------- Sin tirones: shaders y texturas listos antes de hacer falta ----------
@@ -283,7 +281,7 @@ export class World {
   private keptPrograms = new WeakSet<object>();
   private keptCount = 0;
   /**
-   * Los efectos (trazadoras, chispas, sangre, números de daño, proyectiles) crean y destruyen sus
+   * Los efectos (trazadoras, chispas, sangre, números de daño) crean y destruyen sus
    * materiales a cada rato; three.js borraba el shader al destruirse el último que lo usaba y volvía a
    * compilarlo en la siguiente ráfaga (un tirón al empezar a disparar). Aquí cada shader compilado se
    * marca como usado una vez más, así no se borra nunca.
@@ -371,22 +369,9 @@ export class World {
   /** Lanza una vez cada efecto lejos de la vista para que sus shaders se compilen en la carga. */
   private warmEffects() {
     const far = new THREE.Vector3(0, -400, 0), far2 = new THREE.Vector3(0, -400, -5), up = new THREE.Vector3(0, 1, 0);
-    const pick = (test: (m: (typeof WEAPON_MODELS)[number]) => boolean) => WEAPON_MODELS.find(test)?.id;
-    const ids = [
-      pick((m) => m.category === "rifle" && !m.futuristic), pick((m) => m.category === "rifle" && m.futuristic),
-      pick((m) => m.cannon === "rocket"), pick((m) => m.cannon === "plasma"), pick((m) => m.cannon === "rail"),
-    ].filter(Boolean) as string[];
-    for (const id of ids) {
-      const fx = weaponFx(id);
-      this.tracerFx.add(far, far2, fx);
-      for (const kind of ["metal", "concrete", "wood", "ground", "rock", null]) this.effects.impact(far, up, kind, fx);
-      this.effects.trail(far, { energy: fx.energy, color: fx.color });
-      if (fx.cannon === "rocket" || fx.cannon === "plasma") this.spawnProjectile(-1000 - ids.indexOf(id), far, up, 0, 0, 0.01, fx, false);
-    }
-    this.effects.muzzleSmoke(far, up, 2);
-    this.effects.ejectShell(far, new THREE.Vector3(1, 0, 0), up, -401);
-    this.effects.explosion(far, 2, { energy: false, color: 0xffb060 });
-    this.effects.explosion(far, 2, { energy: true, color: 0x66ccff });
+    const fx = weaponFx("aries");
+    this.tracerFx.add(far, far2, fx);
+    this.effects.impact(far, up, "metal", fx);
     this.effects.bodyHit(far, false);
     this.effects.bodyHit(far, true);
     this.spawnNumber(far, 25, false, false);
@@ -742,105 +727,23 @@ export class World {
 
   // ---------- Disparos ----------
 
-  /** Disparo propio: fogonazo, casquillo, trazadora e impacto. */
-  /** Disparo propio: fogonazo, humo, casquillo, trazadoras e impactos según el arma. */
-  localShot(hits: { point: THREE.Vector3; normal: THREE.Vector3; kind: string | null }[], feetY: number, fx: WeaponFx) {
+  /** Disparo propio: fogonazo, trazadoras e impactos según el arma. */
+  localShot(hits: { point: THREE.Vector3; normal: THREE.Vector3; kind: string | null }[], fx: WeaponFx) {
     this.weapon.fire(fx);
     this.camera.updateMatrixWorld(true);
     // El arma vive en el espacio de la cámara: lo pasamos al mundo para la trazadora
     const from = this.camera.localToWorld(this.weapon.muzzleWorld());
     for (const h of hits) this.tracerFx.add(from, h.point, fx, () => this.effects.impact(h.point, h.normal, h.kind, fx));
-    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
-    if (fx.smoke) this.effects.muzzleSmoke(from, fwd, fx.smoke);
-    if (fx.casing) {
-      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
-      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
-      this.effects.ejectShell(this.camera.localToWorld(this.weapon.ejectorWorld()), right, up, feetY);
-    }
   }
 
   remoteShot(from: THREE.Vector3, to: THREE.Vector3, normal: THREE.Vector3 | null, kind: string | null, fx: WeaponFx) {
     this.tracerFx.add(from, to, fx, normal ? () => this.effects.impact(to, normal, kind, fx) : undefined);
-    if (fx.smoke) this.effects.muzzleSmoke(from, to.clone().sub(from).normalize(), Math.ceil(fx.smoke / 2));
     // destello breve en el cañón del otro jugador
     const l = this.remoteFlash;
-    l.color.set(fx.energy ? fx.color : 0xffb05a);
+    l.color.set(fx.color);
     l.position.copy(from);
     l.intensity = fx.flashLight * 0.8;
     this.remoteFlashT = 0.06;
-  }
-
-  // ---------- Proyectiles de los cañones ----------
-
-  private projectiles: { id: number; mesh: THREE.Mesh; glow: THREE.Sprite; pos: THREE.Vector3; dir: THREE.Vector3; speed: number; gravity: number; vy: number; left: number; fx: WeaponFx; trailT: number; mine: boolean }[] = [];
-  private projLight = new THREE.PointLight(0xffb060, 0, 14, 2);
-  private boomLight = new THREE.PointLight(0xffb060, 0, 30, 2);
-  private boomT = 0;
-
-  /** Proyectil en vuelo. `maxDist`: distancia hasta el primer obstáculo (se oculta al llegar; la explosión la manda el servidor). */
-  spawnProjectile(id: number, from: THREE.Vector3, dir: THREE.Vector3, speed: number, gravity: number, maxDist: number, fx: WeaponFx, mine: boolean) {
-    const plasma = fx.energy || fx.cannon === "plasma";
-    const color = plasma ? fx.color : 0xffc070;
-    const geo = plasma ? new THREE.SphereGeometry(0.11, 12, 8) : new THREE.CylinderGeometry(0.045, 0.06, 0.5, 8);
-    if (!plasma) geo.rotateX(Math.PI / 2);
-    const mesh = new THREE.Mesh(geo, plasma
-      ? new THREE.MeshBasicMaterial({ color: 0xffffff })
-      : new THREE.MeshStandardMaterial({ color: 0x4a4f48, roughness: 0.5, metalness: 0.6 }));
-    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: softSprite("rgba(255,255,255,1)"), color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-    glow.scale.setScalar(plasma ? 1.1 : 0.7);
-    mesh.add(glow);
-    if (!plasma) glow.position.z = 0.3; // llama del motor, detrás del cohete
-    mesh.position.copy(from);
-    mesh.lookAt(from.clone().add(dir));
-    this.scene.add(mesh);
-    this.projectiles.push({ id, mesh, glow, pos: from.clone(), dir: dir.clone(), speed, gravity, vy: 0, left: maxDist, fx, trailT: 0, mine });
-  }
-
-  /** Quita un proyectil (al explotar). Si no se conoce el id y es propio, quita el más antiguo propio. */
-  private removeProjectile(id: number, mine: boolean) {
-    let i = this.projectiles.findIndex((p) => p.id === id);
-    if (i < 0 && mine) i = this.projectiles.findIndex((p) => p.mine);
-    if (i < 0) return;
-    const p = this.projectiles[i];
-    this.scene.remove(p.mesh);
-    p.mesh.geometry.dispose();
-    (p.mesh.material as THREE.Material).dispose();
-    p.glow.material.dispose();
-    this.projectiles.splice(i, 1);
-  }
-
-  explode(id: number, pos: THREE.Vector3, radius: number, fx: WeaponFx, mine: boolean) {
-    this.removeProjectile(id, mine);
-    const plasma = fx.energy || fx.cannon === "plasma";
-    this.effects.explosion(pos, radius, { energy: plasma, color: fx.color });
-    this.boomLight.color.set(plasma ? fx.color : 0xffb060);
-    this.boomLight.position.copy(pos).add(new THREE.Vector3(0, 0.4, 0));
-    this.boomLight.intensity = 160;
-    this.boomT = 0.22;
-  }
-
-  private tmpV = new THREE.Vector3();
-  private tmpLook = new THREE.Vector3();
-
-  private updateProjectiles(dt: number) {
-    let lit = false;
-    for (let i = this.projectiles.length - 1; i >= 0; i--) {
-      const p = this.projectiles[i];
-      p.vy -= p.gravity * dt;
-      const v = this.tmpV.copy(p.dir).multiplyScalar(p.speed); v.y += p.vy;
-      const step = v.length() * dt;
-      p.left -= step;
-      if (p.left <= -p.speed * 0.6) { this.removeProjectile(p.id, false); continue; } // el servidor no avisó: se descarta
-      if (p.left <= 0) { p.mesh.visible = false; continue; }
-      p.pos.addScaledVector(v, dt);
-      p.mesh.position.copy(p.pos);
-      p.mesh.lookAt(this.tmpLook.copy(p.pos).add(v));
-      p.trailT -= dt;
-      if (p.trailT <= 0) { this.effects.trail(p.pos, { energy: p.fx.energy || p.fx.cannon === "plasma", color: p.fx.color }); p.trailT = 0.03; }
-      if (!lit) { this.projLight.position.copy(p.pos); this.projLight.color.set(p.fx.energy || p.fx.cannon === "plasma" ? p.fx.color : 0xffb060); this.projLight.intensity = 30; lit = true; }
-    }
-    if (!lit) this.projLight.intensity = 0;
-    if (this.boomT > 0) { this.boomT -= dt; this.boomLight.intensity = Math.max(0, 160 * (this.boomT / 0.22)); }
   }
 
   /** Número de daño flotando sobre el jugador al que se acertó, y salpicadura. */
@@ -958,7 +861,6 @@ export class World {
     for (const a of this.avatars.values()) a.update(dt);
 
     this.tracerFx.update(dt);
-    this.updateProjectiles(dt);
     if (this.remoteFlashT > 0) { this.remoteFlashT -= dt; if (this.remoteFlashT <= 0) this.remoteFlash.intensity = 0; }
     for (let i = this.numbers.length - 1; i >= 0; i--) {
       const n = this.numbers[i];
