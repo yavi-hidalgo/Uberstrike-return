@@ -137,6 +137,22 @@ Modelos: tree_small_02 (los árboles), moon_rock_02 y moon_rock_03 (los asteroid
 
 El planeta usa las fotos de la Tierra del mapa Estación orbital.
 
+## Mapa Selva Profunda
+
+El diseño de la selva (el terreno, los ríos y cascadas, las cinco zonas, las ruinas, los puentes, túneles y torres) es original:
+su relieve, su luz, su agua, las plataneras, las orejas de elefante, las palmeras, las lianas y los grandes árboles se hicieron para este juego.
+
+### Poly Haven (CC0)
+
+Modelos de los que salen hojas, ramas, rocas y raíces: anthurium_botany_01, boulder_01, calathea_orbifolia_01, dead_tree_trunk,
+dead_tree_trunk_02, fern_02, grass_medium_02, island_tree_01, island_tree_02, moss_01, mountainside, nettle_plant, pachira_aquatica_01,
+periwinkle_plant, pine_roots, rock_07, rock_09, rock_face_01, rock_face_02, rock_moss_set_01, rock_moss_set_02, root_cluster_01,
+root_cluster_02, shrub_01, shrub_02, shrub_03, shrub_04, shrub_sorrel_01, single_root, stone_01, tree_stump_02, weed_plant_02.
+
+Fotos de suelos, cortezas, piedra y hormigón: aerial_rocks_02, bark_willow_02, brown_mud_leaves_01, cliff_side, concrete_moss,
+forest_ground_04, forest_leaves_03, japanese_camphor_bark, lichen_rock, moss_wood, mossy_cobblestone, mossy_rock, palm_bark,
+river_small_rocks, rock_face_03, wet_mossy_concrete_wall.
+
 ## Sonidos de armas (OpenGameArt)
 
 Las grabaciones están recortadas, igualadas de volumen y con una ligera saturación para dar pegada

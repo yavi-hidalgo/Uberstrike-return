@@ -767,9 +767,9 @@ function footsteps(keys: number) {
   if (pred.onGround && horizSpeed > 1) {
     stepTimer -= DT;
     if (stepTimer <= 0) {
-      // en la arena de Tres Islas la pisada es blanda; en el agua por las rodillas, chapoteo; en los demás mapas, suelo duro
-      if (mapDef.terrain && pred.y < mapDef.terrain.water - 0.2) sfx.stroke();
-      else sfx.step(!!mapDef.terrain && pred.y < 7.6 && pred.y > mapDef.terrain.floor(pred.x, pred.z, pred.y) - 0.05);
+      // en la arena de Tres Islas y en la tierra de la selva la pisada es blanda; en el agua por las rodillas, chapoteo; en los demás mapas, suelo duro
+      if (T && pred.y < (T.vado ? T.vado(pred.x, pred.z) : T.water) - 0.2) sfx.stroke();
+      else sfx.step(!!T && (T.camino ? !T.camino(pred.x, pred.z) : pred.y < 7.6) && Math.abs(pred.y - T.floor(pred.x, pred.z, pred.y)) < 0.05);
       stepTimer = sprinting ? 0.27 : 0.36;
     }
   } else {
@@ -1194,6 +1194,8 @@ function frame(now: number) {
     else if (mapDef.frontier) world.setView(Math.sin(a) * 190, 100, -19 + Math.cos(a) * 190, a, -0.42);
     // Hipercubo: dentro de la sala, por encima de los cubos del piso, mirando hacia la espiral central
     else if (mapDef.cubeRoom) world.setView(Math.sin(a * 1.5) * 36, 24, Math.cos(a * 1.5) * 36, a * 1.5, -0.2);
+    // Selva Profunda: entre los árboles, mirando de lado a lado la gran escalera del centro
+    else if (mapDef.selva) world.setView(-3.2, 18.6, 9, Math.sin(a * 2) * 0.35, 0.12);
     // Tres Islas: desde el aire, girando alrededor de las tres islas
     else if (mapDef.terrain) world.setView(Math.sin(a) * 135, 52, Math.cos(a) * 135, a, -0.34);
     // El Castillo: desde el aire, girando alrededor de la fortaleza

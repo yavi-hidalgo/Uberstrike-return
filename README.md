@@ -12,6 +12,7 @@ Shooter arena multijugador que se juega en el navegador, con **servidor autorita
 - **Tres Islas:** islas con túneles, muelle y galeones; se puede nadar.
 - **El Castillo:** fortaleza de piedra con patio, salas, murallas y torres.
 - **Orbital Frontier:** estación de combate de unos 300 × 190 m suspendida sobre un planeta, para dos equipos de cinco: cinco zonas, puentes, túneles, grúas y torre de control.
+- **Selva Profunda:** selva tropical de unos 360 × 250 m con ríos, cascadas y ruinas tecnológicas cubiertas de musgo, para dos equipos de seis: cinco zonas, tres rutas principales, puentes, túneles y senderos.
 
 En todos hay botiquines que da y repone el servidor.
 
@@ -90,13 +91,13 @@ Los botiquines rojos (+30 o +50 de vida) están repartidos por todo el mapa y sa
 
 **Modos de juego** (se eligen en la pantalla principal del menú):
 
-Por ahora se juegan **Todos contra todos** y **Dominio de Zonas** (este, en Orbital Frontier: al elegir el modo se elige el mapa, y al revés). Colaborativo y Entrenamiento están en desarrollo: al pulsarlos sale un aviso
+Por ahora se juegan **Todos contra todos** y **Dominio de Zonas** (este, en Orbital Frontier y Selva Profunda: al elegir el modo se elige el mapa, y al revés). Colaborativo y Entrenamiento están en desarrollo: al pulsarlos sale un aviso
 (se activan con `listo` en `shared/src/modos.ts`; el servidor ya tiene sus reglas).
 
 | Modo | Quiénes juegan | Cómo se gana |
 |---|---|---|
 | **Todos contra todos** | De 1 a 16 personas, según el mapa, y los bots que elijas | El primero en llegar a 20 bajas |
-| **Dominio de Zonas** | Dos equipos de cinco, rojo y azul: se reparten solos y los bots completan los puestos libres; entre compañeros no se hacen daño | El primer equipo que llega a 500 puntos, o el que vaya ganando a los 15 minutos. Cada zona da un punto cada 3 segundos; se toma quedándose dentro, más rápido entre varios, y con rivales dentro no avanza |
+| **Dominio de Zonas** | Dos equipos, rojo y azul (de cinco en Orbital Frontier, de seis en Selva Profunda): se reparten solos y los bots completan los puestos libres; entre compañeros no se hacen daño | El primer equipo que llega a 500 puntos, o el que vaya ganando a los 15 minutos. Cada zona da un punto cada 3 segundos; se toma quedándose dentro, más rápido entre varios, y con rivales dentro no avanza |
 | **Colaborativo** (en desarrollo) | De 1 a 4 personas en el mismo equipo contra los bots; entre compañeros no se hacen daño | El primer equipo que llega a 30 bajas |
 | **Entrenamiento** (en desarrollo) | Una persona sola; los bots se mueven pero no disparan | No termina: es para practicar y no cuenta para el perfil |
 
@@ -174,8 +175,8 @@ Con `npm run dev` (o `npm run publicar`) comparte la dirección "Network" que mu
 shared/src/      Código común (lo usan el servidor y el cliente)
   constants.ts   Velocidad, gravedad, daño, cadencia, límites anti-trampas
   map.ts         Tipos comunes de los mapas: cajas sólidas, relieve, puntos de aparición y botiquines
-  prismas.ts     Choques con forma (círculos, octágonos, rampas) de Orbital Frontier
-  maps.ts        Los seis mapas que se juegan
+  prismas.ts     Choques con forma (círculos, octágonos, rampas) de Orbital Frontier y Selva Profunda
+  maps.ts        Los siete mapas que se juegan
   modos.ts       Modos de juego: cuántos caben, a cuántas bajas se gana y bots mínimos
   physics.ts     Física de movimiento, colisiones y rayos de disparo
   protocol.ts    Formato de los mensajes cliente <-> servidor
@@ -199,7 +200,9 @@ client/src/
   enlinea.ts     Juego en línea: cuenta, partidas, sala privada, perfil, ranking y amigos
   radar.ts       Radar (mini mapa): planta actual, botiquines y desde dónde te dispararon
   zonas.ts       Dominio de Zonas: zonas del marcador, marcas del mapa y avisos
-  frontier.ts    Escenario de Orbital Frontier (modelo, luz calculada y zonas)
+  frontier.ts    Escenario de Orbital Frontier (modelo y luz calculada)
+  selva.ts, selvaglsl.ts  Escenario de Selva Profunda (plantas por niveles de detalle, ruinas, agua, cascadas y luz)
+  zonasluz.ts    Luz de las cinco zonas: su color, el haz y el aro de captura
   world.ts       Motor de la escena: luces, calidad, postprocesado
   mapbuilder.ts  Botiquines
   textures.ts    Texturas: fotos (color, relieve y rugosidad) y dibujos por código (brillos, fogonazos)

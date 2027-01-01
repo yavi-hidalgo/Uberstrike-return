@@ -30,6 +30,7 @@ import { buildHipercubo, ROOM_FOG, type CubeRoomVisuals } from "./hipercubo";
 import { buildIslas, loadIslasAssets, type IslasVisuals } from "./islas";
 import { buildCastillo, loadCastilloAssets, type CastilloVisuals } from "./castillo";
 import { buildFrontier, loadFrontierAssets, type FrontierVisuals } from "./frontier";
+import { buildSelva, loadSelvaAssets, type SelvaVisuals } from "./selva";
 import { buildEstacion, loadEstacionAssets, type EstacionVisuals } from "./estacion";
 
 export type Quality = "low" | "medium" | "high";
@@ -133,6 +134,8 @@ export class World {
   private castle: CastilloVisuals | null = null;
   /** Orbital Frontier (plataformas, zonas y planeta). */
   private frontier: FrontierVisuals | null = null;
+  /** Selva Profunda (selva, ruinas, ríos y zonas). */
+  private selva: SelvaVisuals | null = null;
   private weaponScene = new THREE.Scene();
   private weaponCamera = new THREE.PerspectiveCamera(60, 1, 0.01, 20);
 
@@ -190,7 +193,7 @@ export class World {
     this.scene.add(sun);
     this.sun = sun;
     // Mapas grandes: la sombra cubre un cuadrado alrededor del jugador (más nítida que cubrir todo el mapa)
-    if ((mapDef.model || mapDef.terrain || mapDef.castle || mapDef.orbital || mapDef.frontier) && quality !== "low") {
+    if (!mapDef.selva && (mapDef.model || mapDef.terrain || mapDef.castle || mapDef.orbital || mapDef.frontier) && quality !== "low") {
       this.shadowHalf = quality === "high" ? 48 : 40;
       sc.left = sc.bottom = -this.shadowHalf;
       sc.right = sc.top = this.shadowHalf;
@@ -371,6 +374,7 @@ export class World {
   private async loadContent() {
     const base = import.meta.env.BASE_URL;
     if (this.mapDef.cubeRoom) { this.lightRoom(); return; }
+    if (this.mapDef.selva) { await this.loadSelva(); return; }
     if (this.mapDef.terrain) { await this.loadIslas(); return; }
     if (this.mapDef.castle) { await this.loadCastillo(); return; }
     if (this.mapDef.orbital) { await this.loadEstacion(); return; }
@@ -487,8 +491,28 @@ export class World {
     this.renderer.toneMappingExposure = L.exposure;
   }
 
+  /** Selva Profunda: luz ya calculada; la sombra del sol se dibuja una sola vez, con todo el mapa. */
+  private async loadSelva() {
+    await this.mapDef.carga?.();
+    const assets = await loadSelvaAssets(`${import.meta.env.BASE_URL}assets/selva/`, Math.min(this.quality === "low" ? 2 : this.quality === "high" ? 8 : 4, this.renderer.capabilities.getMaxAnisotropy()));
+    const v = buildSelva(this.renderer, this.scene, this.quality, assets);
+    this.selva = v;
+    this.scene.add(v.group);
+    const L = v.light;
+    this.sunDir.copy(L.dir);
+    this.sun.color.copy(L.color);
+    this.sun.intensity = L.intensity;
+    if (this.quality !== "low") v.sombra(this.sun);
+    else this.sun.position.copy(L.dir).multiplyScalar(150).add(this.sun.target.position);
+    this.hemi.intensity = Math.PI;
+    this.scene.environment = L.env;
+    this.scene.environmentIntensity = L.envIntensity;
+    this.renderer.toneMappingExposure = L.exposure;
+    if (v.rayos) { (v.rayos as unknown as { cam: THREE.PerspectiveCamera }).cam = this.camera; this.composer?.addPass(v.rayos, 2); }
+  }
+
   /** Dominio de Zonas: dueño y avance de cada zona (luces, haces y aros del escenario). */
-  setZonas(z: readonly (readonly number[])[]) { this.frontier?.setZonas(z); }
+  setZonas(z: readonly (readonly number[])[]) { this.frontier?.setZonas(z); this.selva?.setZonas(z); }
 
   /** La cámara está bajo el agua (Tres Islas). */
   get underwater() { return !!this.islas?.under; }
@@ -812,6 +836,14 @@ export class World {
     this.castle?.update(this.time, dt, this.camera);
     this.orbital?.update(this.time, dt, this.camera);
     this.frontier?.update(this.time, dt, this.camera);
+    if (this.selva) {
+      this.selva.update(this.time, dt, this.camera);
+      const a = this.selva.aire;
+      this.hemi.color.copy(a.arriba);
+      this.hemi.groundColor.copy(a.abajo);
+      // sin mapa de sombras, el sol sobre los personajes baja donde la selva lo tapa
+      if (this.quality === "low") this.sun.intensity = this.selva.light.intensity * a.sol;
+    }
     if (this.shadowHalf > 0) {
       // la caja de sombra sigue a la cámara, alineada a la grilla de píxeles de la sombra (sin parpadeo)
       const texel = (this.shadowHalf * 2) / this.sun.shadow.mapSize.x;

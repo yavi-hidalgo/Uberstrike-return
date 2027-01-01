@@ -44,7 +44,7 @@
       // El mapa se elige igual que en main.ts (?map=…, el último elegido o la Fábrica). El juego, al
       // arrancar, corrige el nombre si hiciera falta y va informando del progreso real (window.__boot).
       (function () {
-        var MAPS = { castillo: ["El Castillo", 16], islas: ["Tres Islas", 16], hipercubo: ["Hipercubo", 12], factory: ["Fábrica abandonada", 12], station: ["Estación orbital", 16], frontier: ["Orbital Frontier", 10] };
+        var MAPS = { castillo: ["El Castillo", 16], islas: ["Tres Islas", 16], hipercubo: ["Hipercubo", 12], factory: ["Fábrica abandonada", 12], station: ["Estación orbital", 16], frontier: ["Orbital Frontier", 10], selva: ["Selva Profunda", 12] };
         var TIPS = ["Mantén <b>TAB</b> para ver el marcador.", "Corre con <b>Mayús</b>: la barra de energía se recupera sola.", "Pulsa <b>Ctrl</b> mientras corres para deslizarte.",
           "Cambia de arma con <b>1</b> y <b>2</b>, y saca tu hoja con <b>3</b>.", "Recarga con <b>R</b> antes de asomarte.", "Los botiquines vuelven a aparecer a los pocos segundos."];
         var $ = function (id) { return document.getElementById(id); };
@@ -59,7 +59,7 @@
         }
         var MODES = { junto: ["Colaborativo", 4], entrena: ["Entrenamiento", 1] }, mode = null;
         try { mode = MODES[localStorage.getItem("arena.mode")]; } catch (e) { /* sin storage */ }
-        if (key === "frontier") mode = ["Dominio de Zonas", 10];
+        if (key === "frontier" || key === "selva") mode = ["Dominio de Zonas", 12];
         var sub = function (max) { var n = mode ? Math.min(mode[1], max) : max; return (mode ? mode[0] : "Todos contra todos") + " · " + (n === 1 ? "1 jugador" : "hasta " + n + " jugadores"); };
         if (key) setMap(MAPS[key][0], sub(MAPS[key][1]), "%BASE_URL%assets/ui/load_" + key + ".jpg");
         var t0 = Math.floor(Math.random() * TIPS.length), tipN = 0;

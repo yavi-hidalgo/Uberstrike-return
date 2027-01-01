@@ -3,15 +3,17 @@
 // con la gravedad (integración de Verlet), chocan con el suelo y las cajas del mapa, y cada cuadro
 // se orientan los huesos del personaje para que sigan a los puntos. El arma cae aparte.
 import * as THREE from "three";
-import type { Box } from "../../shared/src/map";
-import { boxesNear, sinSuelo } from "../../shared/src/physics";
+import type { Box, Terrain } from "../../shared/src/map";
+import { boxesNear, sinSuelo, terrainFor } from "../../shared/src/physics";
 import { esferaEnPrisma } from "../../shared/src/prismas";
 
 let mapBoxes: Box[] = [];
 /** Hay suelo en y = 0 (los mapas suspendidos en el vacío no lo tienen). */
 let piso = true;
+/** Suelo con alturas (Tres Islas, Selva Profunda). */
+let relieve: Terrain | undefined;
 /** Cajas del mapa con las que chocan los cuerpos. */
-export function setRagdollWorld(boxes: Box[]) { mapBoxes = boxes; piso = !sinSuelo(boxes); }
+export function setRagdollWorld(boxes: Box[]) { mapBoxes = boxes; relieve = terrainFor(boxes); piso = !relieve && !sinSuelo(boxes); }
 
 export interface RagdollBones {
   hips: THREE.Bone; chest: THREE.Bone; head: THREE.Bone;
@@ -375,6 +377,13 @@ function collide(p: Float64Array, q: Float64Array, i: number, r: number, frictio
   let nx = 0, ny = 0, nz = 0, hit = false;
   const x0 = p[k], y0 = p[k + 1], z0 = p[k + 2];
   if (piso && p[k + 1] < r) { p[k + 1] = r; ny = 1; hit = true; }
+  if (relieve) {
+    const h = relieve.floor(p[k], p[k + 2], p[k + 1]);
+    if (p[k + 1] < h + r * 1.5) {
+      const n = relieve.normal(p[k], p[k + 2]), m = (h - p[k + 1]) * n[1] + r;
+      if (m > 0) { nx = n[0]; ny = n[1]; nz = n[2]; p[k] += nx * m; p[k + 1] += ny * m; p[k + 2] += nz * m; hit = true; }
+    }
+  }
   for (const bx of near) {
     if (bx.walkOnly) continue;
     const x = p[k], y = p[k + 1], z = p[k + 2];

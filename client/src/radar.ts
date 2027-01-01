@@ -43,13 +43,13 @@ export function createRadar(root: HTMLElement, map: MapDef) {
   label.hidden = true;
   root.append(canvas, label);
   const g = canvas.getContext("2d")!;
-  const range = map.terrain ? 60 : map.frontier ? 45 : 30;
+  const range = map.selva ? 50 : map.terrain ? 60 : map.frontier ? 45 : 30;
   const levels = LEVELS[map.id] ?? [];
 
   const slices = new Map<number, Slice>();
-  // Orbital Frontier: sus pisos no se tapan, así que basta un plano de todo el mapa, ya dibujado (4 puntos por metro)
-  const plano = map.frontier ? new Image() : null;
-  if (plano) plano.src = `${import.meta.env.BASE_URL}assets/frontier/radar.webp`;
+  // Orbital Frontier y Selva Profunda: sus pisos no se tapan, así que basta un plano de todo el mapa, ya dibujado (4 puntos por metro)
+  const plano = map.frontier || map.selva ? new Image() : null;
+  if (plano) plano.src = `${import.meta.env.BASE_URL}assets/${map.selva ? "selva" : "frontier"}/radar.webp`;
   let zonas: ZonasMsg["z"] | null = null;
   let level: number | null = null;
   let labelText = "";
