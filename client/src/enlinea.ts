@@ -647,7 +647,7 @@ export function createOnline(ctx: OnlineCtx) {
       if (!host) b.disabled = true;
       return b;
     }));
-    const slots = el("div", { class: `o-slots${st.max > 12 ? " s16" : ""}` });
+    const slots = el("div", { class: `o-slots${st.max > 12 ? " s16" : st.max === 10 ? " s10" : ""}` });
     for (let i = 0; i < st.max; i++) {
       const m = st.members[i];
       slots.append(m

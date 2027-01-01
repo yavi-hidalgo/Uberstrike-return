@@ -72,8 +72,8 @@ test("un jugador entra, recibe su id y su estado", async () => {
   await a.room.leave();
 });
 
-test("mapas: solo los cinco que se juegan; uno que ya no existe abre la Fábrica", () => {
-  assert.deepEqual(Object.keys(MAPS).sort(), ["castillo", "factory", "hipercubo", "islas", "station"]);
+test("mapas: solo los seis que se juegan; uno que ya no existe abre la Fábrica", () => {
+  assert.deepEqual(Object.keys(MAPS).sort(), ["castillo", "factory", "frontier", "hipercubo", "islas", "station"]);
   assert.deepEqual(PLAYABLE_MAPS, Object.keys(MAPS));
   for (const id of ["observatory", "", null, 3]) assert.equal(mapById(id).id, "factory");
 });

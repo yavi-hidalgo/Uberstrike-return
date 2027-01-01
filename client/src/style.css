@@ -514,7 +514,7 @@ kbd {
 .zona-marca .zr b { font-size: 17px; }
 .zona-marca > span { margin-top: 1px; font-size: 14px; font-weight: 700; line-height: 16px; font-variant-numeric: tabular-nums; text-shadow: 0 0 3px #060b16, 0 0 5px #060b16, 0 1px 2px #060b16; }
 /* con la tabla (TAB) o el final a la vista, nada más encima */
-.con-zonas:has(#scoreboard:not(.hidden)) :is(#scorebar, .zonas-marcas, .zonas-pila), body:has(#matchend:not(.hidden)) :is(.zonas-marcas, .zonas-pila) { visibility: hidden; }
+.con-zonas:has(#scoreboard:not(.hidden)) :is(#scorebar, .zonas-marcas, .zonas-pila), body:has(#matchend:not(.hidden)) :is(#scorebar, .zonas-marcas, .zonas-pila) { visibility: hidden; }
 /* debajo del marcador: la zona que pisas y los avisos, uno bajo otro */
 .zonas-pila { position: absolute; left: 50%; top: 108px; transform: translateX(-50%); width: min(340px, calc(100vw - 32px)); display: grid; justify-items: center; gap: 8px; pointer-events: none; }
 .zona-panel { width: 240px; padding: 6px 12px 9px; border-radius: 6px; background: rgba(6, 11, 22, 0.72); text-align: center; }
@@ -531,6 +531,10 @@ kbd {
 .con-zonas .col-zonas { display: table-cell; }
 #scoreboard tr.fila-equipo td, #matchend tr.fila-equipo td { text-align: left; padding: 8px 10px 5px; font-weight: 800; color: #fff; background: linear-gradient(90deg, color-mix(in srgb, var(--equipo) 55%, transparent), transparent); border-left: 4px solid var(--equipo); }
 .fila-equipo b { float: right; font-variant-numeric: tabular-nums; }
+/* diez jugadores y dos equipos caben sin desplazar la tabla en pantallas bajas */
+@media (max-height: 860px) {
+  #matchend.con-zonas .me-table td, #matchend.con-zonas tr.fila-equipo td { padding-block: 3px; line-height: 1.35; }
+}
 #score-left { font-size: 17px; font-weight: 600; }
 #ping { font-size: 12px; color: var(--muted); }
 #ping.bad { color: var(--danger); }
@@ -732,14 +736,15 @@ body:has(#scoreboard:not(.hidden)) #radar { display: none; }
 .o-quick small { font-size: calc(14 * var(--u)); font-weight: 600; opacity: 0.8; letter-spacing: 0.5px; }
 
 /* sala privada */
-.o-maps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: calc(8 * var(--u)); }
+.o-maps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(8 * var(--u)); }
 .o-maps button { border: 1px solid var(--line); background: var(--panel); border-radius: calc(8 * var(--u)); padding: 0 0 calc(6 * var(--u)); overflow: hidden; font-size: calc(14 * var(--u)); font-weight: 600; cursor: pointer; min-width: 0; }
 .o-maps button span { display: block; padding: 0 calc(4 * var(--u)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.o-maps button img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; margin-bottom: calc(4 * var(--u)); }
+.o-maps button img { display: block; width: 100%; aspect-ratio: 3 / 1; object-fit: cover; margin-bottom: calc(4 * var(--u)); }
 .o-maps button[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .o-maps button:disabled { cursor: default; }
 .o-maps button:disabled:not([aria-pressed="true"]) { opacity: 0.55; }
 .o-slots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: minmax(calc(40 * var(--u)), 1fr); gap: calc(8 * var(--u)); flex: 1 1 0; min-height: 0; }
+.o-slots.s10 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .o-slot { min-height: calc(40 * var(--u)); padding: calc(4 * var(--u)) calc(10 * var(--u)); border: 1px solid var(--line); background: rgba(18, 34, 60, 0.9); border-radius: calc(8 * var(--u)); display: flex; gap: calc(8 * var(--u)); align-items: center; font-size: calc(16 * var(--u)); min-width: 0; }
 .o-slot.empty { border-style: dashed; color: var(--muted); justify-content: center; }
 .o-slot.lead { border-color: var(--gold); }
@@ -781,7 +786,8 @@ body:has(#scoreboard:not(.hidden)) #radar { display: none; }
 .o-tablewrap tr.gap td { color: var(--muted); padding-block: 0; }
 .o-tablewrap .medal { color: var(--gold); font-weight: 800; }
 .o-seg { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: calc(8 * var(--u)); overflow: hidden; margin: calc(12 * var(--u)) 0 calc(16 * var(--u)); }
-.o-seg.modos { margin: 0; flex: none; }
+.o-seg.modos { margin: 0; flex: none; grid-template-columns: repeat(3, 1fr); }
+.o-seg.modos button { font-size: calc(15 * var(--u)); padding: 0 calc(4 * var(--u)); }
 .o-seg button:disabled { cursor: default; }
 .o-seg.inline { margin: 0; min-width: calc(260 * var(--u)); }
 .o-seg button { min-height: calc(42 * var(--u)); border: 0; background: transparent; color: var(--muted) !important; font-weight: 600; font-size: calc(16 * var(--u)); cursor: pointer; }
