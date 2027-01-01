@@ -12,6 +12,7 @@ import {
 import type { Box, Terrain } from "./map";
 import { MAPS, DEFAULT_MAP } from "./maps";
 import { PAD_RADIUS, type Pad } from "./hipercubo";
+import { golpe, muevePrismas, rayPrisma, sueloPrismas } from "./prismas";
 const MAP_BOXES: Box[] = MAPS[DEFAULT_MAP].boxes;
 /** Trampolines de cada mapa, por su lista de cajas (stepMove solo recibe las cajas). */
 const padsOf = new WeakMap<Box[], Pad[]>();
@@ -19,6 +20,11 @@ for (const m of Object.values(MAPS)) if (m.pads?.length) padsOf.set(m.boxes, m.p
 /** Relieve (con agua y túneles) de cada mapa, por su lista de cajas. Sin relieve el suelo es y = 0. */
 const terrainOf = new WeakMap<Box[], Terrain>();
 for (const m of Object.values(MAPS)) if (m.terrain) terrainOf.set(m.boxes, m.terrain);
+/** Mapas suspendidos en el vacío (Orbital Frontier): sin suelo en y = 0. */
+const vacios = new WeakSet<Box[]>();
+for (const m of Object.values(MAPS)) if (m.vacio) vacios.add(m.boxes);
+/** ¿Es un mapa sin suelo por debajo? */
+export function sinSuelo(boxes: Box[]): boolean { return vacios.has(boxes); }
 /** Relieve del mapa de estas cajas (o nada). */
 export function terrainFor(boxes: Box[]): Terrain | undefined { return terrainOf.get(boxes); }
 
@@ -357,9 +363,22 @@ export function stepMove(s: MoveState, keys: number, yaw: number, dt: number, bo
     return true;
   };
 
-  // Eje X
   const posX = vx > 0, posZ = vz > 0;
   let bumped = false;
+  if (cand.length && cand[0].poly) {
+    // mapa de prismas (Orbital Frontier): el jugador es un cilindro que resbala por las paredes en diagonal
+    const q = muevePrismas(s, vx, vz, dt, wasGround, cand, STEP_UP);
+    s.vx = q.vx;
+    s.vz = q.vz;
+    if (wasGround && !s.onGround && s.vy <= 0) {
+      const f = sueloPrismas(s.x, s.y, s.z, cand, STEP_UP);
+      if (f > -Infinity) { s.y = f; s.vy = 0; s.onGround = true; }
+    }
+    if (s.pad && (s.onGround || q.bumped)) s.pad = 0;
+    return;
+  }
+  if (vacios.has(boxes)) { s.x += vx * dt; s.y += s.vy * dt; s.z += vz * dt; s.vx = vx; s.vz = vz; return; } // cae al vacío
+  // Eje X
   const x0 = s.x, y0 = s.y;
   s.x += vx * dt;
   for (const b of cand) {
@@ -570,14 +589,14 @@ export function rayMap(
   let best = maxDist;
   traverse(boxes, ox, oz, dx, dz, () => best, (b) => {
     if (b.walkOnly) return;
-    const t = rayBox(ox, oy, oz, dx, dy, dz, b.min, b.max);
+    const t = b.poly ? rayPrisma(ox, oy, oz, dx, dy, dz, b) : rayBox(ox, oy, oz, dx, dy, dz, b.min, b.max);
     if (t < best) best = t;
   });
   const T = terrainOf.get(boxes);
   if (T) {
     const t = rayTerrain(T, ox, oy, oz, dx, dy, dz, best);
     if (t < best) best = t;
-  } else if (dy < 0) {
+  } else if (dy < 0 && !vacios.has(boxes)) {
     // suelo
     const t = -oy / dy;
     if (t >= 0 && t < best) best = t;
@@ -593,10 +612,11 @@ export function rayMapHit(
 ): { t: number; normal: [number, number, number]; kind: string | null } {
   let best = maxDist;
   let found: Box | null = null;
+  let normalPrisma: [number, number, number] = [0, 1, 0];
   traverse(boxes, ox, oz, dx, dz, () => best, (b) => {
     if (b.kind === "invisible") return;
-    const t = rayBox(ox, oy, oz, dx, dy, dz, b.min, b.max);
-    if (t < best) { best = t; found = b; }
+    const t = b.poly ? rayPrisma(ox, oy, oz, dx, dy, dz, b) : rayBox(ox, oy, oz, dx, dy, dz, b.min, b.max);
+    if (t < best) { best = t; found = b; if (b.poly) normalPrisma = [golpe[0], golpe[1], golpe[2]]; }
   });
   let hitBox = found as Box | null;
   let normal: [number, number, number] = [0, 0, 0];
@@ -622,11 +642,12 @@ export function rayMapHit(
         kind = "rock";
       }
     }
-  } else if (dy < 0) {
+  } else if (dy < 0 && !vacios.has(boxes)) {
     const t = -oy / dy;
     if (t >= 0 && t < best) { best = t; hitBox = null; normal = [0, 1, 0]; kind = "ground"; }
   }
-  if (hitBox) {
+  if (hitBox?.poly) normal = normalPrisma;
+  else if (hitBox) {
     const p = [ox + dx * best, oy + dy * best, oz + dz * best];
     let bestD = Infinity;
     for (let i = 0; i < 3; i++) {

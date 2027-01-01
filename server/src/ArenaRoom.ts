@@ -6,11 +6,14 @@ import {
   STAMINA_MAX, SWITCH_TICKS, VISIBILITY_GRACE_MS, wantedSlot, AIR_MAX, DROWN_DAMAGE,
 } from "../../shared/src/constants";
 import { mapById, type MapDef } from "../../shared/src/maps";
-import { cupo, modoDe, type Modo } from "../../shared/src/modos";
+import { EQUIPOS, cupo, modoDe, modoEn, topeBots, type Modo } from "../../shared/src/modos";
+import type { Equipo } from "../../shared/src/map";
 import { BLOOM_RECOVERY, damageFalloff, Combo, effectiveSpread, GOLPES, HOJA_ID, moveKeysFor, slotStatsOf, validLoadout, type Golpe, type Loadout, type WeaponStats } from "../../shared/src/weapons";
 import { lookFor, validLook, type Look } from "../../shared/src/gear";
-import { BOT_NAMES, BotBrain, MAX_BOTS, randomBotPrimary } from "./bots";
-import { BOT_NAME_RE, ROOM_BOTS_MAX, ROOM_MINUTES } from "../../shared/src/online";
+import { BOT_NAMES, BotBrain, randomBotPrimary } from "./bots";
+import { Dominio } from "./dominio";
+import { Tactica } from "./tactica";
+import { BOT_NAME_RE, ROOM_MINUTES } from "../../shared/src/online";
 import { cuentas, type MatchResult } from "./cuentas";
 import { pasesSala, presencia, salas } from "./online";
 import {
@@ -19,7 +22,7 @@ import {
 } from "../../shared/src/physics";
 import type {
   DamagedMsg, HitMsg, KillMsg, OtherSnapshot, PickedMsg, PickupsMsg, RosterMsg, ShotMsg, SwingMsg,
-  SnapshotMsg, WelcomeMsg,
+  SnapshotMsg, WelcomeMsg, ZonaMsg,
 } from "../../shared/src/protocol";
 
 /** Pantalla de fin de partida (estadísticas): se acorta si todas las personas piden jugar otra vez. */
@@ -96,6 +99,9 @@ class Player {
   strikes = 0;
 
   rttMs = 100;
+  /** Dominio de Zonas: su equipo (null en los demás modos) y las zonas que ayudó a tomar. */
+  equipo: Equipo | null = null;
+  capturas = 0;
   /** Cerebro del bot (null en jugadores de verdad). */
   bot: BotBrain | null = null;
   /** id de jugador -> última vez (ms) que este jugador lo vio */
@@ -159,6 +165,11 @@ export class ArenaRoom extends Room {
   /** Colaborativo: bajas de cada equipo (siguen contando aunque se vaya quien las hizo). */
   private equipos = { personas: 0, bots: 0 };
   private gana: "personas" | "bots" | null = null;
+  /** Dominio de Zonas: el estado de las zonas y las órdenes de los bots (null en los demás modos). */
+  private dominio: Dominio | null = null;
+  private tactica: Tactica | null = null;
+  private zonasEnviadas = "";
+  private ganaEquipo: Equipo | -1 | null = null;
   private pickupRespawn = new Map<number, number>();
   /** Cuántos bots quiere la sala (lo elige en el menú la última persona que entró). */
   private botTarget = 0;
@@ -170,7 +181,12 @@ export class ArenaRoom extends Room {
 
   onCreate(options: { map?: unknown; modo?: unknown; pase?: unknown; bots?: unknown; minutes?: unknown } = {}) {
     this.map = mapById(options?.map);
-    this.modo = modoDe(options?.modo);
+    this.modo = modoEn(options?.modo, this.map); // hay mapas con su propio modo
+    if (this.modo.zonas && this.map.zonas) {
+      this.dominio = new Dominio(this.map.zonas);
+      this.tactica = new Tactica(this.map, this.dominio);
+    }
+    this.timeLimitMs = (this.modo.minutos ?? 0) * 60_000;
     this.maxClients = cupo(this.modo, this.map);
     this.pickupRespawn = new Map(this.map.pickups.map((p) => [p.id, 0]));
     // Partida de una sala privada: solo con el pase que da la sala de espera (no se puede pedir a mano)
@@ -178,7 +194,7 @@ export class ArenaRoom extends Room {
     if (pase) {
       this.code = pase.code;
       void this.setPrivate(true);
-      this.botTarget = this.botsPedidos(options.bots, ROOM_BOTS_MAX);
+      this.botTarget = this.botsPedidos(options.bots, topeBots(this.modo));
       const min = isFiniteNumber(options.minutes) && ROOM_MINUTES.includes(options.minutes) ? options.minutes : 0;
       this.timeLimitMs = min * 60_000;
       // se espera a que lleguen todos (algunos recargan la página para cargar el mapa) y se cierra
@@ -239,12 +255,16 @@ export class ArenaRoom extends Room {
     if (!acct && (cuentas().nameTaken(name) || BOT_NAME_RE.test(name))) name = `Invitado${id}`;
     const p = new Player(id, client, name, validLoadout(options?.primary, options?.primary2), validLook(options));
     p.uid = acct?.id ?? null;
+    if (this.dominio) p.equipo = this.equipoNuevo();
     this.players.set(client.sessionId, p);
     this.respawn(p);
     client.send("welcome", { id, tickRate: TICK_RATE, map: this.map.id, modo: this.modo.id, ...(this.code ? { code: this.code } : {}) } satisfies WelcomeMsg);
     client.send("pickups", this.pickupsMsg());
+    if (this.dominio) client.send("zonas", this.dominio.mensaje());
     // en una partida privada los bots los eligió quien creó la sala
-    if (!this.code && isFiniteNumber(options?.bots)) this.botTarget = this.botsPedidos(options.bots, MAX_BOTS);
+    // en Dominio de Zonas los bots completan siempre los equipos
+    if (!this.code && this.dominio) this.botTarget = topeBots(this.modo);
+    else if (!this.code && isFiniteNumber(options?.bots)) this.botTarget = this.botsPedidos(options.bots, topeBots(this.modo));
     if (p.uid) presencia.entrar(p.uid, { tipo: "partida", roomId: this.roomId, map: this.map.id, privada: !!this.code, ...(this.solo ? { solo: true } : {}), ...(this.code ? { code: this.code } : {}) });
     this.syncBots();
     this.sendRoster();
@@ -280,9 +300,32 @@ export class ArenaRoom extends Room {
   /** Entrenamiento: una persona sola, sin final, y los bots no atacan. */
   private get solo(): boolean { return this.modo.personas === 1; }
 
-  /** Colaborativo: `a` y `b` son del mismo equipo (las personas por un lado y los bots por otro). */
+  /** ¿`a` y `b` son del mismo equipo? En Colaborativo, las personas por un lado y los bots por otro; en Dominio de Zonas, el rojo y el azul. */
   private aliados(a: Player, b: Player): boolean {
-    return a !== b && this.modo.id === "junto" && !a.bot === !b.bot;
+    if (a === b) return false;
+    return this.dominio ? a.equipo === b.equipo : this.modo.id === "junto" && !a.bot === !b.bot;
+  }
+
+  private delEquipo(e: Equipo, bots?: boolean): number {
+    let n = 0;
+    for (const p of this.players.values()) if (p.equipo === e && (bots === undefined || !!p.bot === bots)) n++;
+    return n;
+  }
+
+  /** Equipo para quien entra: el que tenga menos personas (si hay las mismas, el que vaya perdiendo). */
+  private equipoNuevo(): Equipo {
+    const d = this.delEquipo(0, false) - this.delEquipo(1, false);
+    if (d) return d < 0 ? 0 : 1;
+    const l = this.dominio!.lider();
+    return l === null ? (Math.random() < 0.5 ? 0 : 1) : l === 0 ? 1 : 0;
+  }
+
+  /** Dominio de Zonas: el equipo que termina con más puntos gana la partida. */
+  private ganaZonas() {
+    const e = this.dominio!.lider();
+    this.ganaEquipo = e ?? -1;
+    this.endRound(null);
+    this.sendRoster();
   }
 
   /** Suma (o resta) una baja al equipo de `p`. */
@@ -305,6 +348,17 @@ export class ArenaRoom extends Room {
     const humans = all.filter(([, p]) => !p.bot).length;
     const bots = all.filter(([, p]) => p.bot);
     const want = humans > 0 ? Math.min(this.botTarget, (this.map.maxPlayers ?? MAX_PLAYERS) - humans) : 0;
+    // Dominio de Zonas: cuántos bots lleva cada equipo para que queden parejos
+    const faltan: [number, number] = [0, 0];
+    if (this.dominio) {
+      const h0 = this.delEquipo(0, false), b0 = this.delEquipo(0, true), t = humans + want;
+      const meta0 = Math.max(0, Math.min(want, b0 + h0 === Math.ceil(t / 2) ? b0 : Math.floor(t / 2) - h0));
+      for (const [e, meta] of [[0, meta0], [1, want - meta0]] as [Equipo, number][]) {
+        const suyos = bots.filter(([, p]) => p.equipo === e);
+        for (const [sid, p] of suyos.slice(meta)) { this.players.delete(sid); this.tactica!.olvida(p.id); bots.splice(bots.findIndex(([s]) => s === sid), 1); }
+        faltan[e] = Math.max(0, meta - suyos.length);
+      }
+    }
     for (let i = bots.length; i < want; i++) {
       const id = this.nextId++;
       const used = new Set(bots.map(([, p]) => p.name));
@@ -312,6 +366,11 @@ export class ArenaRoom extends Room {
       const sid = `bot-${id}`;
       const p = new Player(id, botClient(sid), name, validLoadout(randomBotPrimary(), randomBotPrimary()), lookFor(id));
       p.bot = new BotBrain();
+      if (this.dominio) {
+        p.equipo = faltan[0] > 0 ? 0 : 1;
+        faltan[p.equipo]--;
+        p.bot.atascado = () => this.tactica!.otroCamino(id);
+      }
       this.players.set(sid, p);
       bots.push([sid, p]);
       this.respawn(p);
@@ -409,7 +468,8 @@ export class ArenaRoom extends Room {
     if (this.timeLimitMs && !this.intermissionUntil && now - this.roundStartedAt >= this.timeLimitMs) {
       const top = this.ranked()[0];
       const { personas, bots } = this.equipos;
-      if (this.modo.id === "junto") this.endRound(null, personas >= bots ? "personas" : "bots");
+      if (this.dominio) this.ganaZonas();
+      else if (this.modo.id === "junto") this.endRound(null, personas >= bots ? "personas" : "bots");
       else if (top) this.endRound(top);
       else this.roundStartedAt = now;
     }
@@ -421,7 +481,8 @@ export class ArenaRoom extends Room {
       p.queue.length = 0;
       // en el entrenamiento no ven a nadie: caminan por el mapa y se dejan disparar
       const rivales = this.solo ? [] : everyone.filter((q) => !this.aliados(p, q));
-      p.queue.push(p.bot.think(p, rivales, this.map.boxes, this.map.spawns, now));
+      const plan = this.tactica?.plan(p, everyone, (id) => this.pickupRespawn.get(id) === 0, now);
+      p.queue.push(p.bot.think(p, rivales, this.map.boxes, this.map.spawns, now, plan));
       p.lastInputAt = now;
     }
 
@@ -451,8 +512,25 @@ export class ArenaRoom extends Room {
     }
 
     this.updatePickups(now);
+    if (this.dominio) this.updateZonas();
 
     this.sendSnapshots(now);
+  }
+
+  /** Dominio de Zonas: capturas, puntos y final de la partida. */
+  private updateZonas() {
+    const d = this.dominio!;
+    if (!this.intermissionUntil) {
+      for (const c of d.avanza(DT, this.players.values())) {
+        if (c.dueno !== null) for (const p of this.players.values()) if (p.equipo === c.dueno && c.quien.includes(p.id)) p.capturas++;
+        this.broadcast("zona", { zona: c.zona, dueno: c.dueno ?? -1, antes: c.antes ?? -1, quien: c.quien } satisfies ZonaMsg);
+        this.sendRoster();
+      }
+      if (Math.max(...d.puntos) >= this.modo.limite) this.ganaZonas();
+    }
+    if (this.tick % 6) return;
+    const m = d.mensaje(), k = JSON.stringify(m);
+    if (k !== this.zonasEnviadas) { this.zonasEnviadas = k; this.broadcast("zonas", m); }
   }
 
   private simulate(p: Player, cmd: InputCmd) {
@@ -462,6 +540,11 @@ export class ArenaRoom extends Room {
     if (!p.alive) return;
 
     stepMove(p.move, moveKeysFor(cmd.keys, p.weapon), cmd.yaw, DT, this.map.boxes, p.stats[p.weapon].speedK, cmd.pitch);
+    // Mapas suspendidos en el vacío: los bordes están cerrados, pero si alguien llegara a caerse muere
+    if (this.map.vacio !== undefined && p.move.y < this.map.vacio) {
+      this.applyDamage(p, p, 9999, false, { v: [0, 0, 0], at: 1 });
+      if (!p.alive) return;
+    }
     // Sin aire bajo el agua se pierde vida cada segundo
     if (p.move.air === 0) {
       p.drownTicks++;
@@ -628,7 +711,7 @@ export class ArenaRoom extends Room {
       if (this.modo.id === "junto") {
         const e = p.bot ? "bots" : "personas";
         if (this.equipos[e] >= this.modo.limite) this.endRound(null, e);
-      } else if (this.modo.limite && p.kills >= this.modo.limite) this.endRound(p);
+      } else if (!this.dominio && this.modo.limite && p.kills >= this.modo.limite) this.endRound(p);
       this.sendRoster();
     }
   }
@@ -701,6 +784,14 @@ export class ArenaRoom extends Room {
     let bestSpawn = this.map.spawns[0];
     let bestScore = -Infinity;
     for (const s of this.map.spawns) {
+      if (p.equipo !== null && s.equipo !== undefined) {
+        // por equipos: en el cuartel propio, donde no haya otro compañero
+        if (s.equipo !== p.equipo) continue;
+        const libre = Math.min(6, ...[...this.players.values()].filter((q) => q !== p && q.alive).map((q) => Math.hypot(q.move.x - s.x, q.move.z - s.z)));
+        const score = libre + Math.random() * 2;
+        if (score > bestScore) { bestScore = score; bestSpawn = s; }
+        continue;
+      }
       const minDist = others.length
         ? Math.min(...others.map((q) => Math.hypot(q.move.x - s.x, q.move.z - s.z)))
         : 1000;
@@ -730,13 +821,16 @@ export class ArenaRoom extends Room {
 
   /** Jugadores en orden de la tabla: más bajas, menos muertes, más daño. */
   private ranked(): Player[] {
+    if (this.dominio) return [...this.players.values()].sort((a, b) => b.kills + b.capturas * 2 - a.kills - a.capturas * 2 || a.deaths - b.deaths || b.damageDealt - a.damageDealt);
     return [...this.players.values()].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths || b.damageDealt - a.damageDealt);
   }
 
   /** Termina la partida: gana un jugador o, en Colaborativo, un equipo. */
   private endRound(winner: Player | null, equipo: "personas" | "bots" | null = null) {
     this.gana = equipo;
-    this.winner = winner ? winner.name : equipo === "bots" ? "Los bots" : "Tu equipo";
+    this.winner = winner ? winner.name
+      : this.dominio ? (this.ganaEquipo === 0 || this.ganaEquipo === 1 ? `Equipo ${EQUIPOS[this.ganaEquipo]}` : "Empate")
+      : equipo === "bots" ? "Los bots" : "Tu equipo";
     this.winnerId = winner?.id ?? null;
     this.intermissionUntil = Date.now() + INTERMISSION_MS;
     for (const p of this.players.values()) p.rematch = false;
@@ -757,12 +851,14 @@ export class ArenaRoom extends Room {
     const order = this.ranked();
     const humans = order.filter((q) => !q.bot).length;
     // en Colaborativo se gana o se pierde en equipo y contra bots: no suma puntos de ranking
-    const equipo = this.modo.id === "junto";
-    const won = equipo ? this.gana === "personas" && !left : winner === p;
+    const zonas = !!this.dominio, equipo = this.modo.id === "junto" || zonas;
+    const won = zonas ? this.ganaEquipo === p.equipo && !left : equipo ? this.gana === "personas" && !left : winner === p;
+    // en Dominio de Zonas sí suma, si en el otro equipo había al menos una persona
+    const rivales = zonas && p.equipo !== null && this.delEquipo(p.equipo === 0 ? 1 : 0, false) > 0;
     const r: MatchResult = {
       map: this.map.id, place: equipo ? (won ? 1 : 2) : order.indexOf(p) + 1, players: equipo ? 2 : order.length,
       kills: p.kills, botKills: Math.min(p.botKills, p.kills), deaths: p.deaths, humanDeaths: p.humanDeaths,
-      headshots: p.headshots, bestStreak: p.bestStreak, won, rankedWin: won && !equipo && humans >= 2,
+      headshots: p.headshots, bestStreak: p.bestStreak, won, rankedWin: won && (zonas ? rivales : !equipo && humans >= 2),
       timeMs, weapons: { ...p.weaponKills },
     };
     try { cuentas().recordMatch(p.uid, r); } catch (e) { console.error("[cuentas] no se pudo guardar la partida", e); }
@@ -781,9 +877,20 @@ export class ArenaRoom extends Room {
     this.winner = null;
     this.winnerId = null;
     this.gana = null;
+    this.ganaEquipo = null;
     this.equipos = { personas: 0, bots: 0 };
     this.roundStartedAt = Date.now();
+    if (this.dominio) {
+      this.dominio.reinicia();
+      // si se fue gente de un equipo, los últimos en llegar del otro lo completan
+      for (const e of [0, 1] as Equipo[]) {
+        const otro: Equipo = e === 0 ? 1 : 0;
+        while (this.delEquipo(e, false) - this.delEquipo(otro, false) > 1) [...this.players.values()].filter((p) => !p.bot && p.equipo === e).pop()!.equipo = otro;
+      }
+      this.syncBots();
+    }
     for (const p of this.players.values()) {
+      p.capturas = 0;
       p.recorded = false;
       p.botKills = 0;
       p.humanDeaths = 0;
@@ -810,10 +917,12 @@ export class ArenaRoom extends Room {
       players: [...this.players.values()].map((p) => ({
         id: p.id, name: p.name, kills: p.kills, deaths: p.deaths, alive: p.alive, loadout: p.loadout, look: p.look, maxHp: p.maxHp,
         bot: !!p.bot, headshots: p.headshots, damage: p.damageDealt, shots: p.shots, hits: p.hits, bestStreak: p.bestStreak, rematch: p.rematch,
+        ...(p.equipo !== null ? { equipo: p.equipo, capturas: p.capturas } : {}),
       })),
       modo: this.modo.id,
       fragLimit: this.modo.limite,
       ...(this.modo.id === "junto" ? { equipos: { ...this.equipos }, ...(this.gana ? { gana: this.gana } : {}) } : {}),
+      ...(this.dominio ? { puntos: this.dominio.enteros, ...(this.ganaEquipo !== null ? { ganaEquipo: this.ganaEquipo } : {}) } : {}),
       intermission: this.intermissionUntil ? Math.max(0, this.intermissionUntil - Date.now()) : 0,
       winner: this.winner,
       winnerId: this.winnerId,

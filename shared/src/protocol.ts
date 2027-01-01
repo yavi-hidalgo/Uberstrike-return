@@ -1,5 +1,6 @@
 // Mensajes entre cliente y servidor.
 import type { Look } from "./gear";
+import type { Equipo } from "./map";
 import type { ModoId } from "./modos";
 
 /** Cliente -> servidor, ~30 por segundo. */
@@ -64,6 +65,9 @@ export interface RosterEntry {
   bestStreak: number;
   /** Pidió «Jugar otra vez» en la pantalla final. */
   rematch: boolean;
+  /** Dominio de Zonas: equipo (0 rojo, 1 azul) y zonas que ayudó a tomar. */
+  equipo?: Equipo;
+  capturas?: number;
 }
 
 export interface RosterMsg {
@@ -75,6 +79,10 @@ export interface RosterMsg {
   equipos?: { personas: number; bots: number };
   /** Colaborativo, en la pantalla final: qué equipo ganó. */
   gana?: "personas" | "bots";
+  /** Dominio de Zonas: puntos del equipo rojo y del azul. */
+  puntos?: [number, number];
+  /** Dominio de Zonas, en la pantalla final: equipo que ganó, o -1 si empataron. */
+  ganaEquipo?: Equipo | -1;
   /** ms restantes de la pantalla de fin de ronda, 0 si se está jugando */
   intermission: number;
   winner: string | null;
@@ -143,4 +151,23 @@ export interface PickupsMsg {
 export interface PickedMsg {
   id: number;
   amount: number;
+}
+
+/** Dominio de Zonas, unas cinco veces por segundo mientras algo cambie. */
+export interface ZonasMsg {
+  /** Cada zona, en el orden del mapa: [dueño (0 rojo, 1 azul, -1 nadie), avance (−1 rojo … +1 azul), rojos dentro, azules dentro]. */
+  z: [number, number, number, number][];
+  /** Puntos del equipo rojo y del azul. */
+  p: [number, number];
+}
+
+/** Una zona cambió de manos. */
+export interface ZonaMsg {
+  /** Posición de la zona en el mapa. */
+  zona: number;
+  /** Nuevo dueño (-1: acaba de quedarse sin dueño). */
+  dueno: Equipo | -1;
+  antes: Equipo | -1;
+  /** Jugadores que la tomaron. */
+  quien: number[];
 }

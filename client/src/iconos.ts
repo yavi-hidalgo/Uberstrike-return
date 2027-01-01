@@ -11,6 +11,7 @@ const TRAZOS: Record<string, string> = {
   mas: '<path d="M5 12h14M12 5v14"/>',
   gente: '<circle cx="12" cy="8" r="3.4"/><path d="M5 20c.4-4.2 3.2-6.5 7-6.5s6.6 2.3 7 6.5"/>',
   todos: '<path d="M4 3l1 3.5L15.5 17l2-2L7 4.5zM20 3l-1 3.5L8.5 17l-2-2L17 4.5z"/><path d="M13.7 18.8l5-5M18 17.5l3 3M10.3 18.8l-5-5M6 17.5l-3 3"/>',
+  zonas: '<path d="M12 2.8l4.2 2.4v4.8L12 12.4 7.8 10V5.2zM5.6 13.6l4.2 2.4v3.6l-2.9 1.6-4.1-2.3v-3.7zM18.4 13.6l2.8 1.6v3.7l-4.1 2.3-2.9-1.6V16z"/><path d="M12 5.4v4" />',
   junto: '<path d="M12 2.5l8 3v6c0 5-3.2 8.3-8 10-4.8-1.7-8-5-8-10v-6z"/><circle cx="8.8" cy="9.8" r="1.7"/><circle cx="15.2" cy="9.8" r="1.7"/><path d="M6 15.5c.3-2 1.3-2.9 2.8-2.9s2.6 1 3.2 2.9c.6-1.9 1.7-2.9 3.2-2.9s2.5.9 2.8 2.9"/>',
   diana: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.7"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><path d="M12 1.5V6M12 18v4.5M1.5 12H6M18 12h4.5"/>',
   salas: '<path d="M4 20.5h16M6 20.5V4h12v16.5"/><path d="M12 4v16.5M9.3 12v1.5M14.7 12v1.5"/>',

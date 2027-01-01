@@ -6,14 +6,15 @@
 //  - Sin enemigos a la vista: caminan hacia puntos de aparición al azar y, si se atascan, saltan y cambian de rumbo.
 //  - Con un enemigo a la vista: tardan un poco en reaccionar, giran hacia él con un error de puntería
 //    que se va corrigiendo, disparan cuando lo tienen más o menos centrado y se mueven de lado a lado.
+//  - En Dominio de Zonas siguen un plan (tactica.ts): van a una zona por puentes y túneles, y pelean sin dejar de avanzar.
 //  - Si se quedan sin balas con el rival encima, sacan la hoja y van a por él.
 import { EYE_HEIGHT, KEY, MAX_PITCH, WEAPON_KEYS } from "../../shared/src/constants";
 import { lineOfSight, type InputCmd } from "../../shared/src/physics";
 import type { Box } from "../../shared/src/map";
 import { HOJA, HOJA_SLOT, ZODIACO } from "../../shared/src/weapons";
+import type { Plan } from "./tactica";
 
 export const BOT_NAMES = ["Vega", "Orión", "Nova", "Kilo", "Raptor", "Cobalto", "Sombra", "Atlas", "Lince", "Zafiro", "Halcón"];
-export const MAX_BOTS = 8;
 
 /** Arma principal al azar para cada bot: un rifle o una escopeta de la colección zodiacal. */
 export function randomBotPrimary(): string {
@@ -40,6 +41,14 @@ const TURN_RATE = 5.5; // rad/s
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
+/** Teclas para caminar hacia (dx, dz) sin dejar de mirar hacia `yaw`. */
+function teclasHacia(yaw: number, dx: number, dz: number): number {
+  const l = Math.hypot(dx, dz);
+  if (l < 0.2) return 0;
+  const ade = (-Math.sin(yaw) * dx - Math.cos(yaw) * dz) / l, der = (Math.cos(yaw) * dx - Math.sin(yaw) * dz) / l;
+  return (ade > 0.38 ? KEY.FORWARD : ade < -0.38 ? KEY.BACK : 0) | (der > 0.38 ? KEY.RIGHT : der < -0.38 ? KEY.LEFT : 0);
+}
+
 export class BotBrain {
   private seq = 0;
   private target = -1;
@@ -59,8 +68,10 @@ export class BotBrain {
   private hoja = false;
 
   constructor(private readonly skill = rand(0.55, 0.85)) {}
+  /** Lo llama cuando se atasca siguiendo un plan. */
+  atascado: (() => void) | null = null;
 
-  think(me: BotSelf, others: BotOther[], boxes: Box[], spawns: { x: number; z: number }[], now: number): InputCmd {
+  think(me: BotSelf, others: BotOther[], boxes: Box[], spawns: { x: number; z: number }[], now: number, plan?: Plan): InputCmd {
     this.seq++;
     let keys = 0;
     let yaw = me.yaw, pitch = me.pitch;
@@ -108,6 +119,7 @@ export class BotBrain {
       if (now > this.reactUntil && alcanza) keys |= KEY.FIRE;
       // distancia: acercarse si está lejos, retroceder si está muy cerca (con la hoja, siempre encima)
       if (this.hoja) { if (bestD > 1.4) keys |= KEY.FORWARD; }
+      else if (plan?.paso && (bestD > 13 || plan.enZona)) keys |= teclasHacia(yaw, plan.paso.x - me.move.x, plan.paso.z - me.move.z); // no deja de ir a su zona
       else if (bestD > 20) keys |= KEY.FORWARD;
       else if (bestD < 6) keys |= KEY.BACK;
       // esquivar de lado a lado
@@ -115,12 +127,22 @@ export class BotBrain {
         this.strafe = Math.random() < 0.15 ? 0 : Math.random() < 0.5 ? KEY.LEFT : KEY.RIGHT;
         this.strafeUntil = now + rand(500, 1300);
       }
-      keys |= this.strafe;
+      if (!(keys & (KEY.LEFT | KEY.RIGHT))) keys |= this.strafe;
       this.waypoint = null;
     } else {
       this.target = -1; this.hoja = false;
       if (now < this.lookAroundUntil) {
         yaw = this.turn(me.yaw, this.lookAroundYaw);
+        if (plan?.paso) keys |= teclasHacia(yaw, plan.paso.x - me.move.x, plan.paso.z - me.move.z);
+      } else if (plan) {
+        if (plan.paso) {
+          const dx = plan.paso.x - me.move.x, dz = plan.paso.z - me.move.z, want = Math.atan2(-dx, -dz);
+          // en la zona mira alrededor; de camino, hacia donde va
+          yaw = this.turn(me.yaw, plan.enZona ? me.yaw + 0.6 : want);
+          keys |= teclasHacia(yaw, dx, dz);
+          if (!plan.enZona && Math.abs(wrap(want - yaw)) < 0.5) keys |= KEY.SPRINT;
+        }
+        pitch = me.pitch * 0.9;
       } else {
         // deambular hacia un punto de aparición al azar
         if (!this.waypoint || Math.hypot(this.waypoint.x - me.move.x, this.waypoint.z - me.move.z) < 3) {
@@ -144,6 +166,7 @@ export class BotBrain {
       if ((keys & KEY.FORWARD) && moved < 0.6) {
         this.jumpUntil = now + 250;
         this.waypoint = null;
+        this.atascado?.();
       }
       this.stuckFrom = { x: me.move.x, z: me.move.z };
       this.stuckCheckAt = now + 1000;

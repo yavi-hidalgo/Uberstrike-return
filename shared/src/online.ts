@@ -17,8 +17,6 @@ export const ROOM_CODE_RE = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/;
 /** Duración de las partidas de una sala privada, en minutos (0 = sin límite: gana quien llegue a las bajas). */
 export const ROOM_MINUTES = [0, 5, 10, 15, 20];
 export const DEFAULT_ROOM_MINUTES = 10;
-/** Bots que puede elegir quien crea la sala. */
-export const ROOM_BOTS_MAX = 8;
 
 /** Puntos del ranking: solo cuentan bajas a personas y victorias con al menos otra persona en la sala. */
 export const POINTS_PER_KILL = 10;

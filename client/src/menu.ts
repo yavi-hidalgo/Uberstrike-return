@@ -135,7 +135,7 @@ const DIOSES: Record<string, { claro: string; tinte: string; texto: string; soni
 const NOMBRES_GOLPE = ["Primer golpe: gancho largo", "Segundo golpe: ascendente", "Tercer golpe: doble gancho"];
 const danoGolpe = (i: number) => GOLPES[i].cortes.map(() => String(GOLPES[i].damage)).join(" + ");
 
-const MODO_ICONO: Record<ModoId, Icono> = { todos: "todos", junto: "junto", entrena: "diana" };
+const MODO_ICONO: Record<ModoId, Icono> = { todos: "todos", zonas: "zonas", junto: "junto", entrena: "diana" };
 const pieModo = (id: ModoId, mapa: string) => { const n = cupo(modoDe(id), MAPS[mapa]); return n === 1 ? "1 jugador" : `1 – ${n} jugadores`; };
 
 /** Los tipos de arma, en el orden en que salen en ARMAS, y todas las armas en ese orden. */

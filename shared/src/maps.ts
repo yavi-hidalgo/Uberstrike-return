@@ -6,6 +6,9 @@ import { expansionBoxes, factoryExpansion, type Expansion } from "./layout";
 import * as HC from "./hipercubo";
 import * as CA from "./castillo";
 import * as ES from "./estacion";
+import * as FR from "./frontier";
+import type { Zona } from "./map";
+import type { ModoId } from "./modos";
 
 export interface MapDef {
   id: string;
@@ -32,6 +35,14 @@ export interface MapDef {
   castle?: boolean;
   /** Estación orbital: el cliente dibuja la estación, la Tierra y las estrellas. */
   orbital?: boolean;
+  /** Orbital Frontier: el cliente dibuja la estación de combate, el planeta y los asteroides. */
+  frontier?: boolean;
+  /** Suspendido en el vacío: no hay suelo en y = 0 y quien cae por debajo de esta altura muere. */
+  vacio?: number;
+  /** Zonas que se capturan en Dominio de Zonas. */
+  zonas?: Zona[];
+  /** Modos que se juegan en este mapa (si falta, los que no necesitan zonas). */
+  modos?: ModoId[];
 }
 
 /** ¿El punto (x, z) tiene espacio libre para un jugador? */
@@ -147,7 +158,21 @@ const castillo: MapDef = {
   maxPlayers: 16,
 };
 
-export const MAPS: Record<string, MapDef> = { factory, station, hipercubo, islas, castillo };
+const frontier: MapDef = {
+  id: "frontier",
+  name: "Orbital Frontier",
+  boxes: FR.BOXES,
+  spawns: FR.SPAWNS,
+  pickups: FR.PICKUPS,
+  bounds: FR.BOUNDS,
+  frontier: true,
+  vacio: FR.VACIO,
+  zonas: FR.ZONAS,
+  modos: ["zonas"],
+  maxPlayers: 10,
+};
+
+export const MAPS: Record<string, MapDef> = { factory, station, hipercubo, islas, castillo, frontier };
 /** Mapas que se pueden elegir en el menú. */
 export const PLAYABLE_MAPS = Object.keys(MAPS);
 export const DEFAULT_MAP = "factory";

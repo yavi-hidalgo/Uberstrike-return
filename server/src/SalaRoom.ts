@@ -3,8 +3,8 @@
 // código lleva a la partida (quien llegue tarde entra directamente).
 import { Room, matchMaker, type Client } from "@colyseus/core";
 import { DEFAULT_MAP, MAPS, PLAYABLE_MAPS } from "../../shared/src/maps";
-import { cupo, modoDe, type Modo } from "../../shared/src/modos";
-import { BOT_NAME_RE, DEFAULT_ROOM_MINUTES, ROOM_BOTS_MAX, ROOM_MINUTES, type EmpezarSala, type EstadoSala, type MiembroSala } from "../../shared/src/online";
+import { cupo, modoDe, modoEn, seJuega, topeBots, type Modo } from "../../shared/src/modos";
+import { BOT_NAME_RE, DEFAULT_ROOM_MINUTES, ROOM_MINUTES, type EmpezarSala, type EstadoSala, type MiembroSala } from "../../shared/src/online";
 import { sanitizeName } from "./ArenaRoom";
 import { cuentas } from "./cuentas";
 import { pasesSala, presencia, salas } from "./online";
@@ -30,7 +30,7 @@ export class SalaRoom extends Room {
   onCreate(options: { map?: unknown; modo?: unknown; bots?: unknown } = {}) {
     this.code = salas.nuevoCodigo();
     this.map = validMap(options.map) ?? DEFAULT_MAP;
-    this.modo = validModo(options.modo) ?? this.modo;
+    this.modo = modoEn((validModo(options.modo) ?? this.modo).id, MAPS[this.map]);
     this.ponBots(options.bots);
     void this.setPrivate(true); // no sale en listas ni se entra por «partida rápida»
     void this.setMetadata({ code: this.code });
@@ -39,13 +39,16 @@ export class SalaRoom extends Room {
     this.onMessage("ajustes", (client, msg: unknown) => {
       if (client.sessionId !== this.host || this.starting) return;
       const m = (msg ?? {}) as { map?: unknown; modo?: unknown; bots?: unknown; minutes?: unknown };
-      const map = validMap(m.map), modo = validModo(m.modo);
-      if (map) this.map = map;
-      if (modo) {
-        const max = cupo(modo, MAPS[this.map]);
-        if (this.members.size > max) client.send("error", `En ${modo.nombre} caben ${max} personas y son ${this.members.size}.`);
-        else this.modo = modo;
+      const pedido = validMap(m.map);
+      let map = pedido ?? this.map, modo = validModo(m.modo) ?? this.modo;
+      // Dominio de Zonas solo se juega en los mapas con zonas: al elegir uno, el otro lo acompaña
+      if (!seJuega(modo, MAPS[map])) {
+        if (pedido) modo = modoEn(modo.id, MAPS[map]);
+        else map = PLAYABLE_MAPS.find((id) => seJuega(modo, MAPS[id])) ?? map;
       }
+      const max = cupo(modo, MAPS[map]);
+      if (modo !== this.modo && this.members.size > max) client.send("error", `En ${modo.nombre} caben ${max} personas y son ${this.members.size}.`);
+      else { if (modo !== this.modo && modo.zonas && !isNum(m.bots)) this.bots = topeBots(modo); this.modo = modo; this.map = map; }
       this.ponBots(m.bots);
       if (isNum(m.minutes) && ROOM_MINUTES.includes(m.minutes)) this.minutes = m.minutes;
       salas.poner(this.code, { tipo: "sala", roomId: this.roomId, map: this.map, code: this.code });
@@ -62,7 +65,7 @@ export class SalaRoom extends Room {
   }
 
   private ponBots(n: unknown) {
-    this.bots = Math.max(this.modo.minBots, Math.min(ROOM_BOTS_MAX, isNum(n) ? Math.round(n) : this.bots));
+    this.bots = Math.max(this.modo.minBots, Math.min(topeBots(this.modo), isNum(n) ? Math.round(n) : this.bots));
   }
 
   private lugar() {

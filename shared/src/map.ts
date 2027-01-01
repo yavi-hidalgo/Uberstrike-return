@@ -11,6 +11,21 @@ export interface Box {
   hidden?: boolean;
   /** Solo frena el paso: los disparos, la vista y los cuerpos caídos la atraviesan (bordes de azoteas, barandas). */
   walkOnly?: boolean;
+  /** Forma exacta cuando no es una caja (ver prismas.ts): `min` y `max` son su caja envolvente. */
+  poly?: Poly;
+}
+
+/** Prisma vertical de planta convexa, con el techo y el suelo planos o inclinados. */
+export interface Poly {
+  /** Vértices de la planta: x, z, x, z… */
+  v: Float64Array;
+  /** Un lado cada tres números: normal hacia fuera (x, z) y distancia. */
+  n: Float64Array;
+  /** Techo inclinado: altura = a·x + b·z + c (si falta, `max[1]`). */
+  hi?: [number, number, number];
+  /** Suelo inclinado (si falta, `min[1]`). */
+  lo?: [number, number, number];
+  minHi?: number;
 }
 
 /**
@@ -36,6 +51,25 @@ export interface SpawnPoint {
   y?: number;
   z: number;
   yaw: number;
+  /** Equipo que aparece aquí (mapas por equipos): 0 rojo, 1 azul. */
+  equipo?: Equipo;
+}
+
+/** Equipo en los mapas por equipos: 0 rojo, 1 azul. */
+export type Equipo = 0 | 1;
+
+/** Zona que se captura (Dominio de Zonas): un disco en el piso. */
+export interface Zona {
+  /** Letra: A, B, C, D o E. */
+  id: string;
+  x: number;
+  /** Altura del piso de la zona. */
+  y: number;
+  z: number;
+  /** Radio dentro del que cuenta. */
+  r: number;
+  /** Equipo que la tiene al empezar (null: de nadie). */
+  inicio: Equipo | null;
 }
 
 export interface Pickup {

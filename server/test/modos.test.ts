@@ -54,7 +54,7 @@ async function dispara(y: Yo, ticks: number, keys: number = KEY.FIRE) {
 }
 
 test("modos: cuántas personas caben en cada uno", () => {
-  assert.deepEqual(MODOS.map((m) => cupo(m, MAPS.castillo)), [16, 4, 1]);
+  assert.deepEqual(MODOS.filter((m) => !m.zonas).map((m) => cupo(m, MAPS.castillo)), [16, 4, 1]);
   assert.equal(cupo(modoDe("todos"), MAPS.factory), 12);
   assert.equal(modoDe("inventado").id, "todos");
 });
