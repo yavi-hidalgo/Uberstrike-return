@@ -487,6 +487,12 @@ export const sfx = {
   /** Arrastre al deslizarse por el suelo. */
   slide: () => { noise(0.6, "bandpass", 900, 0.16, 1.2, 0.8); noise(0.45, "highpass", 2600, 0.05, 1.5); },
   pickup: () => { tone(660, 0.08, 0.1, "sine"); tone(990, 0.14, 0.1, "sine", undefined, 0.08); },
+  /** Dominio de Zonas: tu equipo tomó una zona (sube), la perdió (baja) o cambió otra (un toque). */
+  zona: (que: "buena" | "mala" | "nada") => {
+    if (que === "buena") [523, 659, 784, 1047].forEach((f, i) => tone(f, i === 3 ? 0.5 : 0.16, 0.11, "triangle", undefined, i * 0.085, 0.3));
+    else if (que === "mala") [466, 370, 277].forEach((f, i) => tone(f, i === 2 ? 0.55 : 0.2, 0.12, "sawtooth", undefined, i * 0.13, 0.2));
+    else tone(587, 0.16, 0.07, "sine", undefined, 0, 0.2);
+  },
   /** Trampolín: golpe grave con rebote y un silbido que sube. Con `where`, el de otro jugador. */
   jumpPad: (where?: Where) => {
     vol = nearOf(where); synthPan = where?.pan ?? 0;

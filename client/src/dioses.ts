@@ -7,6 +7,7 @@
 //
 // Ejes: el personaje mira a -Z, su derecha es +X y el piso está en y = 0.
 import * as THREE from "three";
+import type { Equipo } from "../../shared/src/map";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { cierra, comodo, mide, MUNECA, orienta, PULGAR, type Medida } from "./mano";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
@@ -40,6 +41,8 @@ export interface Character {
   ragdollUpdate(dt: number): void;
   /** Vuelve a la pose de antes de morir (al reaparecer). */
   ragdollEnd(): void;
+  /** Filo de luz del color de su equipo (Dominio de Zonas), para distinguir de un vistazo quién es quién. */
+  setTeam(equipo?: Equipo): void;
   /** Libera lo propio de este personaje (la textura de sus huesos). */
   dispose(): void;
 }
@@ -396,6 +399,25 @@ function ajuste(clave: string, p: Plantilla, o: THREE.Object3D, izqMueve: THREE.
 
 const ESFERA = new THREE.Sphere(new THREE.Vector3(0, 0.95, 0), 1.35);
 
+/** El material de un dios con el borde iluminado del color de su equipo (comparte las texturas). */
+const conFilo = new Map<string, THREE.Material>();
+const FILO_EQUIPO = [[1.5, 0.1, 0.06], [0.07, 0.42, 1.9]] as const;
+function deEquipo(de: THREE.MeshStandardMaterial, equipo: Equipo): THREE.Material {
+  const k = `${de.uuid}|${equipo}`;
+  let m = conFilo.get(k);
+  if (!m) {
+    conFilo.set(k, m = de.clone());
+    const c = { value: new THREE.Color(...FILO_EQUIPO[equipo]) };
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.filoEquipo = c;
+      sh.fragmentShader = `uniform vec3 filoEquipo;\n${sh.fragmentShader}`.replace("#include <opaque_fragment>",
+        "outgoingLight += filoEquipo * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 2.6);\n#include <opaque_fragment>");
+    };
+    m.customProgramCacheKey = () => "filo-equipo";
+  }
+  return m;
+}
+
 class Dios implements Character {
   readonly body = new THREE.Group();
   private h: Record<string, THREE.Bone> = {};
@@ -454,6 +476,7 @@ class Dios implements Character {
     if (puno > 0) { const c = this.p.arriba.hoja.dedos[0]; DEDOS.forEach((n, i) => this.h[n + "I"].quaternion.slerp(q1.set(c[i * 4], -c[i * 4 + 1], -c[i * 4 + 2], c[i * 4 + 3]).normalize(), puno)); }
   }
 
+  setTeam(equipo?: Equipo) { const m = equipo === undefined ? this.p.material : deEquipo(this.p.material, equipo); for (const k of this.mallas) k.material = m; }
   dispose() { this.esq.dispose(); }
   aim(seconds = 1.6) { this.apuntaHasta = this.reloj + seconds; }
 

@@ -492,7 +492,7 @@ export function createOnline(ctx: OnlineCtx) {
     const modal = el("div", { class: `o-modal o-desarrollo modo-${m.id}`, role: "dialog", "aria-modal": "true", "aria-label": `${m.nombre}: en desarrollo` },
       icono(m.id === "junto" ? "junto" : m.id === "entrena" ? "diana" : "todos", 1.5),
       el("b", {}, m.nombre), el("span", {}, "En desarrollo"),
-      el("p", { class: "o-note" }, "Este modo estará disponible más adelante. Por ahora puedes jugar Todos contra todos."), ok);
+      el("p", { class: "o-note" }, "Este modo estará disponible más adelante. Por ahora puedes jugar Todos contra todos y Dominio de Zonas."), ok);
     modalWrap.classList.remove("hidden");
     modalWrap.replaceChildren(modal);
     modalWrap.onclick = (e) => { if (e.target === modalWrap) close(); };

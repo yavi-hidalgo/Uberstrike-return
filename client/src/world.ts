@@ -29,6 +29,7 @@ import { buildExpansion, type ExpansionVisuals } from "./expansion";
 import { buildHipercubo, ROOM_FOG, type CubeRoomVisuals } from "./hipercubo";
 import { buildIslas, loadIslasAssets, type IslasVisuals } from "./islas";
 import { buildCastillo, loadCastilloAssets, type CastilloVisuals } from "./castillo";
+import { buildFrontier, loadFrontierAssets, type FrontierVisuals } from "./frontier";
 import { buildEstacion, loadEstacionAssets, type EstacionVisuals } from "./estacion";
 
 export type Quality = "low" | "medium" | "high";
@@ -130,6 +131,8 @@ export class World {
   /** El Castillo (fortaleza, valle y montañas). */
   private orbital: EstacionVisuals | null = null;
   private castle: CastilloVisuals | null = null;
+  /** Orbital Frontier (plataformas, zonas y planeta). */
+  private frontier: FrontierVisuals | null = null;
   private weaponScene = new THREE.Scene();
   private weaponCamera = new THREE.PerspectiveCamera(60, 1, 0.01, 20);
 
@@ -187,7 +190,7 @@ export class World {
     this.scene.add(sun);
     this.sun = sun;
     // Mapas grandes: la sombra cubre un cuadrado alrededor del jugador (más nítida que cubrir todo el mapa)
-    if ((mapDef.model || mapDef.terrain || mapDef.castle || mapDef.orbital) && quality !== "low") {
+    if ((mapDef.model || mapDef.terrain || mapDef.castle || mapDef.orbital || mapDef.frontier) && quality !== "low") {
       this.shadowHalf = quality === "high" ? 48 : 40;
       sc.left = sc.bottom = -this.shadowHalf;
       sc.right = sc.top = this.shadowHalf;
@@ -371,6 +374,7 @@ export class World {
     if (this.mapDef.terrain) { await this.loadIslas(); return; }
     if (this.mapDef.castle) { await this.loadCastillo(); return; }
     if (this.mapDef.orbital) { await this.loadEstacion(); return; }
+    if (this.mapDef.frontier) { await this.loadFrontier(); return; }
     await Promise.all([
       this.loadSunsetSky(`${base}assets/hdri/industrial_sunset_02_puresky_2k.hdr`),
       this.loadMapModel(),
@@ -462,6 +466,29 @@ export class World {
     this.scene.environmentIntensity = L.envIntensity;
     this.renderer.toneMappingExposure = L.exposure;
   }
+
+  /** Orbital Frontier: luz ya calculada en el mapa; el sol y su sombra solo cerca de la cámara. */
+  private async loadFrontier() {
+    const assets = await loadFrontierAssets(`${import.meta.env.BASE_URL}assets/frontier/`, Math.min(this.quality === "low" ? 4 : 8, this.renderer.capabilities.getMaxAnisotropy()));
+    const v = buildFrontier(this.renderer, this.scene, this.quality, assets);
+    this.frontier = v;
+    this.scene.add(v.group);
+    const L = v.light;
+    this.sunDir.copy(L.dir);
+    this.sun.color.copy(L.color);
+    this.sun.intensity = L.intensity;
+    this.sun.position.copy(L.dir).multiplyScalar(150);
+    this.sun.target.position.set(0, 0, 0);
+    this.hemi.color.copy(L.hemiSky);
+    this.hemi.groundColor.copy(L.hemiGround);
+    this.hemi.intensity = L.hemiIntensity;
+    this.scene.environment = L.env;
+    this.scene.environmentIntensity = L.envIntensity;
+    this.renderer.toneMappingExposure = L.exposure;
+  }
+
+  /** Dominio de Zonas: dueño y avance de cada zona (luces, haces y aros del escenario). */
+  setZonas(z: readonly (readonly number[])[]) { this.frontier?.setZonas(z); }
 
   /** La cámara está bajo el agua (Tres Islas). */
   get underwater() { return !!this.islas?.under; }
@@ -784,6 +811,7 @@ export class World {
     this.islas?.update(this.time, dt, this.camera);
     this.castle?.update(this.time, dt, this.camera);
     this.orbital?.update(this.time, dt, this.camera);
+    this.frontier?.update(this.time, dt, this.camera);
     if (this.shadowHalf > 0) {
       // la caja de sombra sigue a la cámara, alineada a la grilla de píxeles de la sombra (sin parpadeo)
       const texel = (this.shadowHalf * 2) / this.sun.shadow.mapSize.x;

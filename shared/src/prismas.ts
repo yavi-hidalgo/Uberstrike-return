@@ -192,3 +192,23 @@ export function enPlanta(b: Box, x: number, z: number, r = 0): boolean {
   for (let i = 0; i < n.length; i += 3) if (n[i] * x + n[i + 1] * z - n[i + 2] > r) return false;
   return true;
 }
+
+/**
+ * Cuánto se mete una esfera en el prisma (0: no lo toca) y hacia dónde sale (en `out`). La usan los cuerpos que caen:
+ * sale por la cara más cercana, sin redondear las aristas.
+ */
+export function esferaEnPrisma(b: Box, x: number, y: number, z: number, r: number, out: [number, number, number]): number {
+  if (x + r <= b.min[0] || x - r >= b.max[0] || z + r <= b.min[2] || z - r >= b.max[2] || y + r <= b.min[1] || y - r >= b.max[1]) return 0;
+  const { n, hi } = b.poly!, m = n.length / 3;
+  let best = -Infinity;
+  for (let i = 0; i < m; i++) {
+    const s = n[i * 3] * x + n[i * 3 + 1] * z - n[i * 3 + 2];
+    if (s >= r) return 0;
+    if (s > best) { best = s; out[0] = n[i * 3]; out[1] = 0; out[2] = n[i * 3 + 1]; }
+  }
+  const l = hi ? 1 / Math.hypot(hi[0], 1, hi[1]) : 1, arriba = (y - techo(b, x, z)) * l, abajo = base(b, x, z) - y;
+  if (arriba >= r || abajo >= r) return 0;
+  if (arriba > best) { best = arriba; out[0] = hi ? -hi[0] * l : 0; out[1] = l; out[2] = hi ? -hi[1] * l : 0; }
+  if (abajo > best) { best = abajo; out[0] = 0; out[1] = -1; out[2] = 0; }
+  return r - best;
+}

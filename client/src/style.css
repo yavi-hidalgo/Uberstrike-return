@@ -167,13 +167,15 @@ canvas#game { display: block; width: 100vw; height: 100vh; }
 .n-mapa-pie { height: calc(70 * var(--p)); display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(4, 11, 26, 0.86); clip-path: polygon(0 0, 100% 0, 100% calc(100% - calc(15 * var(--p))), calc(100% - calc(15 * var(--p))) 100%, calc(15 * var(--p)) 100%, 0 calc(100% - calc(15 * var(--p)))); }
 .n-mapa-pie b { font-size: calc(28 * var(--p)); line-height: calc(31 * var(--p)); }
 .n-mapa-pie span { font-size: calc(19 * var(--p)); line-height: calc(23 * var(--p)); color: #dbe8f8; }
-.n-modos-grupo { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(24 * var(--p)); }
+.n-modos-grupo { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: calc(16 * var(--p)); }
+.n-pasos.fijos > :not(span) { display: none; }
 .n-modo { --corte: calc(16 * var(--p)); --grosor: calc(3 * var(--p)); height: calc(212 * var(--p)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(5 * var(--p)); color: #fff !important; font-size: calc(20 * var(--p)) !important; line-height: calc(24 * var(--p)) !important; }
 .modo-todos { --modo: #6fd0ff; --modo-fondo: rgba(8, 38, 82, 0.92); }
+.modo-zonas { --modo: #ff9d6b; --modo-fondo: rgba(92, 34, 14, 0.92); }
 .modo-junto { --modo: #c9a2ff; --modo-fondo: rgba(50, 24, 98, 0.92); }
 .modo-entrena { --modo: #ffcf62; --modo-fondo: rgba(84, 56, 8, 0.92); }
 .n-modo .ico { font-size: calc(66 * var(--p)); color: var(--modo); }
-.n-modo b { font-size: calc(30 * var(--p)); line-height: calc(34 * var(--p)); }
+.n-modo b { font-size: calc(28 * var(--p)); line-height: calc(32 * var(--p)); white-space: nowrap; }
 .n-modo span { color: #dbe8f8; }
 .n-modo .n-modo-pie { font-weight: 700; color: var(--modo); }
 .n-modo.n-marco[aria-pressed="true"] { --borde: var(--modo); --fondo: var(--modo-fondo); --brillo: drop-shadow(0 0 calc(14 * var(--p)) color-mix(in srgb, var(--modo) 60%, transparent)); }
@@ -301,7 +303,7 @@ canvas#game { display: block; width: 100vw; height: 100vh; }
   .n-lado { flex-direction: row; justify-content: center; width: 100%; }
   .n-mapa { width: min(100%, calc(560 * var(--p))); }
   .n-modos { width: min(100%, calc(984 * var(--p))); }
-  .n-modos-grupo { grid-template-columns: repeat(auto-fit, minmax(calc(300 * var(--p)), 1fr)); }
+  .n-modos-grupo { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .n-gira { display: none !important; }
   .n-tudios, .n-suarma, .n-arsenal, .n-ficha { width: min(100%, calc(740 * var(--p))); height: auto; gap: calc(8 * var(--p)); }
   .n-tunombre, .n-nota.abajo, .n-equipar { margin-top: calc(20 * var(--p)) !important; }
@@ -489,6 +491,44 @@ kbd {
 .score-box span:last-child { font-size: 44px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
 .score-label { font-size: 12px; letter-spacing: 1px; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.9; }
 .score-mid { display: grid; align-content: center; justify-items: center; padding: 0 10px; min-width: 130px; }
+/* Dominio de Zonas: el marcador lleva los colores de los equipos y las cinco zonas en medio */
+#scorebar[data-equipo="0"] .me, #scorebar[data-equipo="1"] .lead { background: linear-gradient(180deg, #ff5a4a, #b3201a); }
+#scorebar[data-equipo="1"] .me, #scorebar[data-equipo="0"] .lead { background: linear-gradient(180deg, #4b96ff, #1b49b4); }
+.con-zonas .score-box { min-width: 96px; align-content: center; }
+#score-zonas { display: flex; gap: 6px; padding-bottom: 2px; }
+#score-zonas:empty { display: none; }
+.zr { position: relative; width: 42px; height: 42px; display: grid; place-items: center; }
+.zr svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.zr path { fill: none; stroke-width: 3; stroke-linejoin: round; }
+.zr .zr-fondo { fill: color-mix(in srgb, var(--dueno) 62%, #081226); stroke: rgba(4, 9, 20, 0.85); stroke-width: 6; transition: fill 0.3s; }
+.zr.libre .zr-fondo { fill: rgba(10, 18, 34, 0.82); }
+.zr .zr-pista { stroke: rgba(223, 232, 244, 0.5); stroke-width: 2; }
+.zr .zr-avance { stroke: var(--toma); transition: stroke-dasharray 0.25s linear; }
+.zr b { position: relative; font-size: 20px; font-weight: 800; line-height: 1; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7); }
+.zr.disputa { animation: disputa 0.8s ease-in-out infinite; }
+@keyframes disputa { 50% { filter: drop-shadow(0 0 5px #ffcf5c) brightness(1.35); } }
+/* marca sobre cada zona del mapa */
+.zonas-marcas { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.zona-marca { position: absolute; left: -32px; top: -24px; width: 64px; display: grid; justify-items: center; opacity: 0; transition: opacity 0.2s; will-change: transform; }
+.zona-marca .zr { width: 34px; height: 34px; }
+.zona-marca .zr b { font-size: 17px; }
+.zona-marca > span { margin-top: 1px; font-size: 14px; font-weight: 700; line-height: 16px; font-variant-numeric: tabular-nums; text-shadow: 0 0 3px #060b16, 0 0 5px #060b16, 0 1px 2px #060b16; }
+/* debajo del marcador: la zona que pisas y los avisos, uno bajo otro */
+.zonas-pila { position: absolute; left: 50%; top: 108px; transform: translateX(-50%); width: min(340px, calc(100vw - 32px)); display: grid; justify-items: center; gap: 8px; pointer-events: none; }
+.zona-panel { width: 240px; padding: 6px 12px 9px; border-radius: 6px; background: rgba(6, 11, 22, 0.72); text-align: center; }
+.zona-panel.hidden { display: none; }
+.zona-panel b { display: block; font-size: 17px; font-weight: 700; line-height: 22px; }
+.zona-panel.disputa b { color: #ffcf5c; }
+.zona-barra { height: 7px; margin-top: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.16); overflow: hidden; }
+.zona-barra i { display: block; height: 100%; width: 0; transition: width 0.2s linear; }
+.zona-aviso { font-size: 25px; font-weight: 800; line-height: 30px; text-align: center; text-shadow: 0 0 4px #060b16, 0 0 8px #060b16, 0 2px 3px #060b16; opacity: 0; }
+.zona-aviso.show { animation: aviso 3.2s forwards; }
+@keyframes aviso { 0% { opacity: 0; transform: translateY(-8px); } 8%, 78% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+/* tablas por equipos */
+.col-zonas { display: none; }
+.con-zonas .col-zonas { display: table-cell; }
+#scoreboard tr.fila-equipo td, #matchend tr.fila-equipo td { text-align: left; padding: 8px 10px 5px; font-weight: 800; color: #fff; background: linear-gradient(90deg, color-mix(in srgb, var(--equipo) 55%, transparent), transparent); border-left: 4px solid var(--equipo); }
+.fila-equipo b { float: right; font-variant-numeric: tabular-nums; }
 #score-left { font-size: 17px; font-weight: 600; }
 #ping { font-size: 12px; color: var(--muted); }
 #ping.bad { color: var(--danger); }

@@ -2,11 +2,13 @@
 import * as THREE from "three";
 import { MAX_HP, PLAYER_HEIGHT, RESPAWN_MS } from "../../shared/src/constants";
 import { validLook, type Look } from "../../shared/src/gear";
+import type { Equipo } from "../../shared/src/map";
 import { buildCharacter, loadSkin, type Character } from "./dioses";
 import type { RagdollPush } from "./ragdoll";
 import { softSprite } from "./textures";
+import { TONO_CLARO } from "./zonas";
 
-function makeTag(name: string, hp: number, ally = false): THREE.CanvasTexture {
+function makeTag(name: string, hp: number, color = "#ffffff"): THREE.CanvasTexture {
   const c = document.createElement("canvas");
   c.width = 256;
   c.height = 72;
@@ -17,7 +19,7 @@ function makeTag(name: string, hp: number, ally = false): THREE.CanvasTexture {
   ctx.lineWidth = 5;
   ctx.strokeStyle = "rgba(0,0,0,0.75)";
   ctx.strokeText(name, 128, 24);
-  ctx.fillStyle = ally ? "#7ff0ad" : "#ffffff"; // tu equipo, en verde
+  ctx.fillStyle = color;
   ctx.fillText(name, 128, 24);
   const w = 150, x = 128 - w / 2, y = 50;
   ctx.fillStyle = "rgba(0,0,0,0.6)";
@@ -38,6 +40,8 @@ export class Avatar {
   private char: Character | null = null;
   private tag: THREE.Sprite;
   private ally = false;
+  private equipo: Equipo | undefined;
+  private tagColor = "#ffffff";
   private tagHp = -1;
   private blob: THREE.Mesh;
   private last = new THREE.Vector3();
@@ -74,6 +78,7 @@ export class Avatar {
     this.ready = loadSkin(this.skin).then(() => {
       const ch = this.char = buildCharacter(this.skin);
       if (!ch) return;
+      ch.setTeam(this.equipo);
       this.body.add(ch.body);
       if (this.pendingWeapon === "hoja") void ch.holdBlade(); else if (this.pendingWeapon) ch.holdWeapon(this.pendingWeapon);
       this.pendingWeapon = null;
@@ -115,12 +120,18 @@ export class Avatar {
     this.tagHp = -1;
   }
 
-  /** Es de tu equipo (Colaborativo): su nombre va en verde y se ve a través de las paredes. */
-  setAlly(on: boolean) {
-    if (on === this.ally) return;
-    this.ally = on;
+  /**
+   * Es de tu equipo: su nombre se ve a través de las paredes (en Colaborativo, en verde). En Dominio de Zonas el
+   * nombre y el filo de luz del cuerpo llevan el color de su equipo, sea el tuyo o el rival.
+   */
+  setTeam(ally: boolean, equipo?: Equipo) {
+    if (ally === this.ally && equipo === this.equipo) return;
+    this.ally = ally;
+    this.equipo = equipo;
+    this.tagColor = equipo !== undefined ? TONO_CLARO[equipo] : ally ? "#7ff0ad" : "#ffffff";
     this.tagHp = -1;
-    this.tag.material.depthTest = !on;
+    this.tag.material.depthTest = !ally;
+    this.char?.setTeam(equipo);
   }
 
   setHp(hp: number) {
@@ -129,7 +140,7 @@ export class Avatar {
     this.tagHp = bucket;
     const mat = this.tag.material;
     mat.map?.dispose();
-    mat.map = makeTag(this.name, hp, this.ally);
+    mat.map = makeTag(this.name, hp, this.tagColor);
     mat.needsUpdate = true;
   }
 

@@ -8,7 +8,7 @@ import {
 import { SKINS, validLook, type Look } from "../../shared/src/gear";
 import { MAX_HP } from "../../shared/src/constants";
 import { MAPS, PLAYABLE_MAPS } from "../../shared/src/maps";
-import { MODOS, cupo, modoDe, type ModoId } from "../../shared/src/modos";
+import { MODOS, cupo, modoDe, modoEn, seJuega, type ModoId } from "../../shared/src/modos";
 import { icono, type Icono } from "./iconos";
 import { Vista3D } from "./vista3d";
 import { ONLINE_TABS, account, createOnline, type OnlineTab } from "./enlinea";
@@ -168,6 +168,10 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
   let tab: Tab = "jugar";
   /** Mapa elegido: puede no ser el cargado; entonces JUGAR recarga la página con él. */
   let mapa = opts.mapId;
+  // cada mapa tiene sus modos: Orbital Frontier solo se juega en Dominio de Zonas, y ese modo solo ahí
+  state.modo = modoEn(state.modo, MAPS[mapa]).id;
+  /** El último mapa que se eligió sin zonas: al volver a otro modo, se vuelve a él. */
+  let otroMapa = MAPS[mapa]?.zonas ? PLAYABLE_MAPS[0] : mapa;
   let visible = false;
   let ocupado: string | null = null;
   // ARMAS: ranura que se está cambiando (0 y 1 las armas, 2 la hoja) y arma que se mira
@@ -237,12 +241,17 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
     const foto = el("img", { alt: "" }), nombre = el("b", {}), caben = el("span", {});
     const pasaMapa = (d: number) => {
       const i = PLAYABLE_MAPS.indexOf(mapa), n = PLAYABLE_MAPS.length;
-      mapa = PLAYABLE_MAPS[i < 0 ? 0 : (i + d + n) % n];
+      ponMapa(PLAYABLE_MAPS[i < 0 ? 0 : (i + d + n) % n]);
+    };
+    const ponMapa = (id: string) => {
+      mapa = id;
+      if (!MAPS[mapa]?.zonas) otroMapa = mapa;
+      state.modo = modoEn(state.modo, MAPS[mapa]).id; guarda();
       opts.onMapChosen(mapa);
       pinta();
     };
     // modo de juego
-    const cuantos = el("output", {});
+    const cuantos = el("output", {}), botsTexto = el("span", {}, "Bots");
     const pasaBots = (d: number) => {
       const i = BOT_STEPS.findIndex((n) => n >= bots());
       state.settings.bots = Math.max(modoDe(state.modo).minBots, BOT_STEPS[Math.max(0, Math.min(BOT_STEPS.length - 1, (i < 0 ? BOT_STEPS.length - 1 : i) + d))]);
@@ -252,17 +261,22 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
     const tarjetas = MODOS.map((m) => {
       const pie = el("span", { class: "n-modo-pie" });
       pies.set(m.id, pie);
-      return boton(`n-modo n-marco modo-${m.id}`, () => { if (!m.listo) { online.enDesarrollo(m); return; } state.modo = m.id; guarda(); pinta(); }, { "data-modo": m.id },
+      return boton(`n-modo n-marco modo-${m.id}`, () => { if (!m.listo) { online.enDesarrollo(m); return; } state.modo = m.id; guarda(); if (seJuega(m, MAPS[mapa])) pinta(); else ponMapa(m.zonas ? PLAYABLE_MAPS.find((id) => MAPS[id].zonas)! : otroMapa); }, { "data-modo": m.id },
         icono(MODO_ICONO[m.id], 1.5), el("b", {}, m.nombre), el("span", {}, m.texto), pie);
     });
+    const pasosBots = el("div", { class: "n-pasos" }, botsTexto, paso("menos", "Menos bots", () => pasaBots(-1)), cuantos, paso("mas", "Más bots", () => pasaBots(1)));
     const pinta = () => {
       const def = MAPS[mapa];
       foto.src = `${UI}map_${mapa}.jpg`;
       nombre.textContent = def?.name ?? mapa;
-      caben.textContent = `Hasta ${cupo(MODOS[0], def)} jugadores`;
+      caben.textContent = `Hasta ${cupo(MODOS[0], def)} jugadores${def?.zonas ? " · por equipos" : ""}`;
       cuantos.textContent = String(bots());
+      // en Dominio de Zonas los bots completan siempre los dos equipos: no hay nada que elegir
+      const fijos = !!modoDe(state.modo).zonas;
+      pasosBots.classList.toggle("fijos", fijos);
+      botsTexto.textContent = fijos ? "Los bots completan los equipos" : "Bots";
       for (const b of tarjetas) b.setAttribute("aria-pressed", String(b.dataset.modo === state.modo));
-      for (const [id, pie] of pies) pie.textContent = pieModo(id, mapa);
+      for (const [id, pie] of pies) pie.textContent = pieModo(id, seJuega(modoDe(id), def) ? mapa : modoDe(id).zonas ? PLAYABLE_MAPS.find((k) => MAPS[k].zonas)! : otroMapa);
       pintaJugar();
     };
     pinta();
@@ -287,7 +301,7 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
         el("div", { class: "n-mapa-foto n-marco" }, foto, el("div", { class: "n-mapa-pie", "aria-live": "polite" }, nombre, caben))),
       el("section", { class: "n-modos", "aria-label": "Modo de juego" },
         el("div", { class: "n-franja" }, el("h2", {}, "MODO DE JUEGO"),
-          el("div", { class: "n-pasos" }, el("span", {}, "Bots"), paso("menos", "Menos bots", () => pasaBots(-1)), cuantos, paso("mas", "Más bots", () => pasaBots(1)))),
+          pasosBots),
         el("div", { class: "n-modos-grupo" }, ...tarjetas)),
     );
   }

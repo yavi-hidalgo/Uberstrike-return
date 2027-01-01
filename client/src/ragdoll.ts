@@ -4,11 +4,14 @@
 // se orientan los huesos del personaje para que sigan a los puntos. El arma cae aparte.
 import * as THREE from "three";
 import type { Box } from "../../shared/src/map";
-import { boxesNear } from "../../shared/src/physics";
+import { boxesNear, sinSuelo } from "../../shared/src/physics";
+import { esferaEnPrisma } from "../../shared/src/prismas";
 
 let mapBoxes: Box[] = [];
+/** Hay suelo en y = 0 (los mapas suspendidos en el vacío no lo tienen). */
+let piso = true;
 /** Cajas del mapa con las que chocan los cuerpos. */
-export function setRagdollWorld(boxes: Box[]) { mapBoxes = boxes; }
+export function setRagdollWorld(boxes: Box[]) { mapBoxes = boxes; piso = !sinSuelo(boxes); }
 
 export interface RagdollBones {
   hips: THREE.Bone; chest: THREE.Bone; head: THREE.Bone;
@@ -51,6 +54,7 @@ const vA = new THREE.Vector3(), vB = new THREE.Vector3(), vC = new THREE.Vector3
 const qA = new THREE.Quaternion(), qB = new THREE.Quaternion(), qC = new THREE.Quaternion();
 const mA = new THREE.Matrix4();
 const near: Box[] = [];
+const sale: [number, number, number] = [0, 0, 0];
 
 /** Giro de una base hecha con un eje principal y otro secundario (lo que define el giro de un tramo). */
 function frame(primary: THREE.Vector3, secondary: THREE.Vector3, out: THREE.Quaternion): THREE.Quaternion {
@@ -370,13 +374,21 @@ function collide(p: Float64Array, q: Float64Array, i: number, r: number, frictio
   const k = i * 3;
   let nx = 0, ny = 0, nz = 0, hit = false;
   const x0 = p[k], y0 = p[k + 1], z0 = p[k + 2];
-  if (p[k + 1] < r) { p[k + 1] = r; ny = 1; hit = true; }
+  if (piso && p[k + 1] < r) { p[k + 1] = r; ny = 1; hit = true; }
   for (const bx of near) {
     if (bx.walkOnly) continue;
     const x = p[k], y = p[k + 1], z = p[k + 2];
     if (skip.length) {
       const j = skip.indexOf(bx);
       if (j >= 0) { if (sphereHits(bx, x, y, z, r)) continue; skip.splice(j, 1); }
+    }
+    if (bx.poly) {
+      const m = esferaEnPrisma(bx, x, y, z, r, sale);
+      if (m <= 0) continue;
+      hit = true;
+      nx = sale[0]; ny = sale[1]; nz = sale[2];
+      p[k] += nx * m; p[k + 1] += ny * m; p[k + 2] += nz * m;
+      continue;
     }
     const cx = x < bx.min[0] ? bx.min[0] : x > bx.max[0] ? bx.max[0] : x;
     const cy = y < bx.min[1] ? bx.min[1] : y > bx.max[1] ? bx.max[1] : y;
@@ -411,6 +423,7 @@ function collide(p: Float64Array, q: Float64Array, i: number, r: number, frictio
 }
 
 function sphereHits(bx: Box, x: number, y: number, z: number, r: number): boolean {
+  if (bx.poly) return esferaEnPrisma(bx, x, y, z, r, sale) > 0;
   const dx = x - Math.max(bx.min[0], Math.min(x, bx.max[0]));
   const dy = y - Math.max(bx.min[1], Math.min(y, bx.max[1]));
   const dz = z - Math.max(bx.min[2], Math.min(z, bx.max[2]));

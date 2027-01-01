@@ -44,7 +44,7 @@
       // El mapa se elige igual que en main.ts (?map=…, el último elegido o la Fábrica). El juego, al
       // arrancar, corrige el nombre si hiciera falta y va informando del progreso real (window.__boot).
       (function () {
-        var MAPS = { castillo: ["El Castillo", 16], islas: ["Tres Islas", 16], hipercubo: ["Hipercubo", 12], factory: ["Fábrica abandonada", 12], station: ["Estación orbital", 16] };
+        var MAPS = { castillo: ["El Castillo", 16], islas: ["Tres Islas", 16], hipercubo: ["Hipercubo", 12], factory: ["Fábrica abandonada", 12], station: ["Estación orbital", 16], frontier: ["Orbital Frontier", 10] };
         var TIPS = ["Mantén <b>TAB</b> para ver el marcador.", "Corre con <b>Mayús</b>: la barra de energía se recupera sola.", "Pulsa <b>Ctrl</b> mientras corres para deslizarte.",
           "Cambia de arma con <b>1</b> y <b>2</b>, y saca tu hoja con <b>3</b>.", "Recarga con <b>R</b> antes de asomarte.", "Los botiquines vuelven a aparecer a los pocos segundos."];
         var $ = function (id) { return document.getElementById(id); };
@@ -59,6 +59,7 @@
         }
         var MODES = { junto: ["Colaborativo", 4], entrena: ["Entrenamiento", 1] }, mode = null;
         try { mode = MODES[localStorage.getItem("arena.mode")]; } catch (e) { /* sin storage */ }
+        if (key === "frontier") mode = ["Dominio de Zonas", 10];
         var sub = function (max) { var n = mode ? Math.min(mode[1], max) : max; return (mode ? mode[0] : "Todos contra todos") + " · " + (n === 1 ? "1 jugador" : "hasta " + n + " jugadores"); };
         if (key) setMap(MAPS[key][0], sub(MAPS[key][1]), "%BASE_URL%assets/ui/load_" + key + ".jpg");
         var t0 = Math.floor(Math.random() * TIPS.length), tipN = 0;
@@ -106,6 +107,8 @@
       <div id="scorebar">
         <div class="score-box me"><span class="score-label" id="score-me-name">TÚ</span><span id="score-me">0</span></div>
         <div class="score-mid">
+          <!-- Dominio de Zonas: las cinco zonas (las dibuja zonas.ts) -->
+          <div id="score-zonas" aria-hidden="true"></div>
           <span id="score-left">Faltan 20 bajas</span>
           <span id="ping">0 ms</span>
         </div>
@@ -136,7 +139,7 @@
       <div id="scoreboard" class="hidden">
         <h2 id="scoreboard-title">Marcador</h2>
         <table>
-          <thead><tr><th>Jugador</th><th>Bajas</th><th>Muertes</th></tr></thead>
+          <thead><tr><th>Jugador</th><th class="col-zonas">Zonas</th><th>Bajas</th><th>Muertes</th></tr></thead>
           <tbody id="scoreboard-body"></tbody>
         </table>
         <div id="scoreboard-hint">Mantén TAB para ver el marcador</div>
@@ -166,7 +169,7 @@
         <div class="me-table">
           <table>
             <thead><tr>
-              <th>#</th><th>Jugador</th><th>Bajas</th><th>Muertes</th><th title="Bajas por cada muerte">K/D</th>
+              <th>#</th><th>Jugador</th><th class="col-zonas" title="Zonas que ayudó a tomar">Zonas</th><th>Bajas</th><th>Muertes</th><th title="Bajas por cada muerte">K/D</th>
               <th title="Bajas con disparo a la cabeza">A la cabeza</th><th title="Daño causado a los rivales">Daño</th>
               <th title="Disparos que alcanzaron a alguien">Precisión</th><th title="Más bajas seguidas sin morir">Mejor racha</th>
             </tr></thead>

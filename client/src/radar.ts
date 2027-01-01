@@ -1,8 +1,11 @@
-// Radar (mini mapa) arriba a la izquierda: redondo, gira con la vista y abarca 30 m (60 m en Tres Islas).
+// Radar (mini mapa) arriba a la izquierda: redondo, gira con la vista y abarca 30 m (60 m en Tres Islas
+// y 45 m en Orbital Frontier, que además enseña las zonas con el color de su dueño).
 // Muestra el trazado de la planta en la que estás, los botiquines activos de esa planta y, durante 3 s,
 // de dónde te disparó cada rival que te hizo daño. A los rivales que no te dieron no los muestra nunca
 // (el servidor tampoco manda a los que no se ven, para que no haya trampas).
 import type { MapDef } from "../../shared/src/maps";
+import type { ZonasMsg } from "../../shared/src/protocol";
+import { TONO } from "./zonas";
 
 /** Píxeles por metro de la imagen de cada planta. */
 const PX = 4;
@@ -40,10 +43,14 @@ export function createRadar(root: HTMLElement, map: MapDef) {
   label.hidden = true;
   root.append(canvas, label);
   const g = canvas.getContext("2d")!;
-  const range = map.terrain ? 60 : 30;
+  const range = map.terrain ? 60 : map.frontier ? 45 : 30;
   const levels = LEVELS[map.id] ?? [];
 
   const slices = new Map<number, Slice>();
+  // Orbital Frontier: sus pisos no se tapan, así que basta un plano de todo el mapa, ya dibujado (4 puntos por metro)
+  const plano = map.frontier ? new Image() : null;
+  if (plano) plano.src = `${import.meta.env.BASE_URL}assets/frontier/radar.webp`;
+  let zonas: ZonasMsg["z"] | null = null;
   let level: number | null = null;
   let labelText = "";
   let active: Set<number> | null = null; // null: aún no llegó la lista, se dan todos por activos
@@ -94,6 +101,7 @@ export function createRadar(root: HTMLElement, map: MapDef) {
   /** Planta actual: solo cambia pisando suelo y con margen, para que no parpadee en escalones. */
   function updateLevel(p: RadarPose) {
     if (map.terrain) { level = 0; return; }
+    if (plano) { level = p.y; return; }
     if (level === null || (p.onGround && Math.abs(p.y - level) > 0.75)) level = Math.round(p.y);
     const named = levels.find(([y]) => Math.abs(y - level!) < 2);
     const text = named ? named[1] : "";
@@ -139,6 +147,7 @@ export function createRadar(root: HTMLElement, map: MapDef) {
       killMark = { ...b, t: now };
     },
     setPickups(ids: number[]) { active = new Set(ids); },
+    setZonas(z: ZonasMsg["z"]) { zonas = z; },
     reset() {
       blips.clear();
       killMark = null;
@@ -146,8 +155,8 @@ export function createRadar(root: HTMLElement, map: MapDef) {
       level = null;
       wasAlive = true;
     },
-    /** `companeros`: gente de tu equipo a la vista (Colaborativo). */
-    draw(p: RadarPose, now: number, companeros: { x: number; y: number; z: number }[] = []) {
+    /** `companeros`: gente de tu equipo a la vista, con el color de su equipo (verde en Colaborativo). */
+    draw(p: RadarPose, now: number, companeros: { x: number; y: number; z: number }[] = [], tono = GOOD) {
       if (p.alive && !wasAlive) killMark = null; // volviste a aparecer
       wasAlive = p.alive;
       if (killMark && now - killMark.t > 15000) killMark = null;
@@ -176,14 +185,24 @@ export function createRadar(root: HTMLElement, map: MapDef) {
       g.translate(half, half);
 
       // trazado de la planta
-      const sl = sliceFor(level ?? 0);
+      const sl = plano ? { img: plano, minX: map.bounds.minX, minZ: map.bounds.minZ } : sliceFor(level ?? 0);
       g.save();
       g.rotate(p.yaw);
       g.scale(s, s);
       g.translate(-p.x, -p.z);
       g.imageSmoothingEnabled = true;
-      g.drawImage(sl.img, sl.minX, sl.minZ, sl.img.width / PX, sl.img.height / PX);
+      if (!plano || plano.complete) g.drawImage(sl.img, sl.minX, sl.minZ, sl.img.width / PX, sl.img.height / PX);
       g.restore();
+
+      // zonas: el círculo de cada una con el color de su dueño
+      map.zonas?.forEach((z, i) => {
+        const [x, y] = proj(z.x, z.z), dueno = zonas?.[i]?.[0] ?? z.inicio ?? -1;
+        if (Math.hypot(x, y) - z.r * s > half) return;
+        g.beginPath();
+        g.arc(x, y, z.r * s, 0, Math.PI * 2);
+        g.fillStyle = dueno < 0 ? "rgba(223,232,244,0.14)" : `${TONO[dueno]}4d`; g.fill();
+        g.lineWidth = 1.5; g.strokeStyle = dueno < 0 ? "rgba(223,232,244,0.75)" : TONO[dueno]; g.stroke();
+      });
 
       // anillo a media distancia
       g.beginPath();
@@ -215,15 +234,27 @@ export function createRadar(root: HTMLElement, map: MapDef) {
       }
       g.globalAlpha = 1;
 
-      // tu equipo: puntos verdes; fuera del alcance, en el borde
+      // letra de cada zona; las que quedan lejos, en el borde
+      map.zonas?.forEach((z, i) => {
+        let [x, y] = proj(z.x, z.z);
+        const l = Math.hypot(x, y), borde = half - 9, lejos = l > borde, dueno = zonas?.[i]?.[0] ?? z.inicio ?? -1;
+        if (lejos) { x *= borde / l; y *= borde / l; }
+        g.font = `800 ${lejos ? 11 : 15}px 'Saira Condensed', 'Arial Narrow', sans-serif`;
+        g.textAlign = "center"; g.textBaseline = "middle";
+        g.lineWidth = 3; g.lineJoin = "round"; g.strokeStyle = "rgba(4,9,20,0.9)"; g.strokeText(z.id, x, y + 0.5);
+        g.fillStyle = dueno < 0 ? "#ffffff" : TONO[dueno]; g.fillText(z.id, x, y + 0.5);
+        g.lineJoin = "miter";
+      });
+
+      // tu equipo; fuera del alcance, en el borde
       for (const c of companeros) {
         let [x, y] = proj(c.x, c.z);
         const lejos = Math.hypot(x, y), fuera = lejos > lim;
         if (fuera) { x *= lim / lejos; y *= lim / lejos; }
         g.beginPath();
         g.arc(x, y, fuera ? 3 : 4.25, 0, Math.PI * 2);
-        g.fillStyle = GOOD; g.fill();
-        g.lineWidth = 1.5; g.strokeStyle = OUTLINE; g.stroke();
+        g.fillStyle = tono; g.fill();
+        g.lineWidth = 1.5; g.strokeStyle = map.zonas ? "#ffffff" : OUTLINE; g.stroke();
         const dy = c.y - p.y;
         if (!fuera && Math.abs(dy) > HEIGHT_MARK) heightMark(x, y, dy > 0);
       }
@@ -282,6 +313,7 @@ export function createRadar(root: HTMLElement, map: MapDef) {
       g.lineJoin = "round"; g.lineWidth = 1.2; g.strokeStyle = ON_ACCENT; g.stroke();
       g.lineJoin = "miter";
 
+      if (map.zonas) { g.restore(); return; } // aquí orientan las letras de las zonas
       // norte
       g.font = "700 12px 'Saira Condensed', 'Arial Narrow', sans-serif";
       g.textAlign = "center";

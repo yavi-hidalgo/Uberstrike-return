@@ -11,11 +11,12 @@ import {
 import { aimDirection, eyeHeight, rayMap, rayMapHit, staminaFrac, stepMove, type InputCmd, type MoveState } from "../../shared/src/physics";
 import type {
   DamagedMsg, HitMsg, KillMsg, OtherSnapshot, PickedMsg, PickupsMsg, RosterEntry, RosterMsg,
-  ShotMsg, SnapshotMsg, SwingMsg, WelcomeMsg,
+  ShotMsg, SnapshotMsg, SwingMsg, WelcomeMsg, ZonaMsg, ZonasMsg,
 } from "../../shared/src/protocol";
 import { World, loadQuality, type Quality } from "./world";
 import { AutoResolution } from "./autores";
-import { cupo, modoDe } from "../../shared/src/modos";
+import { EQUIPOS, cupo, modoDe, modoEn } from "../../shared/src/modos";
+import type { Equipo } from "../../shared/src/map";
 import { DEFAULT_MAP, MAPS, PLAYABLE_MAPS, mapById } from "../../shared/src/maps";
 import { PAD_RADIUS } from "../../shared/src/hipercubo";
 import { sfx, type Ataque } from "./audio";
@@ -28,6 +29,7 @@ import { Reticles } from "./reticles";
 import { setRagdollWorld } from "./ragdoll";
 import { SERVER_URL, sessionToken } from "./enlinea";
 import { createRadar } from "./radar";
+import { TONO, TONO_CLARO, createZonas } from "./zonas";
 
 const INTERP_DELAY_MS = 100; // igual que CLIENT_INTERP_MS en el servidor
 const MOUSE_SENS = 0.0022;
@@ -68,6 +70,7 @@ setRagdollWorld(boxes);
 interface BootScreen { map(name: string, sub: string, img?: string): void; stage(s: "assets" | "compile"): void; files(loaded: number, total: number): void; done(): void }
 const boot = (window as unknown as { __boot?: BootScreen }).__boot;
 const menuState = loadState();
+menuState.modo = modoEn(menuState.modo, mapDef).id; // el guardado puede no jugarse en este mapa
 boot?.map(mapDef.name, `${modoDe(menuState.modo).nombre} · ${cupo(modoDe(menuState.modo), mapDef) === 1 ? "1 jugador" : `hasta ${cupo(modoDe(menuState.modo), mapDef)} jugadores`}`,
   PLAYABLE_MAPS.includes(mapDef.id) ? `${import.meta.env.BASE_URL}assets/ui/load_${mapDef.id}.jpg` : undefined);
 boot?.stage("assets");
@@ -75,6 +78,9 @@ THREE.DefaultLoadingManager.onProgress = (_url, loaded, total) => boot?.files(lo
 
 const world = new World(canvas, quality, mapDef);
 const radar = createRadar($("radar"), mapDef);
+/** Dominio de Zonas: zonas del marcador, marcas del mapa y avisos (solo en los mapas con zonas). */
+const zonas = mapDef.zonas ? createZonas($("hud"), $("score-zonas"), mapDef.zonas) : null;
+$("hud").classList.toggle("con-zonas", !!zonas);
 const autoRes = new AutoResolution((s) => world.setRenderScale(s));
 const worldReady = world.load(() => boot?.stage("compile"));
 // Mientras carga no se dibuja el mapa (lo tapa la pantalla de carga): así el navegador descarga y
@@ -319,6 +325,8 @@ async function connect(name: string, roomId?: string) {
   room.onMessage("hit", onHit);
   room.onMessage("damaged", onDamaged);
   room.onMessage("pickups", (m: PickupsMsg) => { world.setPickups(m.active); radar.setPickups(m.active); });
+  room.onMessage("zonas", (m: ZonasMsg) => { zonas?.set(m); radar.setZonas(m.z); world.setZonas(m.z); });
+  room.onMessage("zona", (m: ZonaMsg) => { if (zonas) sfx.zona(zonas.cambio(m, miEquipo())); });
   room.onMessage("picked", (m: PickedMsg) => {
     sfx.pickup();
     toast(`+${m.amount} VIDA`);
@@ -445,6 +453,7 @@ function prepareRivals() {
   for (const p of roster.values()) {
     if (p.id === myId || world.getAvatar(p.id)) continue;
     const av = world.upsertAvatar(p.id, p.name, p.look, true);
+    av.setTeam(esCompanero(p.id), p.equipo);
     fresh.push(av.ready);
     if (p.loadout) void world.setAvatarWeapon(p.id, p.loadout[0]);
   }
@@ -518,13 +527,14 @@ function onKill(k: KillMsg) {
   world.getAvatar(k.victim)?.die(k.push ? { push: new THREE.Vector3(...k.push), at: k.at } : undefined);
   const el = document.createElement("div");
   el.className = "kill-entry";
-  const span = (txt: string, mine: boolean) => {
+  const span = (txt: string, mine: boolean, equipo?: Equipo) => {
     const s = document.createElement("span");
     s.textContent = txt;
     if (mine) s.className = "me";
+    else if (equipo !== undefined) s.style.color = TONO_CLARO[equipo];
     return s;
   };
-  el.append(span(killer, k.killer === myId));
+  el.append(span(killer, k.killer === myId, roster.get(k.killer)?.equipo));
   const mid = document.createElement("span");
   mid.className = "weapon-icon" + (k.headshot ? " hs" : "");
   mid.textContent = k.headshot ? "⌖" : "▸";
@@ -830,8 +840,14 @@ function currentSpread(): number {
 
 // ---------- Render ----------
 let lastRemoteFrame = performance.now();
-/** Colaborativo: las demás personas de la partida son de tu equipo. */
-const esCompanero = (id: number) => !!rosterInfo?.equipos && id !== myId && roster.get(id)?.bot === false;
+/** Dominio de Zonas: tu equipo (0 rojo, 1 azul). */
+function miEquipo(): Equipo | undefined { return roster.get(myId)?.equipo; }
+/** En Colaborativo las demás personas de la partida son de tu equipo; en Dominio de Zonas, los de tu color. */
+const esCompanero = (id: number) => {
+  if (id === myId) return false;
+  const mio = miEquipo();
+  return mio !== undefined ? roster.get(id)?.equipo === mio : !!rosterInfo?.equipos && roster.get(id)?.bot === false;
+};
 /** Dónde están los compañeros a la vista (se marcan en el radar). */
 const companeros: { x: number; y: number; z: number }[] = [];
 function updateRemotes(now: number) {
@@ -863,7 +879,7 @@ function updateRemotes(now: number) {
     const ground = sb[8] === undefined ? undefined : sa[8] !== 0 && sb[8] !== 0;
     av.setPose(lerp(sa[1], sb[1], alpha), lerp(sa[2], sb[2], alpha), lerp(sa[3], sb[3], alpha), lerpAngle(sa[4], sb[4], alpha), dt, ground);
     const amigo = esCompanero(id);
-    av.setAlly(amigo);
+    av.setTeam(amigo, roster.get(id)?.equipo);
     if (amigo) companeros.push({ x: av.group.position.x, y: av.group.position.y, z: av.group.position.z });
     av.setHp(sb[6]);
     av.setSliding(sb[9] === 1);
@@ -953,8 +969,8 @@ function updateHud() {
   const others = [...roster.values()].filter((p) => p.id !== myId).sort((x, y) => y.kills - x.kills);
   const lead = others[0];
   // en Colaborativo se enfrentan los dos equipos; en Entrenamiento no hay rival: tus bajas y tus muertes
-  const modo = modoDe(rosterInfo?.modo), eq = rosterInfo?.equipos;
-  const [izq, a, der, b] = eq ? ["EQUIPO", eq.personas, "BOTS", eq.bots]
+  const modo = modoDe(rosterInfo?.modo), eq = rosterInfo?.equipos, mio = zonas ? miEquipo() : undefined;
+  const [izq, a, der, b] = zonas && mio !== undefined ? ["TU EQUIPO", zonas.puntos[mio]!, "RIVALES", zonas.puntos[mio ? 0 : 1]] : eq ? ["EQUIPO", eq.personas, "BOTS", eq.bots]
     : modo.id === "entrena" ? ["BAJAS", mine?.kills ?? 0, "MUERTES", mine?.deaths ?? 0]
     : ["TÚ", mine?.kills ?? 0, lead?.name ?? "—", lead?.kills ?? 0];
   $("score-me-name").textContent = izq;
@@ -962,7 +978,8 @@ function updateHud() {
   $("score-lead-name").textContent = der;
   $("score-lead").textContent = String(b);
   const limit = rosterInfo?.fragLimit ?? modo.limite;
-  const left = limit ? `Faltan ${Math.max(0, limit - Math.max(a, b))} bajas` : modo.nombre;
+  if (mio !== undefined) { $("scorebar").dataset.equipo = String(mio); }
+  const left = zonas ? `A ${limit} puntos` : limit ? `Faltan ${Math.max(0, limit - Math.max(a, b))} bajas` : modo.nombre;
   const secs = timeLeftAt > 0 && !matchEndShown ? Math.max(0, Math.ceil((timeLeftAt - performance.now()) / 1000)) : -1;
   $("score-left").textContent = secs >= 0 ? `${left} · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}` : left;
 
@@ -1012,26 +1029,31 @@ function hideMatchEnd() {
 }
 
 function renderMatchEnd(r: RosterMsg) {
-  // en Colaborativo, tu equipo primero y después los bots
-  const players = [...r.players].sort((a, b) => (r.equipos ? Number(a.bot) - Number(b.bot) : 0) || b.kills - a.kills || a.deaths - b.deaths || b.damage - a.damage);
+  // en Colaborativo, tu equipo primero y después los bots; en Dominio de Zonas, primero el equipo que ganó
+  const gana = r.ganaEquipo, primero = gana === 0 || gana === 1 ? gana : miEquipo() ?? 0;
+  const players = [...r.players].sort((a, b) => (r.equipos ? Number(a.bot) - Number(b.bot) : 0) || deEquipo(a, primero) - deEquipo(b, primero) || puntua(b) - puntua(a) || a.deaths - b.deaths || b.damage - a.damage);
   const pos = players.findIndex((p) => p.id === myId) + 1;
-  const won = r.gana ? r.gana === "personas" : r.winnerId === myId;
+  const won = gana !== undefined ? gana === miEquipo() : r.gana ? r.gana === "personas" : r.winnerId === myId;
   const title = $("matchend-title");
-  title.textContent = r.gana ? (won ? "¡Tu equipo ganó la partida!" : "Los bots ganan la partida") : won ? "¡Ganaste la partida!" : `${r.winner} gana la partida`;
+  title.textContent = gana !== undefined ? (gana === -1 ? "Empate" : won ? "¡Tu equipo ganó la partida!" : `Gana el equipo ${EQUIPOS[gana]}`)
+    : r.gana ? (won ? "¡Tu equipo ganó la partida!" : "Los bots ganan la partida") : won ? "¡Ganaste la partida!" : `${r.winner} gana la partida`;
   title.classList.toggle("won", won);
   const mine = players[pos - 1];
   $("matchend-sub").textContent = mine
-    ? `${r.equipos ? `Equipo ${r.equipos.personas} – ${r.equipos.bots} Bots` : `Quedaste ${pos}.º de ${players.length}`} · ${mine.kills} ${mine.kills === 1 ? "baja" : "bajas"} · ${mine.deaths} ${mine.deaths === 1 ? "muerte" : "muertes"}`
+    ? `${r.puntos ? `Rojo ${r.puntos[0]} – ${r.puntos[1]} Azul · ${mine.capturas ?? 0} ${mine.capturas === 1 ? "zona tomada" : "zonas tomadas"}` : r.equipos ? `Equipo ${r.equipos.personas} – ${r.equipos.bots} Bots` : `Quedaste ${pos}.º de ${players.length}`} · ${mine.kills} ${mine.kills === 1 ? "baja" : "bajas"} · ${mine.deaths} ${mine.deaths === 1 ? "muerte" : "muertes"}`
     : "";
   const body = $("matchend-body");
   body.replaceChildren();
+  $("matchend").classList.toggle("con-zonas", !!r.puntos);
+  let bando: Equipo | undefined;
   players.forEach((p, i) => {
+    if (p.equipo !== undefined && p.equipo !== bando) { bando = p.equipo; body.append(filaEquipo(bando, r.puntos, 10)); }
     const tr = document.createElement("tr");
     if (p.id === r.winnerId) tr.classList.add("win");
     if (p.id === myId) tr.classList.add("me");
     const kd = p.deaths ? (p.kills / p.deaths).toFixed(2) : p.kills.toFixed(2);
     const acc = p.shots ? `${Math.round((p.hits / p.shots) * 100)} %` : "—";
-    const cells = [String(i + 1), p.name, String(p.kills), String(p.deaths), kd, String(p.headshots), String(p.damage), acc, String(p.bestStreak)];
+    const cells = [String(i + 1), p.name, ...(r.puntos ? [String(p.capturas ?? 0)] : []), String(p.kills), String(p.deaths), kd, String(p.headshots), String(p.damage), acc, String(p.bestStreak)];
     cells.forEach((v, k) => {
       const td = document.createElement("td");
       td.textContent = v;
@@ -1074,16 +1096,35 @@ $("matchend-menu").addEventListener("click", () => {
   void room?.leave();
 });
 
+/** Para ordenar la tabla: primero los del equipo `primero` (0 si no hay equipos). */
+const deEquipo = (p: RosterEntry, primero: Equipo) => (p.equipo === undefined || p.equipo === primero ? 0 : 1);
+/** Dentro de cada equipo se ordena por bajas; una zona tomada vale como dos. */
+const puntua = (p: RosterEntry) => p.kills + 2 * (p.capturas ?? 0);
+/** Fila con el nombre del equipo y sus puntos. */
+function filaEquipo(equipo: Equipo, puntos: [number, number] | undefined, columnas: number) {
+  const tr = document.createElement("tr"), td = document.createElement("td"), b = document.createElement("b");
+  tr.className = "fila-equipo";
+  tr.style.setProperty("--equipo", TONO[equipo]);
+  td.colSpan = columnas;
+  b.textContent = puntos ? `${puntos[equipo]} puntos` : "";
+  td.append(`Equipo ${EQUIPOS[equipo]}${equipo === miEquipo() ? " · el tuyo" : ""}`, b);
+  tr.append(td);
+  return tr;
+}
+
 function renderScoreboard() {
   const body = $("scoreboard-body");
   body.replaceChildren();
-  const porEquipos = !!rosterInfo?.equipos;
-  const players = [...roster.values()].sort((a, b) => (porEquipos ? Number(a.bot) - Number(b.bot) : 0) || b.kills - a.kills || a.deaths - b.deaths);
+  const porEquipos = !!rosterInfo?.equipos, puntos = rosterInfo?.puntos, mio = miEquipo() ?? 0;
+  const players = [...roster.values()].sort((a, b) => (porEquipos ? Number(a.bot) - Number(b.bot) : 0) || deEquipo(a, mio) - deEquipo(b, mio) || puntua(b) - puntua(a) || a.deaths - b.deaths);
+  $("scoreboard").classList.toggle("con-zonas", !!puntos);
+  let bando: Equipo | undefined;
   for (const p of players) {
+    if (p.equipo !== undefined && p.equipo !== bando) { bando = p.equipo; body.append(filaEquipo(bando, puntos, 4)); }
     const tr = document.createElement("tr");
     if (p.id === myId) tr.classList.add("me");
     if (!p.alive) tr.classList.add("dead");
-    for (const v of [p.name, String(p.kills), String(p.deaths)]) {
+    for (const v of [p.name, ...(puntos ? [String(p.capturas ?? 0)] : []), String(p.kills), String(p.deaths)]) {
       const td = document.createElement("td");
       td.textContent = v;
       tr.append(td);
@@ -1091,7 +1132,7 @@ function renderScoreboard() {
     body.append(tr);
   }
   const modo = modoDe(rosterInfo?.modo), limit = rosterInfo?.fragLimit ?? modo.limite;
-  $("scoreboard-title").textContent = modo.id === "todos" ? `Marcador · primero a ${limit} bajas`
+  $("scoreboard-title").textContent = modo.zonas ? `${modo.nombre} · primer equipo a ${limit} puntos` : modo.id === "todos" ? `Marcador · primero a ${limit} bajas`
     : `${modo.nombre} · ${limit ? `primer equipo a ${limit} bajas` : "sin límite de bajas"}`;
 }
 
@@ -1138,7 +1179,8 @@ function frame(now: number) {
     slideCam += ((me.alive && vis.slide ? 1 : 0) - slideCam) * (1 - Math.exp(-dt * (vis.slide ? 14 : 8)));
     const low = slideCam * (EYE_HEIGHT - SLIDE_EYE_HEIGHT);
     world.setView(view.x, view.y, view.z, aimYaw() + sh * 0.3, aimPitch() + sh * 0.2, strafeRoll + bobRoll + sh + slideCam * 0.06, bobY - landDip - low);
-    radar.draw({ x: view.x, y: pred.y, z: view.z, yaw, onGround: pred.onGround, alive: me.alive }, now, companeros);
+    radar.draw({ x: view.x, y: pred.y, z: view.z, yaw, onGround: pred.onGround, alive: me.alive }, now, companeros, miEquipo() === undefined ? undefined : TONO[miEquipo()!]);
+    zonas?.update(world.camera, { x: view.x, y: pred.y, z: view.z }, me.alive);
   } else {
     // Vista del menú: la cámara gira lentamente alrededor del mapa, por encima de los tejados.
     const a = now / 20000;
@@ -1148,6 +1190,8 @@ function frame(now: number) {
     const h = mapDef.model ? 18 : 4.5;
     // Estación orbital: desde afuera, girando alrededor de la estación con la Tierra debajo
     if (mapDef.orbital) world.setView(Math.sin(a) * 110, 58, 10 + Math.cos(a) * 110, a, -0.4);
+    // Orbital Frontier: desde el espacio, girando alrededor de las plataformas
+    else if (mapDef.frontier) world.setView(Math.sin(a) * 190, 100, -19 + Math.cos(a) * 190, a, -0.42);
     // Hipercubo: dentro de la sala, por encima de los cubos del piso, mirando hacia la espiral central
     else if (mapDef.cubeRoom) world.setView(Math.sin(a * 1.5) * 36, 24, Math.cos(a * 1.5) * 36, a * 1.5, -0.2);
     // Tres Islas: desde el aire, girando alrededor de las tres islas
