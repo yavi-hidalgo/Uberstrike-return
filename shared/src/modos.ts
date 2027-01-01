@@ -25,7 +25,7 @@ export interface Modo {
 
 export const MODOS: Modo[] = [
   { id: "todos", nombre: "Todos contra todos", texto: "Cada quien por su cuenta", limite: 20, personas: 0, minBots: 0, listo: true },
-  { id: "zonas", nombre: "Dominio de Zonas", texto: "5 contra 5: captura las zonas", limite: 500, personas: 0, minBots: 0, listo: true, zonas: true, minutos: 15 },
+  { id: "zonas", nombre: "Dominio de Zonas", texto: "Dos equipos: captura las zonas", limite: 500, personas: 0, minBots: 0, listo: true, zonas: true, minutos: 15 },
   // las personas forman un equipo contra los bots: entre compañeros no se hacen daño
   { id: "junto", nombre: "Colaborativo", texto: "Tu equipo contra los bots", limite: 30, personas: 4, minBots: 1, listo: false },
   // una persona sola, sin límite de bajas ni de tiempo, con bots que se mueven pero no atacan
@@ -54,8 +54,14 @@ export function modoEn(id: unknown, map: Pick<MapDef, "modos"> | undefined): Mod
   return seJuega(m, map) ? m : MODOS.find((q) => seJuega(q, map)) ?? m;
 }
 
-/** Bots que se pueden pedir como mucho en ese modo. */
-export function topeBots(modo: Modo): number { return modo.zonas ? 9 : 8; }
+/** La línea de la tarjeta del menú; en los mapas por equipos dice cuántos son. */
+export function textoModo(modo: Modo, map: Pick<MapDef, "maxPlayers"> | undefined): string {
+  const n = cupo(modo, map) / 2;
+  return modo.zonas ? `${n} contra ${n}: captura las zonas` : modo.texto;
+}
+
+/** Bots que se pueden pedir como mucho en ese modo (en los mapas por equipos, los que completan los dos). */
+export function topeBots(modo: Modo, map: Pick<MapDef, "maxPlayers"> | undefined): number { return modo.zonas ? cupo(modo, map) - 1 : 8; }
 
 // ---------- Dominio de Zonas ----------
 

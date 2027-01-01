@@ -41,6 +41,12 @@ export interface Terrain {
   /** ¿Hay roca o arena en el punto? (para los rayos). */
   solid(x: number, y: number, z: number): boolean;
   normal(x: number, z: number): [number, number, number];
+  /** Relieve con prismas encima (Selva Profunda): el jugador es un cilindro que resbala por rocas, troncos y cuestas empinadas. */
+  prismas?: boolean;
+  /** Nivel del agua poco profunda en (x, z), o −Infinity: se cruza a pie, más despacio. */
+  vado?(x: number, z: number): number;
+  /** ¿Pasa por ahí un camino? (los bots los prefieren). */
+  camino?(x: number, z: number): boolean;
   /** Rejilla gruesa con la altura máxima de cada celda (los rayos se saltan las celdas que pasan por encima). */
   coarse: { x0: number; z0: number; cell: number; nx: number; nz: number; max: Float32Array };
 }

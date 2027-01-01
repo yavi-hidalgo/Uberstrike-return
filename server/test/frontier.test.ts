@@ -15,7 +15,7 @@ const nuevo = (x: number, y: number, z: number): MoveState => ({ x, y, z, vy: 0,
 function camina(s: MoveState, x: number, z: number, variante: number, keys = KEY.FORWARD | KEY.SPRINT, cerca = 1.5): number {
   for (let i = 0; i < 90 / DT; i++) {
     if (Math.hypot(s.x - x, s.z - z) < cerca) return i * DT;
-    const p = rutas.siguiente(s.x, s.z, x, z, variante) ?? { x, z };
+    const p = rutas.siguiente(s, { x, z }, variante) ?? { x, z };
     stepMove(s, keys, Math.atan2(-(p.x - s.x), -(p.z - s.z)), DT, BOXES);
     if (s.y < Y0 - 1) return Infinity;
   }
@@ -74,7 +74,7 @@ test("frontier: nadie se cae ni se queda metido en una pared, aunque corra y sal
 test("frontier: los dos lados son un espejo y las zonas quedan a la misma distancia", () => {
   const [A, B, C, D, E] = ZONAS;
   assert.equal(A.x, -E.x); assert.equal(A.z, E.z); assert.equal(A.y, E.y);
-  const dist = (a: { x: number; z: number }, b: { x: number; z: number }) => rutas.distancia(a.x, a.z, b.x, b.z);
+  const dist = (a: { x: number; z: number }, b: { x: number; z: number }) => rutas.distancia(a, b);
   const rojo = SPAWNS[0], azul = SPAWNS[8];
   const parecido = (a: number, b: number, que: string, margen = 0.06) => assert.ok(Math.abs(a - b) / Math.max(a, b) < margen, `${que}: ${a.toFixed(0)} y ${b.toFixed(0)} m`);
   parecido(dist(rojo, A), dist(azul, E), "a la zona propia");

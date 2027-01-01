@@ -275,7 +275,7 @@ export function stepMove(s: MoveState, keys: number, yaw: number, dt: number, bo
     }
     s.stamina = stamina;
     // con el agua por las rodillas se camina más lento
-    const wade = T && s.y < T.water - 0.35 ? WADE_K : 1;
+    const wade = T && s.y < (T.vado ? T.vado(s.x, s.z) : T.water) - 0.35 ? WADE_K : 1;
     const top = (sprint ? SPRINT_SPEED : aiming ? MOVE_SPEED * AIM_SPEED_K : MOVE_SPEED) * speedK * wade;
     const tx = len > 0 ? (vx / len) * top : 0, tz = len > 0 ? (vz / len) * top : 0;
     // Aceleración y fricción: la velocidad se acerca a la deseada en vez de saltar a ella
@@ -365,13 +365,13 @@ export function stepMove(s: MoveState, keys: number, yaw: number, dt: number, bo
 
   const posX = vx > 0, posZ = vz > 0;
   let bumped = false;
-  if (cand.length && cand[0].poly) {
-    // mapa de prismas (Orbital Frontier): el jugador es un cilindro que resbala por las paredes en diagonal
-    const q = muevePrismas(s, vx, vz, dt, wasGround, cand, STEP_UP);
+  if (T?.prismas || (cand.length && cand[0].poly)) {
+    // mapa de prismas (Orbital Frontier, Selva Profunda): el jugador es un cilindro que resbala por las paredes en diagonal
+    const q = muevePrismas(s, vx, vz, dt, wasGround, cand, STEP_UP, T);
     s.vx = q.vx;
     s.vz = q.vz;
     if (wasGround && !s.onGround && s.vy <= 0) {
-      const f = sueloPrismas(s.x, s.y, s.z, cand, STEP_UP);
+      const f = sueloPrismas(s.x, s.y, s.z, cand, STEP_UP, T);
       if (f > -Infinity) { s.y = f; s.vy = 0; s.onGround = true; }
     }
     if (s.pad && (s.onGround || q.bumped)) s.pad = 0;

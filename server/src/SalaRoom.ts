@@ -48,7 +48,7 @@ export class SalaRoom extends Room {
       }
       const max = cupo(modo, MAPS[map]);
       if (modo !== this.modo && this.members.size > max) client.send("error", `En ${modo.nombre} caben ${max} personas y son ${this.members.size}.`);
-      else { if (modo !== this.modo && modo.zonas && !isNum(m.bots)) this.bots = topeBots(modo); this.modo = modo; this.map = map; }
+      else { if (modo !== this.modo && modo.zonas && !isNum(m.bots)) this.bots = topeBots(modo, MAPS[map]); this.modo = modo; this.map = map; }
       this.ponBots(m.bots);
       if (isNum(m.minutes) && ROOM_MINUTES.includes(m.minutes)) this.minutes = m.minutes;
       salas.poner(this.code, { tipo: "sala", roomId: this.roomId, map: this.map, code: this.code });
@@ -65,7 +65,7 @@ export class SalaRoom extends Room {
   }
 
   private ponBots(n: unknown) {
-    this.bots = Math.max(this.modo.minBots, Math.min(topeBots(this.modo), isNum(n) ? Math.round(n) : this.bots));
+    this.bots = Math.max(this.modo.minBots, Math.min(topeBots(this.modo, MAPS[this.map]), isNum(n) ? Math.round(n) : this.bots));
   }
 
   private lugar() {

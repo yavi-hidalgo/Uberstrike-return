@@ -9,7 +9,7 @@
 //  - En Dominio de Zonas siguen un plan (tactica.ts): van a una zona por puentes y túneles, y pelean sin dejar de avanzar.
 //  - Si se quedan sin balas con el rival encima, sacan la hoja y van a por él.
 import { EYE_HEIGHT, KEY, MAX_PITCH, WEAPON_KEYS } from "../../shared/src/constants";
-import { lineOfSight, type InputCmd } from "../../shared/src/physics";
+import { lineOfSight, terrainFor, type InputCmd } from "../../shared/src/physics";
 import type { Box } from "../../shared/src/map";
 import { HOJA, HOJA_SLOT, ZODIACO } from "../../shared/src/weapons";
 import type { Plan } from "./tactica";
@@ -37,6 +37,8 @@ export interface BotOther { id: number; alive: boolean; move: { x: number; y: nu
 
 const TICK_S = 1 / 30;
 const SIGHT = 55; // metros
+/** Lo que alcanza a ver entre las plantas de la selva (fuera de los caminos). */
+const SIGHT_MATAS = 26;
 const TURN_RATE = 5.5; // rad/s
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -80,10 +82,12 @@ export class BotBrain {
     // ¿A quién veo? El más cercano con línea de visión
     const ex = me.move.x, ey = me.move.y + EYE_HEIGHT, ez = me.move.z;
     let best: BotOther | null = null, bestD = SIGHT;
+    const camino = terrainFor(boxes)?.camino, yoClaro = camino?.(ex, ez);
     for (const o of others) {
       if (!o.alive || o.id === me.id) continue;
       const d = Math.hypot(o.move.x - ex, o.move.z - ez);
       if (d >= bestD) continue;
+      if (camino && d > SIGHT_MATAS && !(yoClaro && camino(o.move.x, o.move.z))) continue;
       if (!lineOfSight(ex, ey, ez, o.move.x, o.move.y + 1.2, o.move.z, boxes)) continue;
       best = o; bestD = d;
     }

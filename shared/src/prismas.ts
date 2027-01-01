@@ -3,9 +3,11 @@
 // `Box` corriente (su caja envolvente sirve para la rejilla) con la forma exacta en `poly`.
 // El jugador choca como un cilindro: resbala por las paredes en diagonal en vez de engancharse en escalones.
 import { PLAYER_HEIGHT, PLAYER_RADIUS } from "./constants";
-import type { Box, Material, Poly } from "./map";
+import type { Box, Material, Poly, Terrain } from "./map";
 
 const EPS = 1e-4;
+/** Cuesta más empinada que se sube caminando (altura por metro recorrido, ~50°). */
+const CUESTA = 1.2;
 /** Altura o plano (a·x + b·z + c). */
 export type Altura = number | [number, number, number];
 
@@ -93,7 +95,7 @@ function cabe(x: number, y: number, z: number, cand: Box[]): boolean {
  * Mueve al jugador un tick entre prismas: avanza en horizontal a pasos cortos (sube escalones y rampas, resbala por
  * las paredes) y después en vertical. Devuelve la velocidad que queda y si chocó con algo.
  */
-export function muevePrismas(s: Cuerpo, vx: number, vz: number, dt: number, wasGround: boolean, cand: Box[], stepUp: number): { vx: number; vz: number; bumped: boolean } {
+export function muevePrismas(s: Cuerpo, vx: number, vz: number, dt: number, wasGround: boolean, cand: Box[], stepUp: number, T?: Terrain): { vx: number; vz: number; bumped: boolean } {
   const R = PLAYER_RADIUS;
   let bumped = false;
   const pasos = Math.max(1, Math.ceil((Math.hypot(vx, vz) * dt) / 0.2)), h = dt / pasos;
@@ -128,6 +130,24 @@ export function muevePrismas(s: Cuerpo, vx: number, vz: number, dt: number, wasG
           libre = false;
         }
       }
+      if (!T || !libre) continue;
+      // relieve: las cuestas suaves se suben; las empinadas empujan hacia fuera, como una pared
+      const f = T.floor(s.x, s.z, s.y);
+      if (s.y >= f - EPS) continue;
+      const n = T.normal(s.x, s.z), m = Math.hypot(n[0], n[2]) / n[1];
+      if (m <= CUESTA) {
+        if (!cabe(s.x, f + EPS, s.z, cand)) { it = 8; libre = false; break; }
+        s.y = f;
+        if (s.vy <= 0) { s.vy = 0; s.onGround = true; }
+        continue;
+      }
+      const l = Math.hypot(n[0], n[2]), px = n[0] / l, pz = n[2] / l, d = Math.min(0.5, (f - s.y) / m + EPS);
+      s.x += px * d;
+      s.z += pz * d;
+      const vn = vx * px + vz * pz;
+      if (vn < 0) { vx -= vn * px; vz -= vn * pz; }
+      bumped = true;
+      libre = false;
     }
     if (!libre) { s.x = x0; s.y = y0; s.z = z0; vx = vz = 0; break; } // rincón sin salida: se queda donde estaba
   }
@@ -148,12 +168,26 @@ export function muevePrismas(s: Cuerpo, vx: number, vz: number, dt: number, wasG
       bumped = true;
     }
   }
+  if (T) {
+    const f = T.floor(s.x, s.z, s.y);
+    if (s.y <= f) {
+      const n = T.normal(s.x, s.z), m = Math.hypot(n[0], n[2]) / n[1];
+      if (m <= CUESTA) { s.y = f; if (s.vy <= 0) { s.vy = 0; s.onGround = true; } }
+      else {
+        // demasiado empinado para quedarse de pie: resbala cuesta abajo; en una grieta sin salida, sí se apoya
+        const l = Math.hypot(n[0], n[2]), d = Math.min(0.5, (f - s.y) / m + 0.01), x = s.x + (n[0] / l) * d, z = s.z + (n[2] / l) * d;
+        if (T.floor(x, z, s.y) <= s.y + 0.02 && cabe(x, s.y, z, cand)) { s.x = x; s.z = z; if (s.vy < -9) s.vy = -9; }
+        else { s.y = f; if (s.vy <= 0) { s.vy = 0; s.onGround = true; } }
+      }
+    }
+  }
   return { vx, vz, bumped };
 }
 
 /** Suelo más alto bajo los pies, sin pasar de `y` ni bajar de `y - alcance` (-Infinity si no hay). */
-export function sueloPrismas(x: number, y: number, z: number, cand: Box[], alcance: number): number {
+export function sueloPrismas(x: number, y: number, z: number, cand: Box[], alcance: number, T?: Terrain): number {
   let f = -Infinity;
+  if (T) { const h = T.floor(x, z, y); if (h <= y + EPS && h >= y - alcance) f = h; }
   for (const b of cand) {
     const top = techo(b, x, z);
     if (top > y + EPS || top < y - alcance || top <= f) continue;

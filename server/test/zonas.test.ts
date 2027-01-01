@@ -10,7 +10,7 @@ import { crearServidor } from "../src/app";
 import { Cuentas, usarCuentas } from "../src/cuentas";
 import { Dominio } from "../src/dominio";
 import { MAPS, mapById } from "../../shared/src/maps";
-import { MODOS, QUITAR_S, TOMAR_S, cupo, modoDe, modoEn, seJuega, topeBots } from "../../shared/src/modos";
+import { MODOS, QUITAR_S, TOMAR_S, cupo, modoDe, modoEn, seJuega, textoModo, topeBots } from "../../shared/src/modos";
 import type { RosterMsg, SnapshotMsg, ZonaMsg, ZonasMsg } from "../../shared/src/protocol";
 import type { EstadoSala } from "../../shared/src/online";
 
@@ -56,12 +56,14 @@ function tarda(d: Dominio, quien: ReturnType<typeof gente>, z: number, dueno: 0 
   return Infinity;
 }
 
-test("zonas: el modo solo se juega en Orbital Frontier, de a diez", () => {
+test("zonas: el modo solo se juega en los mapas con zonas: de a diez en Orbital Frontier y de a doce en Selva Profunda", () => {
   assert.equal(cupo(modoDe("zonas"), MAPS.frontier), 10);
   assert.ok(seJuega(modoDe("zonas"), MAPS.frontier) && !seJuega(modoDe("zonas"), MAPS.castillo) && !seJuega(modoDe("todos"), MAPS.frontier));
   assert.equal(modoEn("todos", MAPS.frontier).id, "zonas");
   assert.equal(modoEn("zonas", MAPS.castillo).id, "todos");
-  assert.equal(topeBots(modoDe("zonas")), 9);
+  assert.equal(topeBots(modoDe("zonas"), MAPS.frontier), 9);
+  assert.deepEqual([cupo(modoDe("zonas"), MAPS.selva), topeBots(modoDe("zonas"), MAPS.selva), textoModo(modoDe("zonas"), MAPS.selva)], [12, 11, "6 contra 6: captura las zonas"]);
+  assert.match(textoModo(modoDe("zonas"), MAPS.frontier), /^5 contra 5/);
   assert.ok(MODOS.every((m) => Object.values(MAPS).some((q) => seJuega(m, q))), "todos los modos tienen mapa");
 });
 
@@ -172,8 +174,10 @@ test("zonas: se toma estando dentro, se avisa quién fue y gana el primero que l
   await a.room.leave();
 });
 
-test("zonas: los bots cruzan el mapa, toman zonas y pelean (dos minutos de partida)", async () => {
-  const a = await entra({ name: "Mira" });
+for (const [mapa, n, suelo] of [["frontier", 10, 9], ["selva", 12, 0.5]] as const) test(`zonas: en ${mapa} los bots cruzan el mapa, toman zonas y pelean (dos minutos de partida)`, async () => {
+  const a = await entra({ name: "Mira", map: mapa });
+  assert.equal(todos(a).length, n);
+  assert.deepEqual([0, 1].map((e) => todos(a).filter((p) => p.equipo === e).length), [n / 2, n / 2]);
   const s = sala(a), pa = jugador(a);
   Object.assign(pa.move, { y: 400 }); pa.alive = false; pa.respawnAt = Infinity; // solo mira
   clearTimeout(s.loopTimer); s.loopTimer = setTimeout(() => {}, 1e6);
@@ -191,14 +195,14 @@ test("zonas: los bots cruzan el mapa, toman zonas y pelean (dos minutos de parti
         const q = antes.get(b.id);
         if (q && b.alive) { const d = Math.hypot(b.move.x - q.x, b.move.z - q.z); recorrido.set(b.id, (recorrido.get(b.id) ?? 0) + d); medido++; if (d < 0.8) quietos++; }
         antes.set(b.id, { x: b.move.x, z: b.move.z });
-        assert.ok(b.move.y > 9, "ningún bot se cae");
+        assert.ok(b.move.y > suelo, "ningún bot se cae");
       }
     }
   } finally { Date.now = ahora; clearTimeout(s.loopTimer); }
   const ms = (performance.now() - t) / (120 * 30);
   const cambios = a.cambios.length || s.dominio.puntos[0] + s.dominio.puntos[1];
   const capturas = bots(a).reduce((n, b) => n + b.capturas, 0), bajas = bots(a).reduce((n, b) => n + b.kills, 0);
-  console.log(`# zonas ${JSON.stringify(s.dominio.mensaje())} capturas ${capturas} bajas ${bajas} quietos ${quietos}/${medido} ${ms.toFixed(2)} ms por tick, recorrido ${[...recorrido.values()].map((v) => v.toFixed(0)).join(" ")}`);
+  console.log(`# ${mapa} ${JSON.stringify(s.dominio.mensaje())} capturas ${capturas} bajas ${bajas} quietos ${quietos}/${medido} ${ms.toFixed(2)} ms por tick, recorrido ${[...recorrido.values()].map((v) => v.toFixed(0)).join(" ")}`);
   assert.ok(cambios > 0 && capturas >= 4, `toman zonas (${capturas})`);
   assert.ok(bajas >= 3, `pelean (${bajas} bajas)`);
   assert.ok([...recorrido.values()].every((v) => v > 120), "todos recorren el mapa");

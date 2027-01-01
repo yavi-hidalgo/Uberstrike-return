@@ -3,7 +3,7 @@
 // servidor (/colyseus/api/…) y, para la sala de espera, con una sala de Colyseus.
 import { Client, type Room } from "colyseus.js";
 import { MAPS, PLAYABLE_MAPS } from "../../shared/src/maps";
-import { MODOS, modoDe, topeBots, type Modo, type ModoId } from "../../shared/src/modos";
+import { MODOS, modoDe, textoModo, topeBots, type Modo, type ModoId } from "../../shared/src/modos";
 import { statName } from "../../shared/src/weapons";
 import {
   PASS_MIN, ROOM_CODE_RE, ROOM_MINUTES, USER_RE, normCode,
@@ -669,10 +669,10 @@ export function createOnline(ctx: OnlineCtx) {
         el("div", { class: "o-col" },
           box("",
             el("div", { class: "o-label" }, host ? "Modo de juego" : "Modo de juego (lo elige el anfitrión)"), modos,
-            el("p", { class: "o-note" }, `${modo.texto} · hasta ${st.max} jugadores.`)),
+            el("p", { class: "o-note" }, `${textoModo(modo, MAPS[st.map])} · hasta ${st.max} jugadores.`)),
           box("",
             el("div", { class: "o-row" }, el("span", {}, "Bots"),
-              stepper(String(st.bots), host ? (d) => send({ bots: Math.max(modo.minBots, Math.min(topeBots(modo), modo.zonas ? st.bots + d : nextBots(st.bots, d))) }) : null, "bots")),
+              stepper(String(st.bots), host ? (d) => send({ bots: Math.max(modo.minBots, Math.min(topeBots(modo, MAPS[st.map]), modo.zonas ? st.bots + d : nextBots(st.bots, d))) }) : null, "bots")),
             el("div", { class: "o-row" }, el("span", {}, "Duración"),
               stepper(minutesLabel(st.minutes), host ? (d) => send({ minutes: ROOM_MINUTES[Math.max(0, Math.min(ROOM_MINUTES.length - 1, minuteIdx + d))] }) : null, "minutos"))),
           box("o-grow", el("div", { class: "o-label" }, "Invitar amigos"), inviteList),

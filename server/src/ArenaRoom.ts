@@ -179,8 +179,9 @@ export class ArenaRoom extends Room {
   private timeLimitMs = 0;
   private roundStartedAt = Date.now();
 
-  onCreate(options: { map?: unknown; modo?: unknown; pase?: unknown; bots?: unknown; minutes?: unknown } = {}) {
+  async onCreate(options: { map?: unknown; modo?: unknown; pase?: unknown; bots?: unknown; minutes?: unknown } = {}) {
     this.map = mapById(options?.map);
+    await this.map.carga?.();
     this.modo = modoEn(options?.modo, this.map); // hay mapas con su propio modo
     if (this.modo.zonas && this.map.zonas) {
       this.dominio = new Dominio(this.map.zonas);
@@ -194,7 +195,7 @@ export class ArenaRoom extends Room {
     if (pase) {
       this.code = pase.code;
       void this.setPrivate(true);
-      this.botTarget = this.botsPedidos(options.bots, topeBots(this.modo));
+      this.botTarget = this.botsPedidos(options.bots, topeBots(this.modo, this.map));
       const min = isFiniteNumber(options.minutes) && ROOM_MINUTES.includes(options.minutes) ? options.minutes : 0;
       this.timeLimitMs = min * 60_000;
       // se espera a que lleguen todos (algunos recargan la página para cargar el mapa) y se cierra
@@ -263,8 +264,8 @@ export class ArenaRoom extends Room {
     if (this.dominio) client.send("zonas", this.dominio.mensaje());
     // en una partida privada los bots los eligió quien creó la sala
     // en Dominio de Zonas los bots completan siempre los equipos
-    if (!this.code && this.dominio) this.botTarget = topeBots(this.modo);
-    else if (!this.code && isFiniteNumber(options?.bots)) this.botTarget = this.botsPedidos(options.bots, topeBots(this.modo));
+    if (!this.code && this.dominio) this.botTarget = topeBots(this.modo, this.map);
+    else if (!this.code && isFiniteNumber(options?.bots)) this.botTarget = this.botsPedidos(options.bots, topeBots(this.modo, this.map));
     if (p.uid) presencia.entrar(p.uid, { tipo: "partida", roomId: this.roomId, map: this.map.id, privada: !!this.code, ...(this.solo ? { solo: true } : {}), ...(this.code ? { code: this.code } : {}) });
     this.syncBots();
     this.sendRoster();

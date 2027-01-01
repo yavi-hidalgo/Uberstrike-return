@@ -46,7 +46,7 @@ export class Tactica {
     const actual = zonas[o.zona], tomada = actual && actual.dueno === e && Math.abs(actual.v) > 0.99 && !actual.dentro[e ? 0 : 1];
     if (nacio || !actual || now > o.hasta || (tomada && now > o.hasta - 16_000)) {
       const yendo = zonas.map((_, i) => todos.filter((q) => q.id !== p.id && q.equipo === e && q.alive && this.ordenes.get(q.id)?.zona === i).length);
-      const zona = this.dominio.objetivo(e, (d) => this.rutas.distancia(x, z, d.x, d.z), yendo);
+      const zona = this.dominio.objetivo(e, (d) => this.rutas.distancia(p.move, d), yendo);
       if (zona !== o.zona || nacio) { o.variante = Math.floor(Math.random() * VARIANTES); o.punto = null; }
       o.zona = zona;
       o.hasta = now + 20_000 + Math.random() * 8000;
@@ -56,13 +56,13 @@ export class Tactica {
       let mejor = -1, md = 45;
       for (const k of this.map.pickups) {
         if (!kits(k.id)) continue;
-        const d = this.rutas.distancia(x, z, k.x, k.z);
+        const d = this.rutas.distancia(p.move, k);
         if (d < md) { md = d; mejor = k.id; }
       }
       o.kit = mejor;
     } else o.kit = -1;
     const kit = this.map.pickups.find((k) => k.id === o!.kit);
-    if (kit) return { paso: this.rutas.siguiente(x, z, kit.x, kit.z) ?? { x: kit.x, z: kit.z }, enZona: false };
+    if (kit) return { paso: this.rutas.siguiente(p.move, kit) ?? { x: kit.x, z: kit.z }, enZona: false };
 
     const def = zonas[o.zona].def, enZona = dentroDe(def, p.move);
     if (enZona && Math.hypot(x - def.x, z - def.z) < def.r * 0.85) {
@@ -75,7 +75,7 @@ export class Tactica {
       return { paso: o.punto, enZona };
     }
     o.punto = null;
-    return { paso: this.rutas.siguiente(x, z, def.x, def.z, o.variante), enZona };
+    return { paso: this.rutas.siguiente(p.move, def, o.variante), enZona };
   }
 
   /** El bot se quedó atascado: que pruebe otro camino. */

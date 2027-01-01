@@ -7,6 +7,7 @@ import * as HC from "./hipercubo";
 import * as CA from "./castillo";
 import * as ES from "./estacion";
 import * as FR from "./frontier";
+import * as SE from "./selva";
 import type { Zona } from "./map";
 import type { ModoId } from "./modos";
 
@@ -37,6 +38,10 @@ export interface MapDef {
   orbital?: boolean;
   /** Orbital Frontier: el cliente dibuja la estación de combate, el planeta y los asteroides. */
   frontier?: boolean;
+  /** Selva Profunda: el cliente dibuja la selva, los ríos y las ruinas. */
+  selva?: boolean;
+  /** Lo que hay que cargar antes de usar el mapa (su relieve y sus choques). */
+  carga?: () => Promise<void>;
   /** Suspendido en el vacío: no hay suelo en y = 0 y quien cae por debajo de esta altura muere. */
   vacio?: number;
   /** Zonas que se capturan en Dominio de Zonas. */
@@ -172,7 +177,22 @@ const frontier: MapDef = {
   maxPlayers: 10,
 };
 
-export const MAPS: Record<string, MapDef> = { factory, station, hipercubo, islas, castillo, frontier };
+const selva: MapDef = {
+  id: "selva",
+  name: "Selva Profunda",
+  boxes: SE.BOXES,
+  spawns: SE.SPAWNS,
+  pickups: SE.PICKUPS,
+  bounds: SE.BOUNDS,
+  terrain: SE.RELIEVE,
+  selva: true,
+  carga: SE.carga,
+  zonas: SE.ZONAS,
+  modos: ["zonas"],
+  maxPlayers: 12,
+};
+
+export const MAPS: Record<string, MapDef> = { factory, station, hipercubo, islas, castillo, frontier, selva };
 /** Mapas que se pueden elegir en el menú. */
 export const PLAYABLE_MAPS = Object.keys(MAPS);
 export const DEFAULT_MAP = "factory";

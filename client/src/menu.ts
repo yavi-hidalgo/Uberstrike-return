@@ -8,7 +8,7 @@ import {
 import { SKINS, validLook, type Look } from "../../shared/src/gear";
 import { MAX_HP } from "../../shared/src/constants";
 import { MAPS, PLAYABLE_MAPS } from "../../shared/src/maps";
-import { MODOS, cupo, modoDe, modoEn, seJuega, type ModoId } from "../../shared/src/modos";
+import { MODOS, cupo, modoDe, modoEn, seJuega, textoModo, type ModoId } from "../../shared/src/modos";
 import { icono, type Icono } from "./iconos";
 import { Vista3D } from "./vista3d";
 import { ONLINE_TABS, account, createOnline, type OnlineTab } from "./enlinea";
@@ -172,6 +172,7 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
   state.modo = modoEn(state.modo, MAPS[mapa]).id;
   /** El último mapa que se eligió sin zonas: al volver a otro modo, se vuelve a él. */
   let otroMapa = MAPS[mapa]?.zonas ? PLAYABLE_MAPS[0] : mapa;
+  let otraZona = MAPS[mapa]?.zonas ? mapa : PLAYABLE_MAPS.find((id) => MAPS[id].zonas)!;
   let visible = false;
   let ocupado: string | null = null;
   // ARMAS: ranura que se está cambiando (0 y 1 las armas, 2 la hoja) y arma que se mira
@@ -245,7 +246,7 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
     };
     const ponMapa = (id: string) => {
       mapa = id;
-      if (!MAPS[mapa]?.zonas) otroMapa = mapa;
+      if (MAPS[mapa]?.zonas) otraZona = mapa; else otroMapa = mapa;
       state.modo = modoEn(state.modo, MAPS[mapa]).id; guarda();
       opts.onMapChosen(mapa);
       pinta();
@@ -257,12 +258,12 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
       state.settings.bots = Math.max(modoDe(state.modo).minBots, BOT_STEPS[Math.max(0, Math.min(BOT_STEPS.length - 1, (i < 0 ? BOT_STEPS.length - 1 : i) + d))]);
       guarda(); pinta();
     };
-    const pies = new Map<ModoId, HTMLElement>();
+    const pies = new Map<ModoId, { pie: HTMLElement; texto: HTMLElement }>();
     const tarjetas = MODOS.map((m) => {
-      const pie = el("span", { class: "n-modo-pie" });
-      pies.set(m.id, pie);
-      return boton(`n-modo n-marco modo-${m.id}`, () => { if (!m.listo) { online.enDesarrollo(m); return; } state.modo = m.id; guarda(); if (seJuega(m, MAPS[mapa])) pinta(); else ponMapa(m.zonas ? PLAYABLE_MAPS.find((id) => MAPS[id].zonas)! : otroMapa); }, { "data-modo": m.id },
-        icono(MODO_ICONO[m.id], 1.5), el("b", {}, m.nombre), el("span", {}, m.texto), pie);
+      const pie = el("span", { class: "n-modo-pie" }), texto = el("span", {}, m.texto);
+      pies.set(m.id, { pie, texto });
+      return boton(`n-modo n-marco modo-${m.id}`, () => { if (!m.listo) { online.enDesarrollo(m); return; } state.modo = m.id; guarda(); if (seJuega(m, MAPS[mapa])) pinta(); else ponMapa(m.zonas ? otraZona : otroMapa); }, { "data-modo": m.id },
+        icono(MODO_ICONO[m.id], 1.5), el("b", {}, m.nombre), texto, pie);
     });
     const pasosBots = el("div", { class: "n-pasos" }, botsTexto, paso("menos", "Menos bots", () => pasaBots(-1)), cuantos, paso("mas", "Más bots", () => pasaBots(1)));
     const pinta = () => {
@@ -276,7 +277,11 @@ export function createMenu(root: HTMLElement, opts: MenuOptions) {
       pasosBots.classList.toggle("fijos", fijos);
       botsTexto.textContent = fijos ? "Los bots completan los equipos" : "Bots";
       for (const b of tarjetas) b.setAttribute("aria-pressed", String(b.dataset.modo === state.modo));
-      for (const [id, pie] of pies) pie.textContent = pieModo(id, seJuega(modoDe(id), def) ? mapa : modoDe(id).zonas ? PLAYABLE_MAPS.find((k) => MAPS[k].zonas)! : otroMapa);
+      for (const [id, { pie, texto }] of pies) {
+        const en = seJuega(modoDe(id), def) ? mapa : modoDe(id).zonas ? otraZona : otroMapa;
+        pie.textContent = pieModo(id, en);
+        texto.textContent = textoModo(modoDe(id), MAPS[en]);
+      }
       pintaJugar();
     };
     pinta();
