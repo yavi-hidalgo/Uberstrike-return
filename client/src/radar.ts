@@ -235,10 +235,20 @@ export function createRadar(root: HTMLElement, map: MapDef) {
       g.globalAlpha = 1;
 
       // letra de cada zona; las que quedan lejos, en el borde
-      map.zonas?.forEach((z, i) => {
-        let [x, y] = proj(z.x, z.z);
-        const l = Math.hypot(x, y), borde = half - 9, lejos = l > borde, dueno = zonas?.[i]?.[0] ?? z.inicio ?? -1;
-        if (lejos) { x *= borde / l; y *= borde / l; }
+      const borde = half - 9, letras = (map.zonas ?? []).map((z, i) => {
+        const [x, y] = proj(z.x, z.z), l = Math.hypot(x, y);
+        return { z, i, x, y, l, lejos: l > borde, ang: Math.atan2(y, x) };
+      });
+      // en el borde las letras no se pisan: se separan a lo largo del círculo
+      const fuera = letras.filter((o) => o.lejos).sort((a, b) => a.ang - b.ang), sep = 13 / borde;
+      for (let k = 0; k < 6; k++) for (let j = 0; j < fuera.length && fuera.length > 1; j++) {
+        const a = fuera[j], b = fuera[(j + 1) % fuera.length];
+        let d = b.ang - a.ang; d = Math.atan2(Math.sin(d), Math.cos(d));
+        if (Math.abs(d) < sep) { const m = (sep - Math.abs(d)) / 2, s2 = d < 0 ? -1 : 1; a.ang -= m * s2; b.ang += m * s2; }
+      }
+      letras.forEach(({ z, i, x, y, lejos, ang }) => {
+        const dueno = zonas?.[i]?.[0] ?? z.inicio ?? -1;
+        if (lejos) { x = Math.cos(ang) * borde; y = Math.sin(ang) * borde; }
         g.font = `800 ${lejos ? 11 : 15}px 'Saira Condensed', 'Arial Narrow', sans-serif`;
         g.textAlign = "center"; g.textBaseline = "middle";
         g.lineWidth = 3; g.lineJoin = "round"; g.strokeStyle = "rgba(4,9,20,0.9)"; g.strokeText(z.id, x, y + 0.5);

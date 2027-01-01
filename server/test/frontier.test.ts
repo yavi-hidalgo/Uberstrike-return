@@ -5,7 +5,7 @@ import { DT, KEY, PLAYER_HEIGHT } from "../../shared/src/constants";
 import { BOXES, PICKUPS, SPAWNS, VACIO, Y0, ZONAS } from "../../shared/src/frontier";
 import { mapById } from "../../shared/src/maps";
 import { lineOfSight, rayMap, rayMapHit, stepMove, type MoveState } from "../../shared/src/physics";
-import { enPlanta, prisma } from "../../shared/src/prismas";
+import { enPlanta, esferaEnPrisma, prisma } from "../../shared/src/prismas";
 import { Rutas } from "../src/rutas";
 
 const map = mapById("frontier");
@@ -122,4 +122,15 @@ test("prismas: el cilindro resbala por una pared en diagonal, sube rampas y choc
   assert.ok(alto > 1.6, `subió la rampa (${alto.toFixed(2)})`);
   const t = nuevo(-28, 0, 0);
   for (let i = 0; i < 20; i++) { stepMove(t, KEY.JUMP, 0, DT, mundo); assert.ok(t.y + PLAYER_HEIGHT < 2.01, `no atraviesa el techo (${t.y})`); }
+});
+
+test("frontier: los cuerpos que caen descansan sobre las cubiertas y las rampas, y salen de las paredes", () => {
+  const n: [number, number, number] = [0, 0, 0];
+  const losa = prisma([0, 0, 8, 0, 8, 8, 0, 8], 0, 2, "metal"), rampa = prisma([0, 0, 10, 0, 10, 4, 0, 4], 0, [0.5, 0, 1], "metal");
+  assert.ok(Math.abs(esferaEnPrisma(losa, 4, 2.05, 4, 0.2, n) - 0.15) < 1e-9 && n[1] === 1, "sobre la losa sale hacia arriba");
+  assert.equal(esferaEnPrisma(losa, 4, 2.3, 4, 0.2, n), 0, "sin tocarla no hace nada");
+  assert.ok(Math.abs(esferaEnPrisma(losa, -0.1, 1, 4, 0.2, n) - 0.1) < 1e-9 && n[0] === -1, "de la pared sale hacia fuera");
+  // en la rampa se apoya a un radio de distancia, en perpendicular
+  const m = esferaEnPrisma(rampa, 5, 3.55, 2, 0.2, n), p = [5 + n[0] * m, 3.55 + n[1] * m, 2 + n[2] * m];
+  assert.ok(n[0] < 0 && n[1] > 0.8 && Math.abs((p[1] - (0.5 * p[0] + 1)) / Math.hypot(0.5, 1) - 0.2) < 1e-6);
 });

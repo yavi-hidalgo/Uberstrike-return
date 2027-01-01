@@ -401,7 +401,7 @@ const ESFERA = new THREE.Sphere(new THREE.Vector3(0, 0.95, 0), 1.35);
 
 /** El material de un dios con el borde iluminado del color de su equipo (comparte las texturas). */
 const conFilo = new Map<string, THREE.Material>();
-const FILO_EQUIPO = [[1.5, 0.1, 0.06], [0.07, 0.42, 1.9]] as const;
+const FILO_EQUIPO = [[1.25, 0.07, 0.04], [0.05, 0.3, 1.5]] as const;
 function deEquipo(de: THREE.MeshStandardMaterial, equipo: Equipo): THREE.Material {
   const k = `${de.uuid}|${equipo}`;
   let m = conFilo.get(k);
@@ -411,7 +411,7 @@ function deEquipo(de: THREE.MeshStandardMaterial, equipo: Equipo): THREE.Materia
     m.onBeforeCompile = (sh) => {
       sh.uniforms.filoEquipo = c;
       sh.fragmentShader = `uniform vec3 filoEquipo;\n${sh.fragmentShader}`.replace("#include <opaque_fragment>",
-        "outgoingLight += filoEquipo * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 2.6);\n#include <opaque_fragment>");
+        "outgoingLight += filoEquipo * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 4.0);\n#include <opaque_fragment>");
     };
     m.customProgramCacheKey = () => "filo-equipo";
   }

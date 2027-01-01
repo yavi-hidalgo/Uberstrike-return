@@ -121,6 +121,22 @@ plastic_crate_01, power_box_01, propane_tank, fern_02, portable_welding_cart, me
 
 La Tierra (día, luces de noche y nubes) y el fondo de estrellas, tomados del paquete three-globe.
 
+## Mapa Orbital Frontier
+
+El diseño de la estación (las cinco zonas, puentes, túneles, grúas, torre de control, edificios, torres lejanas y nebulosa) es original:
+su modelo, su luz y sus texturas de panel se hicieron para este juego.
+
+### Poly Haven (CC0)
+
+Fotos con las que se hicieron los paneles: blue_metal_plate, metal_plate_02, rusty_metal_02, brushed_concrete_03,
+concrete_floor_worn_001, hangar_concrete_floor.
+
+Modelos: tree_small_02 (los árboles), moon_rock_02 y moon_rock_03 (los asteroides).
+
+### NASA (dominio público)
+
+El planeta usa las fotos de la Tierra del mapa Estación orbital.
+
 ## Sonidos de armas (OpenGameArt)
 
 Las grabaciones están recortadas, igualadas de volumen y con una ligera saturación para dar pegada

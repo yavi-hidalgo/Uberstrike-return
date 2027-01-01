@@ -97,7 +97,7 @@ export function createZonas(hud: HTMLElement, tira: HTMLElement, defs: Zona[]) {
         for (let j = 0; j < i; j++) { const o = porCerca[j]; if (m.visible && o.visible && Math.abs(o.x - m.x) < 46 && Math.abs(o.y - m.y) < 58) m.y = o.y - 58; }
         if (m.y < arribaY) m.visible = false;
         // cerca del centro casi se borra: ahí se apunta
-        const c = Math.hypot(m.x - W / 2, m.y - H / 2), op = m.visible ? (c < 90 ? 0.35 : 0.95) : 0;
+        const c = Math.hypot(m.x - W / 2, m.y - H / 2), op = m.visible ? (c < 90 ? 0.28 : 0.95) : 0;
         if (op !== m.opaca) { m.opaca = op; m.el.style.opacity = String(op); }
         if (!m.visible) return;
         m.el.style.transform = `translate(${m.x.toFixed(1)}px, ${m.y.toFixed(1)}px)`;

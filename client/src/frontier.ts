@@ -150,6 +150,8 @@ varying vec2 vT; varying vec4 vLz; varying vec4 vZc; varying vec3 vWp; varying v
         .replace("#include <fog_vertex>", `#include <fog_vertex>
 { vWp = (modelMatrix * vec4(transformed, 1.)).xyz; vWn = mat3(modelMatrix) * objectNormal;
   int d = int(aDat + .5); vId = ivec3(d & 31, ((d >> 5) & 7) - 1, d >> 8);
+  // las luces y las rayas pintadas van casi pegadas a lo que tienen debajo: se acercan 2 cm para que no parpadeen
+  if (vId.x == 13 || (vId.x > 16 && vId.x < 24)) gl_Position.z += projectionMatrix[3][2] * .02 / max(gl_Position.w, .1);
   vT = uUv.xy + aUv * uUv.zw; vLz = vec4(aLuz.rgb * aLuz.rgb * 4., aLuz.a);
   float m = 1e9; vec3 c = vec3(0.); for (int i = 0; i < 5; i++) { vec3 q = vWp - uZonaP[i]; float e = dot(q, q); if (e < m) { m = e; c = uZonaC[i]; } }
   vZc = vec4(c, aZl * aZl * 4.); }`);

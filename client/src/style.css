@@ -513,6 +513,8 @@ kbd {
 .zona-marca .zr { width: 34px; height: 34px; }
 .zona-marca .zr b { font-size: 17px; }
 .zona-marca > span { margin-top: 1px; font-size: 14px; font-weight: 700; line-height: 16px; font-variant-numeric: tabular-nums; text-shadow: 0 0 3px #060b16, 0 0 5px #060b16, 0 1px 2px #060b16; }
+/* con la tabla (TAB) o el final a la vista, nada más encima */
+.con-zonas:has(#scoreboard:not(.hidden)) :is(#scorebar, .zonas-marcas, .zonas-pila), body:has(#matchend:not(.hidden)) :is(.zonas-marcas, .zonas-pila) { visibility: hidden; }
 /* debajo del marcador: la zona que pisas y los avisos, uno bajo otro */
 .zonas-pila { position: absolute; left: 50%; top: 108px; transform: translateX(-50%); width: min(340px, calc(100vw - 32px)); display: grid; justify-items: center; gap: 8px; pointer-events: none; }
 .zona-panel { width: 240px; padding: 6px 12px 9px; border-radius: 6px; background: rgba(6, 11, 22, 0.72); text-align: center; }
@@ -521,7 +523,7 @@ kbd {
 .zona-panel.disputa b { color: #ffcf5c; }
 .zona-barra { height: 7px; margin-top: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.16); overflow: hidden; }
 .zona-barra i { display: block; height: 100%; width: 0; transition: width 0.2s linear; }
-.zona-aviso { font-size: 25px; font-weight: 800; line-height: 30px; text-align: center; text-shadow: 0 0 4px #060b16, 0 0 8px #060b16, 0 2px 3px #060b16; opacity: 0; }
+.zona-aviso { padding: 5px 18px 6px; border-radius: 6px; background: rgba(6, 11, 22, 0.78); font-size: 24px; font-weight: 800; line-height: 28px; text-align: center; white-space: nowrap; opacity: 0; }
 .zona-aviso.show { animation: aviso 3.2s forwards; }
 @keyframes aviso { 0% { opacity: 0; transform: translateY(-8px); } 8%, 78% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 /* tablas por equipos */

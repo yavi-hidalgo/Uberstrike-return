@@ -565,7 +565,7 @@ export function createOnline(ctx: OnlineCtx) {
       await follow({ code });
     };
     codeIn.addEventListener("keydown", (e) => { if (e.key === "Enter") void goCode(); });
-    const botsRow = el("div", { class: "o-row" }, el("span", { class: "o-label" }, "Bots"),
+    const botsRow = modoDe(ctx.modo()).zonas ? el("p", { class: "o-note" }, "Los bots completan los dos equipos.") : el("div", { class: "o-row" }, el("span", { class: "o-label" }, "Bots"),
       stepper(String(ctx.bots()), (d) => { ctx.setBots(nextBots(ctx.bots(), d)); render(); }, "bots"));
     quickBtn.replaceChildren(el("span", {}, busy ?? "JUGAR"), el("small", {}, `${modoDe(ctx.modo()).nombre} · ${mapName(ctx.mapa())}`));
     quickBtn.disabled = busy !== null;
@@ -672,7 +672,7 @@ export function createOnline(ctx: OnlineCtx) {
             el("p", { class: "o-note" }, `${modo.texto} · hasta ${st.max} jugadores.`)),
           box("",
             el("div", { class: "o-row" }, el("span", {}, "Bots"),
-              stepper(String(st.bots), host ? (d) => send({ bots: Math.max(modo.minBots, Math.min(topeBots(modo), nextBots(st.bots, d))) }) : null, "bots")),
+              stepper(String(st.bots), host ? (d) => send({ bots: Math.max(modo.minBots, Math.min(topeBots(modo), modo.zonas ? st.bots + d : nextBots(st.bots, d))) }) : null, "bots")),
             el("div", { class: "o-row" }, el("span", {}, "Duración"),
               stepper(minutesLabel(st.minutes), host ? (d) => send({ minutes: ROOM_MINUTES[Math.max(0, Math.min(ROOM_MINUTES.length - 1, minuteIdx + d))] }) : null, "minutos"))),
           box("o-grow", el("div", { class: "o-label" }, "Invitar amigos"), inviteList),

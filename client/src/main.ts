@@ -538,7 +538,7 @@ function onKill(k: KillMsg) {
   const mid = document.createElement("span");
   mid.className = "weapon-icon" + (k.headshot ? " hs" : "");
   mid.textContent = k.headshot ? "⌖" : "▸";
-  el.append(mid, span(victim, k.victim === myId));
+  el.append(mid, span(victim, k.victim === myId, roster.get(k.victim)?.equipo));
   const feed = $("killfeed");
   feed.prepend(el);
   while (feed.children.length > 5) feed.lastChild?.remove();
